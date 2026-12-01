@@ -89,7 +89,16 @@ O perfil fica na conta (`db.users[].profile`). Para os outros só aparecem apeli
 | `POST /block` `{id, blocked}` | Bloqueia/desbloqueia: sem mensagens privadas, um some da lista do outro e as mensagens de quem você bloqueou somem das salas. |
 
 Arquivos no volume: `mensagens/sala-<id>.json` (500 últimas por sala) e `mensagens/<par>.json` (300 últimas por conversa privada), em `LUME_MESSAGES_DIR` (padrão: ao lado do `LUME_DB`). Quem está na sala fica só na memória.
-Teste: `node cloud/test-comunidade.mjs` (servidor local em porta aleatória, 42 verificações).
+Teste: `node cloud/test-comunidade.mjs` (servidor local em porta aleatória, 74 verificações).
+
+## Moderação da Comunidade (desktop 2.6.0)
+
+- **Quem modera:** variável `LUME_ADMIN_IDS` no Railway = ids de conta separados por vírgula (o app mostra o "ID da conta" no perfil). Nunca pelo e-mail.
+- **Regras:** `GET /community/rules` (texto e versão) e `POST /community/rules` (aceitar). Sem aceitar, não manda mensagem, não reage e não cria sala (HTTP 428, `needRules`).
+- **Denunciar:** `POST /reports {kind:'sala'|'privado'|'perfil', room, id, user, reason, note}`. Motivos: ofensa, spam, improprio, golpe, dados, outro. O servidor guarda uma cópia do texto denunciado. Limite: 15 por hora.
+- **Painel (só moderação):** `GET /mod/reports[?status=todas]`, `GET /mod/users?q=`, `POST /mod/report {id,status}`, `POST /mod/delete-message {report}`, `POST /mod/mute {user,minutes,reason}` (0 = tirar), `POST /mod/ban {user,banned,reason}`, `POST /mod/unlist {user,hidden}`. A moderação também apaga qualquer mensagem ou sala nas rotas das salas. Tudo fica registrado em `db.modLog`.
+- **Banida:** não usa a Comunidade (403 `banned`), some das listas e as mensagens dela somem das salas. **Silenciada:** não manda nada até `mutedUntil`.
+- **Automático:** palavrões e ofensas viram asteriscos (lista `BAD_WORDS` no `server.js` + `LUME_BAD_WORDS`; pega 0/1/3/4/5/7/@/$ no lugar de letras e letras repetidas); apelido, cidade e nome de sala ofensivos são recusados; anti-flood (`LUME_FLOOD_PER_10S`, padrão 5 mensagens em 10 s, e nada de repetir a mesma mensagem seguida); links bloqueados para contas com menos de `LUME_LINK_MIN_DAYS` dias (padrão 7). A moderação não passa pelo anti-flood nem pelo bloqueio de links.
 
 ## Saves
 
