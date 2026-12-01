@@ -1,0 +1,13 @@
+{
+  "name": "lume-games-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site oficial do Lume Games (estático, servido por um servidor Node sem dependências).",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
