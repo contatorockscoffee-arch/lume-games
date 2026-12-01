@@ -18,7 +18,7 @@
  */
 window.LUME_CONFIG = {
   pix: {
-    chave: 'COLOQUE-SUA-CHAVE-PIX-AQUI',
+    chave: '333d9ec5-9f87-4215-9a4a-67eb2716b09e',
     nome: 'LUME GAMES',
     cidade: 'BRASIL',
     // Texto que aparece no app do banco junto da doação (opcional, curto).
