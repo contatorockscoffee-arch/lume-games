@@ -67,6 +67,30 @@ Detalhes do token do aparelho:
 - `GET /devices` lista os aparelhos.
 - `POST /devices/revoke {id}` desconecta um aparelho. Sem `id`, desconecta o próprio aparelho que fez o pedido.
 
+## Perfil, Comunidade e salas de bate-papo (Lume Homebrew desktop 2.5.0)
+
+O perfil fica na conta (`db.users[].profile`). Para os outros só aparecem apelido, avatar, bio, console favorito, cidade, cor e se está online. **E-mail e idade nunca saem para outras pessoas.** Quem desliga "aparecer na lista" (`listed:false`) some da lista de usuários.
+
+| Rota | O que faz |
+|---|---|
+| `GET /profile` | O próprio perfil (com idade e `listed`). |
+| `PUT /profile` `{nickname, avatar, age, bio, favorite, city, color, listed}` | Grava. Apelido de 2 a 24 letras; avatar = id da galeria (`lume-...`); idade 5–120 ou vazia; bio até 160. |
+| `GET /users` | Pessoas da Comunidade (só campos públicos), sem quem saiu da lista e sem bloqueios. |
+| `GET /rooms` | Salas: 5 oficiais (Geral, Jogos antigos, PS4, Emuladores, Homebrew) + as criadas pelas pessoas, com quantos estão nela agora. |
+| `POST /rooms` `{name, topic}` | Cria sala (nome de 3 a 32 letras, único; até 3 por pessoa; até 200 no total). |
+| `GET /rooms/messages?r=<sala>&after=<iso>` | As 150 últimas mensagens (ou as novas/alteradas depois de `after`) + quem está na sala (últimos 90 s). |
+| `POST /rooms/send` `{room, text}` | Só texto e emoji, até 500 caracteres, 20 por minuto. |
+| `POST /rooms/react` `{room, id, emoji}` | Liga/desliga uma reação (👍 ❤️ 😂 😮 😢 🔥 🎮 👏). |
+| `POST /rooms/delete-message` `{room, id}` | Quem escreveu (ou quem criou a sala) apaga. |
+| `POST /rooms/delete` `{room}` | Quem criou apaga a sala. As oficiais não podem ser apagadas. |
+| `GET /messages` | Conversas privadas, com não lidas. |
+| `GET /messages/with?u=<id>&after=<iso>` | Uma conversa privada (marca como lida). |
+| `POST /messages/send` `{to, text}` | Mensagem privada (até 1000 caracteres). |
+| `POST /block` `{id, blocked}` | Bloqueia/desbloqueia: sem mensagens privadas, um some da lista do outro e as mensagens de quem você bloqueou somem das salas. |
+
+Arquivos no volume: `mensagens/sala-<id>.json` (500 últimas por sala) e `mensagens/<par>.json` (300 últimas por conversa privada), em `LUME_MESSAGES_DIR` (padrão: ao lado do `LUME_DB`). Quem está na sala fica só na memória.
+Teste: `node cloud/test-comunidade.mjs` (servidor local em porta aleatória, 42 verificações).
+
 ## Saves
 
 ### Formato dos caminhos
