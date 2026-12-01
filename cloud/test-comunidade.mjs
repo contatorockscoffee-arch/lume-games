@@ -13,16 +13,27 @@ const base='http://127.0.0.1:'+PORT;
 let failures=0;
 const step=(name,ok,detail)=>{if(!ok)failures++;console.log(ok?'OK   ':'FALHA',name,detail!==undefined?JSON.stringify(detail):'')};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const server=spawn(process.execPath,[path.join(here,'server.js')],{env:{...process.env,PORT:String(PORT),LUME_DB:path.join(dir,'db.json'),LUME_SESSION_SECRET:'teste-'+Date.now()},stdio:'ignore'});
+const SECRET='teste-'+Date.now();
+let server=null;
+async function startServer(extra={}){
+  if(server){server.kill();await sleep(300)}
+  server=spawn(process.execPath,[path.join(here,'server.js')],{env:{...process.env,PORT:String(PORT),LUME_DB:path.join(dir,'db.json'),LUME_SESSION_SECRET:SECRET,LUME_FLOOD_PER_10S:'8',...extra},stdio:'ignore'});
+  for(let i=0;i<50;i++){try{if((await fetch(base+'/health')).ok)return}catch{}await sleep(100)}
+}
 async function call(method,route,{token,body}={}){
   const r=await fetch(base+route,{method,headers:{...(body?{'content-type':'application/json'}:{}),...(token?{authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});
   return {status:r.status,data:await r.json().catch(()=>({}))};
 }
 try{
-  for(let i=0;i<50;i++){try{if((await fetch(base+'/health')).ok)break}catch{}await sleep(100)}
+  await startServer();
   const reg=async email=>(await call('POST','/auth/register',{body:{email,password:'senha-de-teste-123'}})).data;
-  const ana=await reg('ana@teste.invalid'),bia=await reg('bia@teste.invalid'),caio=await reg('caio@teste.invalid');
-  step('Três contas de teste criadas',Boolean(ana.token&&bia.token&&caio.token));
+  const ana=await reg('ana@teste.invalid'),bia=await reg('bia@teste.invalid'),caio=await reg('caio@teste.invalid'),mod=await reg('mod@teste.invalid');
+  step('Contas de teste criadas',Boolean(ana.token&&bia.token&&caio.token&&mod.token));
+  // O moderador é definido por id de conta (LUME_ADMIN_IDS), nunca por e-mail: reinicia o servidor com o id dele.
+  const modId=(await call('GET','/profile',{token:mod.token})).data.account.id;
+  await startServer({LUME_ADMIN_IDS:modId});
+  for(const t of [ana,bia,caio,mod])await call('POST','/community/rules',{token:t.token});
+  await call('PUT','/profile',{token:mod.token,body:{nickname:'Moderação Lume',avatar:'lume-coroa'}});
   // perfil
   let r=await call('PUT','/profile',{token:ana.token,body:{nickname:'Ana Gamer',avatar:'lume-estrela',age:19,bio:'Gosto de jogos de corrida',favorite:'PS2',color:'#63e6ff'}});
   step('PUT /profile grava apelido, avatar, idade, bio',r.status===200&&r.data.profile.nickname==='Ana Gamer'&&r.data.profile.age===19,r.data);
@@ -117,6 +128,85 @@ try{
   step('Sala oficial não pode ser apagada',r.status===404,r.data);
   r=await call('POST','/rooms/delete',{token:bia.token,body:{room:corrida.id}});
   step('Quem criou apaga a própria sala',r.status===200&&!(await call('GET','/rooms',{token:bia.token})).data.rooms.some(x=>x.id===corrida.id));
+  // ---------- moderação
+  r=await call('GET','/profile',{token:mod.token});
+  step('Conta do moderador marcada como admin (pelo id, não pelo e-mail)',r.data.account.admin===true&&(await call('GET','/profile',{token:ana.token})).data.account.admin===false,r.data.account);
+  r=await call('GET','/users',{token:ana.token});
+  step('Moderador aparece com selo de moderação',r.data.users.find(u=>u.nickname==='Moderação Lume')?.admin===true);
+  r=await call('GET','/community/rules',{token:ana.token});
+  step('Regras da Comunidade (6 regras, aceitas)',r.data.rules.length===6&&r.data.accepted===true,r.data.rules.length);
+  const duda=await reg('duda@teste.invalid');
+  r=await call('POST','/rooms/send',{token:duda.token,body:{room:'geral',text:'oi'}});
+  step('Sem aceitar as regras não fala nas salas',r.status===428&&r.data.needRules===true,r.data);
+  r=await call('POST','/messages/send',{token:duda.token,body:{to:anaId,text:'oi'}});
+  step('Sem aceitar as regras não manda privado',r.status===428,r.data);
+  await call('POST','/community/rules',{token:duda.token});
+  r=await call('POST','/rooms/send',{token:duda.token,body:{room:'geral',text:'oi, aceitei as regras'}});
+  step('Depois de aceitar, fala normal',r.status===200,r.data);
+  // palavrões
+  r=await call('POST','/rooms/send',{token:duda.token,body:{room:'geral',text:'que porra é essa, seu arrombado! P0RRA'}});
+  step('Palavrões viram asteriscos (inclusive com 0 no lugar do o)',r.data.message.text==='que p**** é essa, seu a********! P****',r.data.message?.text);
+  r=await call('POST','/rooms/send',{token:duda.token,body:{room:'geral',text:'Fiz um curso de computador e pirata de chapéu'}});
+  step('Palavras normais não são cortadas (curso, computador)',r.data.message.text==='Fiz um curso de computador e pirata de chapéu',r.data.message?.text);
+  r=await call('PUT','/profile',{token:duda.token,body:{nickname:'Caralho Gamer'}});
+  step('Apelido ofensivo é recusado',r.status===400,r.data);
+  // links de contas novas
+  r=await call('POST','/rooms/send',{token:duda.token,body:{room:'geral',text:'olha isso www.site-qualquer.com'}});
+  step('Conta nova não manda link',r.status===403&&/links/.test(r.data.error),r.data);
+  r=await call('POST','/rooms/send',{token:mod.token,body:{room:'geral',text:'Regras fixadas: https://exemplo.invalid/regras'}});
+  step('Moderador pode mandar link',r.status===200,r.data);
+  // anti-flood
+  let flood=0;for(let i=0;i<10;i++){const x=await call('POST','/rooms/send',{token:caio.token,body:{room:'jogos-antigos',text:'mensagem '+i}});if(x.status===429)flood++}
+  step('Anti-flood: rajada de mensagens é barrada',flood>=1,{barradas:flood});
+  await sleep(10500);
+  let rep=[];for(let i=0;i<3;i++)rep.push((await call('POST','/rooms/send',{token:duda.token,body:{room:'ps4',text:'compre agora!!!'}})).status);
+  step('Anti-flood: a mesma mensagem 3 vezes seguidas é barrada',rep[2]===429&&rep[0]===200,rep);
+  // denúncias
+  const ofensa=(await call('POST','/rooms/send',{token:bia.token,body:{room:'geral',text:'você é muito chato, sai daqui'}})).data.message;
+  r=await call('POST','/reports',{token:ana.token,body:{kind:'sala',room:'geral',id:ofensa.id,reason:'ofensa',note:'Me ofendeu na Geral'}});
+  step('Denunciar mensagem de sala',r.status===201,r.data);
+  r=await call('POST','/reports',{token:ana.token,body:{kind:'sala',room:'geral',id:ofensa.id,reason:'ofensa'}});
+  step('Denúncia repetida não duplica',r.data.duplicate===true,r.data);
+  const dm=(await call('POST','/messages/send',{token:bia.token,body:{to:anaId,text:'mensagem chata no privado'}})).data.message;
+  r=await call('POST','/reports',{token:ana.token,body:{kind:'privado',user:biaId,id:dm.id,reason:'spam'}});
+  step('Denunciar mensagem privada',r.status===201,r.data);
+  r=await call('POST','/reports',{token:ana.token,body:{kind:'perfil',user:biaId,reason:'improprio'}});
+  step('Denunciar perfil',r.status===201,r.data);
+  r=await call('POST','/reports',{token:ana.token,body:{kind:'perfil',user:anaId,reason:'outro'}});
+  step('Não dá para denunciar a si mesmo',r.status===400,r.data);
+  r=await call('GET','/mod/reports',{token:ana.token});
+  step('Quem não é moderador não vê o painel',r.status===403,r.data);
+  // painel do moderador
+  r=await call('GET','/mod/reports',{token:mod.token});
+  const repSala=r.data.reports.find(x=>x.kind==='sala');
+  step('Moderador vê as 3 denúncias com o texto, quem denunciou e o motivo',r.data.open===3&&repSala.text==='você é muito chato, sai daqui'&&repSala.by.nickname==='Ana Gamer'&&repSala.target.nickname==='Bia'&&repSala.reasonText==='Ofensa ou assédio'&&!JSON.stringify(r.data).includes('@teste.invalid'),{abertas:r.data.open});
+  r=await call('POST','/mod/delete-message',{token:mod.token,body:{report:repSala.id}});
+  step('Moderador apaga a mensagem denunciada',r.status===200&&!(await call('GET','/rooms/messages?r=geral',{token:ana.token})).data.messages.some(x=>x.id===ofensa.id));
+  r=await call('POST','/mod/mute',{token:mod.token,body:{user:biaId,minutes:10,reason:'Ofensas na Geral'}});
+  const muted=await call('POST','/rooms/send',{token:bia.token,body:{room:'geral',text:'oi'}});
+  step('Silenciar por 10 minutos: não fala nas salas',r.data.mutedUntil&&muted.status===403&&/silenciad/.test(muted.data.error),muted.data);
+  step('Silenciada também não manda privado',(await call('POST','/messages/send',{token:bia.token,body:{to:anaId,text:'oi'}})).status===403);
+  await call('POST','/mod/mute',{token:mod.token,body:{user:biaId,minutes:0}});
+  step('Tirar o silêncio volta a falar',(await call('POST','/rooms/send',{token:bia.token,body:{room:'geral',text:'voltei ao normal'}})).status===200);
+  await call('POST','/mod/unlist',{token:mod.token,body:{user:anaId,hidden:true}});
+  step('Tirar perfil da lista',!(await call('GET','/users',{token:bia.token})).data.users.some(u=>u.id===anaId));
+  await call('POST','/mod/unlist',{token:mod.token,body:{user:anaId,hidden:false}});
+  await call('POST','/mod/ban',{token:mod.token,body:{user:biaId,reason:'Reincidência'}});
+  r=await call('GET','/rooms',{token:bia.token});
+  const geralAna=(await call('GET','/rooms/messages?r=geral',{token:ana.token})).data.messages;
+  step('Banir: a conta não entra mais na Comunidade e some de tudo',r.status===403&&r.data.banned===true&&!(await call('GET','/users',{token:ana.token})).data.users.some(u=>u.id===biaId)&&!geralAna.some(m=>m.author.id===biaId),r.data);
+  step('Banida não recebe privado',(await call('POST','/messages/send',{token:ana.token,body:{to:biaId,text:'oi'}})).status===403);
+  r=await call('GET','/mod/users?q=bia',{token:mod.token});
+  step('Painel lista pessoas com o estado (banida, denúncias)',r.data.users[0]?.banned===true&&r.data.users[0].reports>=3,r.data.users[0]);
+  await call('POST','/mod/ban',{token:mod.token,body:{user:biaId,banned:false}});
+  step('Desbanir devolve o acesso',(await call('GET','/rooms',{token:bia.token})).status===200);
+  r=await call('POST','/mod/report',{token:mod.token,body:{id:repSala.id,status:'resolvida'}});
+  step('Marcar denúncia como resolvida',r.data.status==='resolvida'&&(await call('GET','/mod/reports',{token:mod.token})).data.open===2);
+  const salaAna=(await call('POST','/rooms',{token:ana.token,body:{name:'Sala da Ana'}})).data.room;
+  r=await call('POST','/rooms/delete',{token:mod.token,body:{room:salaAna.id}});
+  step('Moderador apaga sala de outra pessoa',r.status===200);
+  r=await call('POST','/rooms',{token:duda.token,body:{name:'Sala do Caralho'}});
+  step('Nome de sala ofensivo é recusado',r.status===400,r.data);
   // sem conta
   r=await call('GET','/rooms');
   step('Sem conta: nada das salas',r.status===401);

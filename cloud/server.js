@@ -143,10 +143,11 @@ const AVATAR_ID=/^[a-z0-9-]{1,40}$/;
 const clip=(v,n)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
 function cleanProfile(input,current={}){
   const p={...current};
-  if('nickname' in input){const n=clip(input.nickname,24);if(n&&n.length<2)throw Object.assign(new Error('O apelido precisa ter pelo menos 2 letras.'),{status:400});p.nickname=n}
+  if('nickname' in input){const n=clip(input.nickname,24);if(n&&n.length<2)throw Object.assign(new Error('O apelido precisa ter pelo menos 2 letras.'),{status:400});if(n&&hasBad(n))throw Object.assign(new Error('Esse apelido não é permitido. Escolha outro.'),{status:400});p.nickname=n}
   if('avatar' in input){const a=String(input.avatar||'');if(a&&!AVATAR_ID.test(a))throw Object.assign(new Error('Avatar inválido.'),{status:400});p.avatar=a}
   if('age' in input){const a=input.age===''||input.age===null?null:Math.floor(Number(input.age));if(a!==null&&!(a>=5&&a<=120))throw Object.assign(new Error('Idade inválida.'),{status:400});p.age=a}
-  if('bio' in input)p.bio=clip(input.bio,160);
+  if('bio' in input)p.bio=censor(clip(input.bio,160));
+  if('city' in input&&hasBad(String(input.city||'')))throw Object.assign(new Error('Essa cidade não é permitida.'),{status:400});
   if('favorite' in input)p.favorite=clip(input.favorite,40);
   if('city' in input)p.city=clip(input.city,40);
   if('color' in input){const c=String(input.color||'');p.color=/^#[0-9a-fA-F]{6}$/.test(c)?c:''}
@@ -158,7 +159,7 @@ const ONLINE_MS=3*60*1000;
 function publicProfile(user){
   const p=user.profile||{};
   return {id:user.id,nickname:p.nickname||'Jogador Lume',avatar:p.avatar||'',bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',
-    online:Boolean(user.activeAt&&Date.now()-Date.parse(user.activeAt)<ONLINE_MS),activeAt:user.activeAt||null};
+    online:Boolean(user.activeAt&&Date.now()-Date.parse(user.activeAt)<ONLINE_MS),activeAt:user.activeAt||null,admin:isAdmin(user)};
 }
 // "Visto por último": grava no máximo 1 vez por minuto por usuário (o db é um arquivo só).
 function touchActive(userId){
@@ -179,6 +180,67 @@ function noteConversation(db,ownerId,otherId,msg,unreadDelta){
   c.lastAt=msg.at;c.lastText=msg.text.slice(0,80);c.lastFrom=msg.from;c.unread=unreadDelta<0?0:(c.unread||0)+unreadDelta;
   u.conversations[otherId]=c;
 }
+
+// ---------- Moderação da Comunidade (desktop 2.6.0)
+// Admin = ids de conta na variável LUME_ADMIN_IDS (separados por vírgula). Nunca pelo e-mail.
+const ADMIN_IDS=new Set(String(process.env.LUME_ADMIN_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
+const isAdmin=u=>Boolean(u&&ADMIN_IDS.has(u.id));
+const RULES_VERSION=1;
+const RULES=[
+  'Respeite todo mundo: nada de ofensas, preconceito, ameaças ou assédio.',
+  'Nada de spam, flood ou propaganda.',
+  'Não compartilhe dados pessoais (seus ou de outras pessoas): telefone, endereço, senhas, documentos.',
+  'Não mande links de golpe, vírus ou pirataria.',
+  'Use a sala certa: dúvidas vão na #Ajuda.',
+  'Quem desrespeitar as regras pode ser silenciado ou banido da Comunidade. Viu algo errado? Use "Denunciar".'
+];
+const rulesOk=u=>(u?.rulesAccepted||0)>=RULES_VERSION;
+// Filtro de palavrões e ofensas: troca a palavra por asteriscos (a primeira letra fica). Lista editável + LUME_BAD_WORDS.
+const BAD_WORDS=new Set([
+  'caralho','porra','puta','puto','putaria','merda','bosta','buceta','boceta','cu','cuzao','foda','fodase','foder','fodido','fdp','vsf','vtnc','tnc','pqp','krl','crl',
+  'arrombado','arrombada','desgracado','desgracada','filhodaputa','corno','corna','otario','otaria','babaca','escroto','escrota','vagabundo','vagabunda','piranha','vadia',
+  'viado','viadinho','bicha','sapatao','traveco','retardado','retardada','mongoloide','macaca','fuck','fucking','shit','bitch','asshole','dick','pussy','cunt','nigger','nigga','faggot','retard',
+  ...String(process.env.LUME_BAD_WORDS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)
+]);
+const LEET={'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s'};
+const foldLeet=w=>w.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[013457@$]/g,c=>LEET[c]);
+const collapse=w=>w.replace(/(.)\1+/g,'$1');
+const BAD_COLLAPSED=new Set([...BAD_WORDS].map(w=>collapse(foldLeet(w))));
+// Compara a palavra (sem acento, com 0/1/3/4/5/7/@/$ trocados por letras) e também com letras repetidas juntas (poooorra).
+const badWord=w=>{const f=foldLeet(w),c=collapse(f);return BAD_WORDS.has(f)||BAD_COLLAPSED.has(c)||(c.length>3&&BAD_COLLAPSED.has(c.replace(/s$/,'')))};
+function censor(text){return String(text).replace(/[\p{L}\p{N}@$]+/gu,w=>badWord(w)?w[0]+'*'.repeat(Math.max(1,[...w].length-1)):w)}
+const hasBad=text=>/[\p{L}\p{N}@$]+/gu.test(text)&&String(text).match(/[\p{L}\p{N}@$]+/gu).some(badWord);
+// Links: contas com menos de LUME_LINK_MIN_DAYS dias (padrão 7) não mandam links (admin pode).
+const LINK_RE=/(https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|br|io|gg|xyz|me|tv|ly|app|link|site|top|info|co|biz|ru|cc)\b)/i;
+const linkMinDays=Number(process.env.LUME_LINK_MIN_DAYS??7);
+const accountDays=u=>u?.createdAt?(Date.now()-Date.parse(u.createdAt))/86400000:0;
+// Anti-flood: no máximo 5 mensagens em 10 s e nada de repetir a mesma mensagem seguida (por pessoa, salas + privado).
+const recentSends=new Map();
+function floodCheck(userId,text){
+  const now=Date.now(),list=(recentSends.get(userId)||[]).filter(x=>now-x.at<60000);
+  if(list.filter(x=>now-x.at<10000).length>=(Number(process.env.LUME_FLOOD_PER_10S)||5))return 'Calma! Muitas mensagens seguidas. Espere alguns segundos.';
+  const norm=text.toLowerCase().replace(/\s+/g,' ').trim();
+  if(list.slice(-2).filter(x=>x.text===norm).length>=2)return 'Mensagem repetida. Evite flood.';
+  list.push({at:now,text:norm});recentSends.set(userId,list.slice(-20));return '';
+}
+const mutedUntil=u=>u?.mutedUntil&&Date.parse(u.mutedUntil)>Date.now()?u.mutedUntil:null;
+// Quem pode ler/participar. write=true: mandar, reagir, criar sala.
+function communityGuard(u,write){
+  if(u?.banned)return {status:403,error:'Sua conta foi banida da Comunidade'+(u.banned.reason?' ('+u.banned.reason+')':'')+'.',banned:true};
+  if(!write)return null;
+  if(!rulesOk(u))return {status:428,error:'Aceite as regras da Comunidade antes de participar.',needRules:true};
+  const mu=mutedUntil(u);if(mu)return {status:403,error:'Você está silenciado até '+new Date(mu).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(u.muteReason?' ('+u.muteReason+')':'')+'.',muted:mu};
+  return null;
+}
+// Texto de mensagem: anti-flood, links de contas novas e palavrões.
+function checkText(u,text){
+  if(!isAdmin(u)){
+    const flood=floodCheck(u.id,text);if(flood)return {status:429,error:flood};
+    if(LINK_RE.test(text)&&accountDays(u)<linkMinDays)return {status:403,error:'Contas com menos de '+linkMinDays+' dias ainda não podem mandar links.'};
+  }
+  return {text:censor(text)};
+}
+const REPORT_REASONS={ofensa:'Ofensa ou assédio',spam:'Spam ou flood',improprio:'Conteúdo impróprio',golpe:'Golpe ou link suspeito',dados:'Dados pessoais',outro:'Outro motivo'};
 
 // ---------- Salas de bate-papo (estilo mIRC): só texto, emoji e reações. Salas oficiais + salas criadas pelas pessoas.
 // Mensagens: um arquivo por sala (as 500 últimas). "Na sala agora" fica na memória (quem abriu a sala nos últimos 90 s).
@@ -304,7 +366,8 @@ const server=http.createServer(async(req,res)=>{try{
   // ----- perfil, comunidade e mensagens
   if(url.pathname==='/profile'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
-    if(req.method==='GET'){touchActive(value.user.id);const p=value.user.profile||{};return json(res,200,{profile:{nickname:p.nickname||'',avatar:p.avatar||'',age:p.age??null,bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',listed:p.listed!==false,updatedAt:p.updatedAt||null}})}
+    if(req.method==='GET'){touchActive(value.user.id);const p=value.user.profile||{};return json(res,200,{profile:{nickname:p.nickname||'',avatar:p.avatar||'',age:p.age??null,bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',listed:p.listed!==false,updatedAt:p.updatedAt||null},
+      account:{id:value.user.id,admin:isAdmin(value.user),rulesAccepted:rulesOk(value.user),rulesVersion:RULES_VERSION,mutedUntil:mutedUntil(value.user),muteReason:mutedUntil(value.user)?value.user.muteReason||'':'',banned:Boolean(value.user.banned),bannedReason:value.user.banned?.reason||'',hidden:Boolean(value.user.modHidden)}})}
     if(req.method==='PUT'){
       if(limited(req,'profile',60))return json(res,429,{error:'Muitas alterações seguidas. Espere um pouco.'});
       const input=await body(req);
@@ -315,15 +378,17 @@ const server=http.createServer(async(req,res)=>{try{
   }
   if(req.method==='GET'&&url.pathname==='/users'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    {const g=communityGuard(value.user,false);if(g)return json(res,g.status,g)}
     touchActive(value.user.id);
     const me=value.user;
-    const list=db.users.filter(u=>u.id!==me.id&&(u.profile?.listed!==false)&&!blocked(me,u)).map(publicProfile)
+    const list=db.users.filter(u=>u.id!==me.id&&(u.profile?.listed!==false)&&!u.banned&&!u.modHidden&&!blocked(me,u)).map(publicProfile)
       .sort((a,b)=>(b.online-a.online)||String(b.activeAt||'').localeCompare(String(a.activeAt||''))||a.nickname.localeCompare(b.nickname,'pt-BR'))
       .slice(0,500);
     return json(res,200,{users:list,me:publicProfile(me)});
   }
   if(req.method==='GET'&&url.pathname==='/messages'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    {const g=communityGuard(value.user,false);if(g)return json(res,g.status,g)}
     touchActive(value.user.id);
     const me=value.user,convs=Object.entries(me.conversations||{});
     const out=convs.map(([id,c])=>{const other=db.users.find(u=>u.id===id);return other?{user:publicProfile(other),lastAt:c.lastAt,lastText:c.lastText,mine:c.lastFrom===me.id,unread:c.unread||0,blocked:(me.blocked||[]).includes(id)}:null})
@@ -332,6 +397,7 @@ const server=http.createServer(async(req,res)=>{try{
   }
   if(req.method==='GET'&&url.pathname==='/messages/with'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    {const g=communityGuard(value.user,false);if(g)return json(res,g.status,g)}
     const other=db.users.find(u=>u.id===String(url.searchParams.get('u')||''));if(!other||other.id===value.user.id)return json(res,404,{error:'Usuário não encontrado.'});
     const conv=await readConv(value.user.id,other.id);
     if(value.user.conversations?.[other.id]?.unread){const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);if(u?.conversations?.[other.id]){u.conversations[other.id].unread=0;writeDb(fresh)}}
@@ -342,9 +408,12 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==='POST'&&url.pathname==='/messages/send'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
     if(limited(req,'msg:'+value.user.id,40,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
-    const input=await body(req);const text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,1000);
+    {const g=communityGuard(value.user,true);if(g)return json(res,g.status,g)}
+    const input=await body(req);let text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,1000);
     if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
+    {const c=checkText(value.user,text);if(c.error)return json(res,c.status,c);text=c.text}
     const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id),other=fresh.users.find(u=>u.id===String(input.to||''));
+    if(other?.banned)return json(res,403,{error:'Essa pessoa não está mais na Comunidade.'});
     if(!me||!other||other.id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
     if((me.blocked||[]).includes(other.id))return json(res,403,{error:'Você bloqueou essa pessoa. Desbloqueie para conversar.'});
     if((other.blocked||[]).includes(me.id))return json(res,403,{error:'Essa pessoa não está recebendo mensagens suas.'});
@@ -365,10 +434,80 @@ const server=http.createServer(async(req,res)=>{try{
     return json(res,200,{ok:true,blocked:set.has(id)});
   }
 
+  // ----- regras da Comunidade
+  if(url.pathname==='/community/rules'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    if(req.method==='GET')return json(res,200,{version:RULES_VERSION,rules:RULES,accepted:rulesOk(value.user)});
+    if(req.method==='POST'){const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);u.rulesAccepted=RULES_VERSION;u.rulesAcceptedAt=new Date().toISOString();writeDb(fresh);return json(res,200,{ok:true,accepted:true})}
+  }
+  // ----- denúncias (qualquer pessoa da Comunidade)
+  if(req.method==='POST'&&url.pathname==='/reports'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    {const g=communityGuard(value.user,false);if(g)return json(res,g.status,g)}
+    if(limited(req,'report:'+value.user.id,15,60*60*1000))return json(res,429,{error:'Muitas denúncias em pouco tempo. Espere um pouco.'});
+    const input=await body(req),me=value.user,kind=String(input.kind||''),reason=REPORT_REASONS[input.reason]?String(input.reason):'outro';
+    let target=null,snapshot='',room='',messageId='';
+    if(kind==='sala'){
+      const r=findRoom(db,input.room);if(!r)return json(res,404,{error:'Sala não encontrada.'});
+      const m=(await readRoom(r.id)).messages.find(x=>x.id===String(input.id||''));if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
+      target=db.users.find(u=>u.id===m.from);snapshot=m.text;room=r.id;messageId=m.id;
+    }else if(kind==='privado'){
+      const other=db.users.find(u=>u.id===String(input.user||''));if(!other)return json(res,404,{error:'Usuário não encontrado.'});
+      const m=(await readConv(me.id,other.id)).messages.find(x=>x.id===String(input.id||''));if(!m||m.from!==other.id)return json(res,404,{error:'Mensagem não encontrada.'});
+      target=other;snapshot=m.text;messageId=m.id;
+    }else if(kind==='perfil'){
+      target=db.users.find(u=>u.id===String(input.user||''));if(!target)return json(res,404,{error:'Usuário não encontrado.'});
+      snapshot=[target.profile?.nickname,target.profile?.bio].filter(Boolean).join(' — ');
+    }else return json(res,400,{error:'Tipo de denúncia inválido.'});
+    if(!target||target.id===me.id)return json(res,400,{error:'Não dá para denunciar isso.'});
+    const fresh=readDb();fresh.reports=fresh.reports||[];
+    if(fresh.reports.some(x=>x.status==='aberta'&&x.by===me.id&&x.target===target.id&&x.messageId===messageId&&x.kind===kind))return json(res,200,{ok:true,duplicate:true});
+    fresh.reports.push({id:crypto.randomBytes(6).toString('hex'),kind,by:me.id,target:target.id,room,messageId,text:String(snapshot).slice(0,1000),reason,note:clip(input.note,300),at:new Date().toISOString(),status:'aberta'});
+    if(fresh.reports.length>3000)fresh.reports=fresh.reports.slice(-3000);
+    writeDb(fresh);return json(res,201,{ok:true});
+  }
+  // ----- painel do moderador (só LUME_ADMIN_IDS)
+  if(url.pathname.startsWith('/mod/')){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    if(!isAdmin(value.user))return json(res,403,{error:'Só a moderação do Lume pode usar isso.'});
+    const status=u=>({muted:mutedUntil(u),muteReason:mutedUntil(u)?u.muteReason||'':'',banned:Boolean(u.banned),bannedReason:u.banned?.reason||'',hidden:Boolean(u.modHidden),listed:u.profile?.listed!==false,days:Math.floor(accountDays(u))});
+    const person=u=>u?{...publicProfile(u),...status(u),reports:(db.reports||[]).filter(r=>r.target===u.id).length}:null;
+    if(req.method==='GET'&&url.pathname==='/mod/reports'){
+      const all=url.searchParams.get('status')==='todas';
+      const list=(db.reports||[]).filter(r=>all||r.status==='aberta').slice(-300).reverse().map(r=>({...r,by:person(db.users.find(u=>u.id===r.by)),target:person(db.users.find(u=>u.id===r.target)),reasonText:REPORT_REASONS[r.reason]||r.reason,
+        roomName:r.room?findRoom(db,r.room)?.name||r.room:''}));
+      return json(res,200,{reports:list,open:(db.reports||[]).filter(r=>r.status==='aberta').length,reasons:REPORT_REASONS});
+    }
+    if(req.method==='GET'&&url.pathname==='/mod/users'){
+      const term=String(url.searchParams.get('q')||'').toLowerCase();
+      const list=db.users.filter(u=>!term||String(u.profile?.nickname||'jogador lume').toLowerCase().includes(term)).map(person).sort((a,b)=>(b.reports-a.reports)||a.nickname.localeCompare(b.nickname,'pt-BR')).slice(0,300);
+      return json(res,200,{users:list});
+    }
+    if(req.method==='POST'){
+      const input=await body(req);const fresh=readDb();
+      const target=fresh.users.find(u=>u.id===String(input.user||''));
+      const audit=(action,extra={})=>{fresh.modLog=fresh.modLog||[];fresh.modLog.push({at:new Date().toISOString(),by:value.user.id,action,user:target?.id||'',...extra});if(fresh.modLog.length>3000)fresh.modLog=fresh.modLog.slice(-3000)};
+      if(url.pathname==='/mod/report'){const r=(fresh.reports||[]).find(x=>x.id===String(input.id||''));if(!r)return json(res,404,{error:'Denúncia não encontrada.'});r.status=input.status==='aberta'?'aberta':'resolvida';r.resolvedAt=new Date().toISOString();audit('denuncia-'+r.status,{report:r.id});writeDb(fresh);return json(res,200,{ok:true,status:r.status})}
+      if(url.pathname==='/mod/delete-message'){
+        const r=(fresh.reports||[]).find(x=>x.id===String(input.report||''));if(!r||!r.messageId)return json(res,404,{error:'Denúncia sem mensagem.'});
+        if(r.kind==='sala'){await withLock('room:'+r.room,async()=>{const data=await readRoom(r.room);data.messages=data.messages.filter(m=>m.id!==r.messageId);await writeRoom(r.room,data)})}
+        else{await withLock('conv:'+pairKey(r.by,r.target),async()=>{const conv=await readConv(r.by,r.target);conv.messages=conv.messages.filter(m=>m.id!==r.messageId);await writeConv(r.by,r.target,conv)})}
+        r.messageDeleted=true;audit('apagar-mensagem',{report:r.id});writeDb(fresh);return json(res,200,{ok:true});
+      }
+      if(!target)return json(res,404,{error:'Usuário não encontrado.'});
+      if(isAdmin(target)&&target.id!==value.user.id&&url.pathname!=='/mod/unlist')return json(res,400,{error:'Não dá para moderar outra conta de moderação.'});
+      if(url.pathname==='/mod/mute'){const min=Math.max(0,Math.min(60*24*30,Math.floor(Number(input.minutes)||0)));if(min){target.mutedUntil=new Date(Date.now()+min*60000).toISOString();target.muteReason=clip(input.reason,120)}else{delete target.mutedUntil;delete target.muteReason}audit(min?'silenciar':'tirar-silencio',{minutes:min});writeDb(fresh);return json(res,200,{ok:true,mutedUntil:target.mutedUntil||null})}
+      if(url.pathname==='/mod/ban'){if(input.banned===false)delete target.banned;else target.banned={at:new Date().toISOString(),reason:clip(input.reason,120)};audit(target.banned?'banir':'desbanir');writeDb(fresh);return json(res,200,{ok:true,banned:Boolean(target.banned)})}
+      if(url.pathname==='/mod/unlist'){if(input.hidden===false)delete target.modHidden;else target.modHidden=true;audit(target.modHidden?'tirar-da-lista':'voltar-para-lista');writeDb(fresh);return json(res,200,{ok:true,hidden:Boolean(target.modHidden)})}
+    }
+    return json(res,404,{error:'Rota de moderação não encontrada.'});
+  }
+
   // ----- salas de bate-papo
   if(url.pathname==='/rooms'||url.pathname.startsWith('/rooms/')){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
     const me=value.user;touchActive(me.id);
+    {const g=communityGuard(me,req.method==='POST'&&url.pathname!=='/rooms/delete-message'&&url.pathname!=='/rooms/delete');if(g)return json(res,g.status,g)}
     if(req.method==='GET'&&url.pathname==='/rooms'){
       const rooms=await Promise.all(allRooms(db).map(async r=>{const data=await readRoom(r.id);const last=data.messages.at(-1);
         return {id:r.id,name:r.name,topic:r.topic||'',official:r.official,mine:r.createdBy===me.id,here:hereList(r.id).length,lastAt:last?.at||null,count:data.messages.length}}));
@@ -376,8 +515,10 @@ const server=http.createServer(async(req,res)=>{try{
     }
     if(req.method==='POST'&&url.pathname==='/rooms'){
       if(limited(req,'room-create:'+me.id,5,60*60*1000))return json(res,429,{error:'Você criou salas demais em pouco tempo. Espere um pouco.'});
-      const input=await body(req);const name=clip(input.name,32),topic=clip(input.topic,120);
+      const input=await body(req);const name=clip(input.name,32),topic=censor(clip(input.topic,120));
       if(name.length<3)return json(res,400,{error:'O nome da sala precisa ter pelo menos 3 letras.'});
+      if(hasBad(name))return json(res,400,{error:'Esse nome de sala não é permitido.'});
+      if(!isAdmin(me)&&LINK_RE.test(name+' '+topic))return json(res,400,{error:'Nome e tema da sala não podem ter links.'});
       const fresh=readDb();fresh.rooms=fresh.rooms||[];
       if(allRooms(fresh).some(r=>r.name.toLowerCase()===name.toLowerCase()))return json(res,409,{error:'Já existe uma sala com esse nome.'});
       if(fresh.rooms.filter(r=>r.createdBy===me.id).length>=3)return json(res,400,{error:'Cada pessoa pode criar até 3 salas.'});
@@ -390,16 +531,17 @@ const server=http.createServer(async(req,res)=>{try{
       const room=findRoom(db,url.searchParams.get('r'));if(!room)return json(res,404,{error:'Sala não encontrada.'});
       markHere(room.id,me.id);
       const data=await readRoom(room.id),after=String(url.searchParams.get('after')||''),hidden=new Set(me.blocked||[]);
-      const messages=data.messages.filter(m=>!hidden.has(m.from)&&!(db.users.find(u=>u.id===m.from)?.blocked||[]).includes(me.id));
-      const here=hereList(room.id).map(id=>db.users.find(u=>u.id===id)).filter(u=>u&&!blocked(me,u)).map(publicProfile);
+      const messages=data.messages.filter(m=>{const a=db.users.find(u=>u.id===m.from);return !hidden.has(m.from)&&!(a?.blocked||[]).includes(me.id)&&!a?.banned});
+      const here=hereList(room.id).map(id=>db.users.find(u=>u.id===id)).filter(u=>u&&!u.banned&&!u.modHidden&&!blocked(me,u)).map(publicProfile);
       return json(res,200,{room:{id:room.id,name:room.name,topic:room.topic||'',official:room.official,mine:room.createdBy===me.id},here,reactions:REACTIONS,
         messages:(after?messages.filter(m=>m.at>after||m.editedAt>after):messages).slice(-150).map(m=>roomMessageOut(db,me,m))});
     }
     if(req.method==='POST'&&url.pathname==='/rooms/send'){
       if(limited(req,'room-msg:'+me.id,20,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
       const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
-      const text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,500);
+      let text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,500);
       if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
+      {const c=checkText(me,text);if(c.error)return json(res,c.status,c);text=c.text}
       const msg={id:crypto.randomBytes(8).toString('hex'),from:me.id,text,at:new Date().toISOString(),reactions:{}};
       return await withLock('room:'+room.id,async()=>{
         const data=await readRoom(room.id);data.messages.push(msg);if(data.messages.length>500)data.messages=data.messages.slice(-500);
@@ -424,14 +566,14 @@ const server=http.createServer(async(req,res)=>{try{
       return await withLock('room:'+room.id,async()=>{
         const data=await readRoom(room.id);const m=data.messages.find(x=>x.id===String(input.id||''));
         if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
-        if(m.from!==me.id&&room.createdBy!==me.id)return json(res,403,{error:'Só quem escreveu (ou quem criou a sala) pode apagar.'});
+        if(m.from!==me.id&&room.createdBy!==me.id&&!isAdmin(me))return json(res,403,{error:'Só quem escreveu (ou quem criou a sala) pode apagar.'});
         data.messages=data.messages.filter(x=>x!==m);await writeRoom(room.id,data);return json(res,200,{ok:true});
       });
     }
     if(req.method==='POST'&&url.pathname==='/rooms/delete'){
       const input=await body(req);const fresh=readDb();const room=(fresh.rooms||[]).find(r=>r.id===String(input.room||''));
       if(!room)return json(res,404,{error:'Sala não encontrada (as salas oficiais não podem ser apagadas).'});
-      if(room.createdBy!==me.id)return json(res,403,{error:'Só quem criou a sala pode apagar.'});
+      if(room.createdBy!==me.id&&!isAdmin(me))return json(res,403,{error:'Só quem criou a sala pode apagar.'});
       fresh.rooms=fresh.rooms.filter(r=>r!==room);writeDb(fresh);await fsp.rm(roomFile(room.id),{force:true});roomHere.delete(room.id);
       return json(res,200,{ok:true});
     }
