@@ -24,7 +24,7 @@ window.LUME_CONFIG = {
     // Texto que aparece no app do banco junto da doação (opcional, curto).
     descricao: 'Apoio ao Lume Games',
     // Valores sugeridos (em reais). Quem doa também pode deixar sem valor.
-    valores: [5, 10, 20, 50]
+    valores: [5, 10, 20, 50, 100, 150, 300, 500]
   },
 
   // De onde vêm os downloads (releases do GitHub). Não precisa mexer.
