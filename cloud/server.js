@@ -133,6 +133,53 @@ async function keepOldVersion(id,name){const dir=path.join(userDir(id),'blobs'),
 const locks=new Map();
 function withLock(id,fn){const prev=locks.get(id)||Promise.resolve();const run=prev.then(fn,fn);locks.set(id,run.catch(()=>{}));return run}
 
+// ---------- Perfil, Comunidade e Mensagens (desktop 2.5.0)
+// Perfil fica na conta (db.users[].profile). Público: apelido, avatar, bio, console favorito, online.
+// NUNCA vai para os outros: e-mail e idade. Quem desliga "aparecer na lista" some da Comunidade.
+// Mensagens: um arquivo por conversa no volume (LUME_MESSAGES_DIR), no máximo as 300 últimas.
+// Qualquer pessoa da lista pode receber mensagem; quem bloqueia não recebe mais nada da outra pessoa.
+const messagesRoot=process.env.LUME_MESSAGES_DIR||path.join(path.dirname(dbFile),'mensagens');
+const AVATAR_ID=/^[a-z0-9-]{1,40}$/;
+const clip=(v,n)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
+function cleanProfile(input,current={}){
+  const p={...current};
+  if('nickname' in input){const n=clip(input.nickname,24);if(n&&n.length<2)throw Object.assign(new Error('O apelido precisa ter pelo menos 2 letras.'),{status:400});p.nickname=n}
+  if('avatar' in input){const a=String(input.avatar||'');if(a&&!AVATAR_ID.test(a))throw Object.assign(new Error('Avatar inválido.'),{status:400});p.avatar=a}
+  if('age' in input){const a=input.age===''||input.age===null?null:Math.floor(Number(input.age));if(a!==null&&!(a>=5&&a<=120))throw Object.assign(new Error('Idade inválida.'),{status:400});p.age=a}
+  if('bio' in input)p.bio=clip(input.bio,160);
+  if('favorite' in input)p.favorite=clip(input.favorite,40);
+  if('city' in input)p.city=clip(input.city,40);
+  if('color' in input){const c=String(input.color||'');p.color=/^#[0-9a-fA-F]{6}$/.test(c)?c:''}
+  if('listed' in input)p.listed=input.listed!==false;
+  p.updatedAt=new Date().toISOString();
+  return p;
+}
+const ONLINE_MS=3*60*1000;
+function publicProfile(user){
+  const p=user.profile||{};
+  return {id:user.id,nickname:p.nickname||'Jogador Lume',avatar:p.avatar||'',bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',
+    online:Boolean(user.activeAt&&Date.now()-Date.parse(user.activeAt)<ONLINE_MS),activeAt:user.activeAt||null};
+}
+// "Visto por último": grava no máximo 1 vez por minuto por usuário (o db é um arquivo só).
+function touchActive(userId){
+  const db=readDb(),u=db.users.find(x=>x.id===userId);if(!u)return;
+  if(u.activeAt&&Date.now()-Date.parse(u.activeAt)<60000)return;
+  u.activeAt=new Date().toISOString();writeDb(db);
+}
+const blocked=(a,b)=>(a.blocked||[]).includes(b.id)||(b.blocked||[]).includes(a.id);
+const pairKey=(a,b)=>crypto.createHash('sha256').update([a,b].sort().join('|')).digest('hex').slice(0,40);
+const convFile=(a,b)=>path.join(messagesRoot,pairKey(a,b)+'.json');
+async function readConv(a,b){try{return JSON.parse(await fsp.readFile(convFile(a,b),'utf8'))}catch{return{users:[a,b].sort(),messages:[]}}}
+async function writeConv(a,b,conv){await fsp.mkdir(messagesRoot,{recursive:true});const f=convFile(a,b),tmp=f+'.tmp';await fsp.writeFile(tmp,JSON.stringify(conv));await fsp.rename(tmp,f)}
+// Resumo das conversas de cada usuário fica no db (lista "Conversas" rápida, com não lidas).
+function noteConversation(db,ownerId,otherId,msg,unreadDelta){
+  const u=db.users.find(x=>x.id===ownerId);if(!u)return;
+  u.conversations=u.conversations||{};
+  const c=u.conversations[otherId]||{unread:0};
+  c.lastAt=msg.at;c.lastText=msg.text.slice(0,80);c.lastFrom=msg.from;c.unread=unreadDelta<0?0:(c.unread||0)+unreadDelta;
+  u.conversations[otherId]=c;
+}
+
 // ----- Atualização online do PS4: a versão mais nova publicada no GitHub (releases "ps4-v<versão>",
 // criadas por ps4-sdl-retro/tools/release/publicar-ps4.mjs com o PKG e o lume-ps4-update.json assinado).
 // O PS4 confere a assinatura com a chave pública que vai no app; aqui só repassamos o manifesto.
@@ -227,6 +274,70 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==='POST'&&url.pathname==='/device/approve'){if(limited(req,'approve',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});const code=cleanCode((await body(req)).code);const p=[...pairings.values()].find(x=>x.code===code&&x.expires>Date.now()&&!x.token);if(!p)return json(res,404,{error:'Código não encontrado ou expirado. Gere outro no aparelho.'});const dev={id:crypto.randomUUID(),name:p.name,createdAt:new Date().toISOString()};value.user.devices=[...(value.user.devices||[]),dev];writeDb(db);p.token=token(value.user.id,{dev:dev.id},365);p.email=value.user.email;return json(res,200,{ok:true,device:dev.name})}
   if(req.method==='GET'&&url.pathname==='/devices'){const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});return json(res,200,{devices:(value.user.devices||[]).map(({id,name,createdAt,lastSeen})=>({id,name,createdAt,lastSeen}))})}
   if(req.method==='POST'&&url.pathname==='/devices/revoke'){const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});const id=String((await body(req)).id||value.dev||'');value.user.devices=(value.user.devices||[]).filter(d=>d.id!==id);writeDb(db);return json(res,200,{ok:true})}
+
+  // ----- perfil, comunidade e mensagens
+  if(url.pathname==='/profile'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    if(req.method==='GET'){touchActive(value.user.id);const p=value.user.profile||{};return json(res,200,{profile:{nickname:p.nickname||'',avatar:p.avatar||'',age:p.age??null,bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',listed:p.listed!==false,updatedAt:p.updatedAt||null}})}
+    if(req.method==='PUT'){
+      if(limited(req,'profile',60))return json(res,429,{error:'Muitas alterações seguidas. Espere um pouco.'});
+      const input=await body(req);
+      const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);if(!u)return json(res,401,{error:'Sessão inválida.'});
+      u.profile=cleanProfile(input,u.profile||{});writeDb(fresh);
+      return json(res,200,{ok:true,profile:{...u.profile,listed:u.profile.listed!==false}});
+    }
+  }
+  if(req.method==='GET'&&url.pathname==='/users'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    touchActive(value.user.id);
+    const me=value.user;
+    const list=db.users.filter(u=>u.id!==me.id&&(u.profile?.listed!==false)&&!blocked(me,u)).map(publicProfile)
+      .sort((a,b)=>(b.online-a.online)||String(b.activeAt||'').localeCompare(String(a.activeAt||''))||a.nickname.localeCompare(b.nickname,'pt-BR'))
+      .slice(0,500);
+    return json(res,200,{users:list,me:publicProfile(me)});
+  }
+  if(req.method==='GET'&&url.pathname==='/messages'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    touchActive(value.user.id);
+    const me=value.user,convs=Object.entries(me.conversations||{});
+    const out=convs.map(([id,c])=>{const other=db.users.find(u=>u.id===id);return other?{user:publicProfile(other),lastAt:c.lastAt,lastText:c.lastText,mine:c.lastFrom===me.id,unread:c.unread||0,blocked:(me.blocked||[]).includes(id)}:null})
+      .filter(Boolean).sort((a,b)=>String(b.lastAt).localeCompare(String(a.lastAt)));
+    return json(res,200,{conversations:out,unread:out.reduce((t,c)=>t+c.unread,0)});
+  }
+  if(req.method==='GET'&&url.pathname==='/messages/with'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    const other=db.users.find(u=>u.id===String(url.searchParams.get('u')||''));if(!other||other.id===value.user.id)return json(res,404,{error:'Usuário não encontrado.'});
+    const conv=await readConv(value.user.id,other.id);
+    if(value.user.conversations?.[other.id]?.unread){const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);if(u?.conversations?.[other.id]){u.conversations[other.id].unread=0;writeDb(fresh)}}
+    const after=String(url.searchParams.get('after')||'');
+    return json(res,200,{user:publicProfile(other),blocked:(value.user.blocked||[]).includes(other.id),blockedMe:(other.blocked||[]).includes(value.user.id),
+      messages:conv.messages.filter(m=>!after||m.at>after).slice(-100).map(m=>({id:m.id,mine:m.from===value.user.id,text:m.text,at:m.at}))});
+  }
+  if(req.method==='POST'&&url.pathname==='/messages/send'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    if(limited(req,'msg:'+value.user.id,40,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
+    const input=await body(req);const text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,1000);
+    if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
+    const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id),other=fresh.users.find(u=>u.id===String(input.to||''));
+    if(!me||!other||other.id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
+    if((me.blocked||[]).includes(other.id))return json(res,403,{error:'Você bloqueou essa pessoa. Desbloqueie para conversar.'});
+    if((other.blocked||[]).includes(me.id))return json(res,403,{error:'Essa pessoa não está recebendo mensagens suas.'});
+    const msg={id:crypto.randomBytes(8).toString('hex'),from:me.id,text,at:new Date().toISOString()};
+    return await withLock('conv:'+pairKey(me.id,other.id),async()=>{
+      const conv=await readConv(me.id,other.id);conv.messages.push(msg);if(conv.messages.length>300)conv.messages=conv.messages.slice(-300);
+      await writeConv(me.id,other.id,conv);
+      const db2=readDb();noteConversation(db2,me.id,other.id,msg,-1);noteConversation(db2,other.id,me.id,msg,1);
+      const u=db2.users.find(x=>x.id===me.id);if(u)u.activeAt=msg.at;writeDb(db2);
+      return json(res,200,{ok:true,message:{id:msg.id,mine:true,text:msg.text,at:msg.at}});
+    });
+  }
+  if(req.method==='POST'&&url.pathname==='/block'){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    const input=await body(req);const id=String(input.id||'');
+    const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id);if(!me||!fresh.users.some(u=>u.id===id)||id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
+    const set=new Set(me.blocked||[]);if(input.blocked===false)set.delete(id);else set.add(id);me.blocked=[...set];writeDb(fresh);
+    return json(res,200,{ok:true,blocked:set.has(id)});
+  }
 
   // ----- saves
   if(url.pathname==='/saves'||url.pathname==='/saves/file'){
