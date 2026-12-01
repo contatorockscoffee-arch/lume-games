@@ -184,6 +184,7 @@ function noteConversation(db,ownerId,otherId,msg,unreadDelta){
 // Mensagens: um arquivo por sala (as 500 últimas). "Na sala agora" fica na memória (quem abriu a sala nos últimos 90 s).
 const OFFICIAL_ROOMS=[
   {id:'geral',name:'Geral',topic:'Conversa livre sobre tudo.'},
+  {id:'ajuda',name:'Ajuda',topic:'Peça ajuda com o Lume, o PS4, emuladores e downloads. Quem souber, responde!'},
   {id:'jogos-antigos',name:'Jogos antigos',topic:'Clássicos, fliperama e consoles que marcaram época.'},
   {id:'ps4',name:'PS4',topic:'Tudo sobre o PS4, homebrew e o Lume no console.'},
   {id:'emuladores',name:'Emuladores',topic:'Configurações, controles e dicas de emulação.'},

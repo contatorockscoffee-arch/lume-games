@@ -76,7 +76,7 @@ O perfil fica na conta (`db.users[].profile`). Para os outros só aparecem apeli
 | `GET /profile` | O próprio perfil (com idade e `listed`). |
 | `PUT /profile` `{nickname, avatar, age, bio, favorite, city, color, listed}` | Grava. Apelido de 2 a 24 letras; avatar = id da galeria (`lume-...`); idade 5–120 ou vazia; bio até 160. |
 | `GET /users` | Pessoas da Comunidade (só campos públicos), sem quem saiu da lista e sem bloqueios. |
-| `GET /rooms` | Salas: 5 oficiais (Geral, Jogos antigos, PS4, Emuladores, Homebrew) + as criadas pelas pessoas, com quantos estão nela agora. |
+| `GET /rooms` | Salas: 6 oficiais (Geral, Ajuda, Jogos antigos, PS4, Emuladores, Homebrew) + as criadas pelas pessoas, com quantos estão nela agora. |
 | `POST /rooms` `{name, topic}` | Cria sala (nome de 3 a 32 letras, único; até 3 por pessoa; até 200 no total). |
 | `GET /rooms/messages?r=<sala>&after=<iso>` | As 150 últimas mensagens (ou as novas/alteradas depois de `after`) + quem está na sala (últimos 90 s). |
 | `POST /rooms/send` `{room, text}` | Só texto e emoji, até 500 caracteres, 20 por minuto. |

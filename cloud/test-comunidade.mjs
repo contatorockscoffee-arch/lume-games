@@ -76,7 +76,7 @@ try{
   step('Desbloquear volta a permitir mensagens',r.status===200,r.data);
   // ---------- salas (estilo mIRC)
   r=await call('GET','/rooms',{token:bia.token});
-  step('5 salas oficiais (Geral, Jogos antigos, PS4, Emuladores, Homebrew)',['Geral','Jogos antigos','PS4','Emuladores','Homebrew'].every(n=>r.data.rooms.some(x=>x.name===n&&x.official))&&r.data.reactions.length===8,r.data.rooms.map(x=>x.name));
+  step('6 salas oficiais (Geral, Ajuda, Jogos antigos, PS4, Emuladores, Homebrew)',['Geral','Ajuda','Jogos antigos','PS4','Emuladores','Homebrew'].every(n=>r.data.rooms.some(x=>x.name===n&&x.official))&&r.data.reactions.length===8,r.data.rooms.map(x=>x.name));
   r=await call('POST','/rooms',{token:bia.token,body:{name:'Corrida retrô',topic:'Jogos de corrida antigos'}});
   const corrida=r.data.room;
   step('Criar sala própria',r.status===201&&corrida.mine===true,r.data);
