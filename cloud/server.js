@@ -264,7 +264,7 @@ async function readRoom(id){try{return JSON.parse(await fsp.readFile(roomFile(id
 async function writeRoom(id,data){await fsp.mkdir(messagesRoot,{recursive:true});const f=roomFile(id),tmp=f+'.tmp';await fsp.writeFile(tmp,JSON.stringify(data));await fsp.rename(tmp,f)}
 function roomMessageOut(db,me,m){
   const author=db.users.find(u=>u.id===m.from);const pub=author?publicProfile(author):{id:m.from,nickname:'Jogador Lume',avatar:'',color:''};
-  return {id:m.id,text:m.text,at:m.at,mine:m.from===me.id,author:{id:pub.id,nickname:pub.nickname,avatar:pub.avatar,color:pub.color},
+  return {id:m.id,text:m.text,at:m.at,mine:m.from===me.id,author:{id:pub.id,nickname:pub.nickname,avatar:pub.avatar,color:pub.color,admin:Boolean(pub.admin)},
     reactions:REACTIONS.map(e=>({emoji:e,count:(m.reactions?.[e]||[]).length,mine:(m.reactions?.[e]||[]).includes(me.id)})).filter(r=>r.count)};
 }
 
