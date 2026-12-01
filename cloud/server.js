@@ -180,6 +180,31 @@ function noteConversation(db,ownerId,otherId,msg,unreadDelta){
   u.conversations[otherId]=c;
 }
 
+// ---------- Salas de bate-papo (estilo mIRC): só texto, emoji e reações. Salas oficiais + salas criadas pelas pessoas.
+// Mensagens: um arquivo por sala (as 500 últimas). "Na sala agora" fica na memória (quem abriu a sala nos últimos 90 s).
+const OFFICIAL_ROOMS=[
+  {id:'geral',name:'Geral',topic:'Conversa livre sobre tudo.'},
+  {id:'jogos-antigos',name:'Jogos antigos',topic:'Clássicos, fliperama e consoles que marcaram época.'},
+  {id:'ps4',name:'PS4',topic:'Tudo sobre o PS4, homebrew e o Lume no console.'},
+  {id:'emuladores',name:'Emuladores',topic:'Configurações, controles e dicas de emulação.'},
+  {id:'homebrew',name:'Homebrew',topic:'Apps e jogos feitos pela comunidade.'}
+];
+const REACTIONS=['👍','❤️','😂','😮','😢','🔥','🎮','👏'];
+const roomHere=new Map(); // sala -> Map(usuário -> visto em ms)
+const HERE_MS=90*1000;
+function allRooms(db){return [...OFFICIAL_ROOMS.map(r=>({...r,official:true})),...(db.rooms||[]).map(r=>({...r,official:false}))]}
+function findRoom(db,id){return allRooms(db).find(r=>r.id===String(id||''))}
+function hereList(roomId){const m=roomHere.get(roomId);if(!m)return [];const now=Date.now();for(const [k,v] of m)if(now-v>HERE_MS)m.delete(k);return [...m.keys()]}
+function markHere(roomId,userId){if(!roomHere.has(roomId))roomHere.set(roomId,new Map());roomHere.get(roomId).set(userId,Date.now())}
+const roomFile=id=>path.join(messagesRoot,'sala-'+String(id).replace(/[^a-z0-9-]/g,'')+'.json');
+async function readRoom(id){try{return JSON.parse(await fsp.readFile(roomFile(id),'utf8'))}catch{return{messages:[]}}}
+async function writeRoom(id,data){await fsp.mkdir(messagesRoot,{recursive:true});const f=roomFile(id),tmp=f+'.tmp';await fsp.writeFile(tmp,JSON.stringify(data));await fsp.rename(tmp,f)}
+function roomMessageOut(db,me,m){
+  const author=db.users.find(u=>u.id===m.from);const pub=author?publicProfile(author):{id:m.from,nickname:'Jogador Lume',avatar:'',color:''};
+  return {id:m.id,text:m.text,at:m.at,mine:m.from===me.id,author:{id:pub.id,nickname:pub.nickname,avatar:pub.avatar,color:pub.color},
+    reactions:REACTIONS.map(e=>({emoji:e,count:(m.reactions?.[e]||[]).length,mine:(m.reactions?.[e]||[]).includes(me.id)})).filter(r=>r.count)};
+}
+
 // ----- Atualização online do PS4: a versão mais nova publicada no GitHub (releases "ps4-v<versão>",
 // criadas por ps4-sdl-retro/tools/release/publicar-ps4.mjs com o PKG e o lume-ps4-update.json assinado).
 // O PS4 confere a assinatura com a chave pública que vai no app; aqui só repassamos o manifesto.
@@ -337,6 +362,78 @@ const server=http.createServer(async(req,res)=>{try{
     const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id);if(!me||!fresh.users.some(u=>u.id===id)||id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
     const set=new Set(me.blocked||[]);if(input.blocked===false)set.delete(id);else set.add(id);me.blocked=[...set];writeDb(fresh);
     return json(res,200,{ok:true,blocked:set.has(id)});
+  }
+
+  // ----- salas de bate-papo
+  if(url.pathname==='/rooms'||url.pathname.startsWith('/rooms/')){
+    const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
+    const me=value.user;touchActive(me.id);
+    if(req.method==='GET'&&url.pathname==='/rooms'){
+      const rooms=await Promise.all(allRooms(db).map(async r=>{const data=await readRoom(r.id);const last=data.messages.at(-1);
+        return {id:r.id,name:r.name,topic:r.topic||'',official:r.official,mine:r.createdBy===me.id,here:hereList(r.id).length,lastAt:last?.at||null,count:data.messages.length}}));
+      return json(res,200,{rooms,reactions:REACTIONS});
+    }
+    if(req.method==='POST'&&url.pathname==='/rooms'){
+      if(limited(req,'room-create:'+me.id,5,60*60*1000))return json(res,429,{error:'Você criou salas demais em pouco tempo. Espere um pouco.'});
+      const input=await body(req);const name=clip(input.name,32),topic=clip(input.topic,120);
+      if(name.length<3)return json(res,400,{error:'O nome da sala precisa ter pelo menos 3 letras.'});
+      const fresh=readDb();fresh.rooms=fresh.rooms||[];
+      if(allRooms(fresh).some(r=>r.name.toLowerCase()===name.toLowerCase()))return json(res,409,{error:'Já existe uma sala com esse nome.'});
+      if(fresh.rooms.filter(r=>r.createdBy===me.id).length>=3)return json(res,400,{error:'Cada pessoa pode criar até 3 salas.'});
+      if(fresh.rooms.length>=200)return json(res,400,{error:'O limite de salas foi atingido.'});
+      const room={id:'u-'+crypto.randomBytes(5).toString('hex'),name,topic,createdBy:me.id,createdAt:new Date().toISOString()};
+      fresh.rooms.push(room);writeDb(fresh);
+      return json(res,201,{room:{id:room.id,name,topic,official:false,mine:true,here:0,lastAt:null,count:0}});
+    }
+    if(req.method==='GET'&&url.pathname==='/rooms/messages'){
+      const room=findRoom(db,url.searchParams.get('r'));if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      markHere(room.id,me.id);
+      const data=await readRoom(room.id),after=String(url.searchParams.get('after')||''),hidden=new Set(me.blocked||[]);
+      const messages=data.messages.filter(m=>!hidden.has(m.from)&&!(db.users.find(u=>u.id===m.from)?.blocked||[]).includes(me.id));
+      const here=hereList(room.id).map(id=>db.users.find(u=>u.id===id)).filter(u=>u&&!blocked(me,u)).map(publicProfile);
+      return json(res,200,{room:{id:room.id,name:room.name,topic:room.topic||'',official:room.official,mine:room.createdBy===me.id},here,reactions:REACTIONS,
+        messages:(after?messages.filter(m=>m.at>after||m.editedAt>after):messages).slice(-150).map(m=>roomMessageOut(db,me,m))});
+    }
+    if(req.method==='POST'&&url.pathname==='/rooms/send'){
+      if(limited(req,'room-msg:'+me.id,20,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
+      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      const text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,500);
+      if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
+      const msg={id:crypto.randomBytes(8).toString('hex'),from:me.id,text,at:new Date().toISOString(),reactions:{}};
+      return await withLock('room:'+room.id,async()=>{
+        const data=await readRoom(room.id);data.messages.push(msg);if(data.messages.length>500)data.messages=data.messages.slice(-500);
+        await writeRoom(room.id,data);markHere(room.id,me.id);
+        return json(res,200,{ok:true,message:roomMessageOut(readDb(),me,msg)});
+      });
+    }
+    if(req.method==='POST'&&url.pathname==='/rooms/react'){
+      if(limited(req,'room-react:'+me.id,60,60*1000))return json(res,429,{error:'Muitas reações seguidas. Espere um pouco.'});
+      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      const emoji=String(input.emoji||'');if(!REACTIONS.includes(emoji))return json(res,400,{error:'Reação inválida.'});
+      return await withLock('room:'+room.id,async()=>{
+        const data=await readRoom(room.id);const m=data.messages.find(x=>x.id===String(input.id||''));if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
+        m.reactions=m.reactions||{};const set=new Set(m.reactions[emoji]||[]);if(set.has(me.id))set.delete(me.id);else set.add(me.id);
+        if(set.size)m.reactions[emoji]=[...set];else delete m.reactions[emoji];
+        m.editedAt=new Date().toISOString();await writeRoom(room.id,data);
+        return json(res,200,{ok:true,message:roomMessageOut(readDb(),me,m)});
+      });
+    }
+    if(req.method==='POST'&&url.pathname==='/rooms/delete-message'){
+      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      return await withLock('room:'+room.id,async()=>{
+        const data=await readRoom(room.id);const m=data.messages.find(x=>x.id===String(input.id||''));
+        if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
+        if(m.from!==me.id&&room.createdBy!==me.id)return json(res,403,{error:'Só quem escreveu (ou quem criou a sala) pode apagar.'});
+        data.messages=data.messages.filter(x=>x!==m);await writeRoom(room.id,data);return json(res,200,{ok:true});
+      });
+    }
+    if(req.method==='POST'&&url.pathname==='/rooms/delete'){
+      const input=await body(req);const fresh=readDb();const room=(fresh.rooms||[]).find(r=>r.id===String(input.room||''));
+      if(!room)return json(res,404,{error:'Sala não encontrada (as salas oficiais não podem ser apagadas).'});
+      if(room.createdBy!==me.id)return json(res,403,{error:'Só quem criou a sala pode apagar.'});
+      fresh.rooms=fresh.rooms.filter(r=>r!==room);writeDb(fresh);await fsp.rm(roomFile(room.id),{force:true});roomHere.delete(room.id);
+      return json(res,200,{ok:true});
+    }
   }
 
   // ----- saves
