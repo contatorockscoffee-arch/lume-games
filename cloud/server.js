@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dbFile=process.env.LUME_DB||path.join(root,'data.json');
@@ -97,13 +99,28 @@ async function archiveProxy(req,res,db,url){
   const target=archiveTarget(url.searchParams.get('u'));if(!target)return json(res,400,{error:'Destino Archive inválido.'});
   const saved=await archiveRead(value.user.id);if(!saved)return json(res,409,{error:'Faça login no Internet Archive no Desktop antes de baixar no PS4.'});
   let current=target;
+  // Se o PS4 desconectar (queda, pausa, troca de item), cancela o download no
+  // Archive na hora. Antes o servidor continuava puxando o arquivo inteiro.
+  const abort=new AbortController();
+  res.on('close',()=>{if(!res.writableFinished)abort.abort()});
   for(let hop=0;hop<6;hop++){
-    const headers={cookie:archiveCookieHeader(saved,current),'user-agent':'Lume Games Archive relay','accept':'*/*'};
+    // identity: o corpo chega exatamente como o Archive guarda, e o
+    // Content-Length/Content-Range repassados continuam corretos.
+    const headers={cookie:archiveCookieHeader(saved,current),'user-agent':'Lume Games Archive relay','accept':'*/*','accept-encoding':'identity'};
     const range=req.headers.range;if(range)headers.range=range;
-    const upstream=await fetch(current,{redirect:'manual',headers});
+    let upstream;
+    try{upstream=await fetch(current,{redirect:'manual',headers,signal:abort.signal})}
+    catch(e){if(abort.signal.aborted)return;throw e}
     if(upstream.status>=300&&upstream.status<400&&upstream.headers.get('location')){const next=new URL(upstream.headers.get('location'),current);if(!archiveTarget(next.href))return json(res,502,{error:'O redirecionamento saiu do Internet Archive.'});current=next;continue}
     const allowed=['content-type','content-length','content-range','accept-ranges','etag','last-modified'];const out={};for(const h of allowed){const v=upstream.headers.get(h);if(v)out[h]=v}out['cache-control']='no-store';
-    res.writeHead(upstream.status,out);if(!upstream.body)return res.end();for await(const chunk of upstream.body)res.write(chunk);return res.end();
+    res.writeHead(upstream.status,out);if(!upstream.body)return res.end();
+    // pipeline respeita o ritmo do PS4 (backpressure): só lê do Archive o que
+    // o console já consumiu. O laço anterior (res.write sem esperar 'drain')
+    // acumulava o arquivo na memória, encostava no limite de 24 GB do Railway
+    // e derrubava todos os downloads de uma vez.
+    try{await pipeline(Readable.fromWeb(upstream.body),res)}
+    catch(e){if(!abort.signal.aborted&&!res.destroyed)console.error('[archive-proxy]',e?.code||e?.name||'erro de stream');abort.abort()}
+    return;
   }
   return json(res,502,{error:'Redirecionamentos demais no Internet Archive.'});
 }
