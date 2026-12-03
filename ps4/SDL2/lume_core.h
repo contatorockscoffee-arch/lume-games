@@ -3,7 +3,7 @@
 // pré-visualização para PC (preview/, compilado em WebAssembly).
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
-#define LUME_VERSION_STR "2.4.6"
+#define LUME_VERSION_STR "2.4.7"
 // Build completa sobre a base de emulação 2.2.2 do Cláudio.
 // Mantém a tela/núcleo de emulação e reativa Loja, Games, ROMs e Downloads.
 #define LUME_CLEAN_BUILD 0
