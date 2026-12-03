@@ -61,7 +61,7 @@
     menuOpen=false;menu.hidden=true;emulator.play(true);
     emulator.elements?.parent?.focus?.();
   }
-  const back=()=>{if(page==='main')closeMenu();else showPage('main',page==='video'?'video':page==='buttons'?'buttons':'controls')};
+  const back=()=>{if(page==='main')closeMenu();else showPage('main',page==='slots'?slotMode:page==='video'?'video':page==='buttons'?'buttons':'controls')};
   const changer=el=>Boolean(el?.dataset?.video||el?.dataset?.btn);
 
   // ---------- Vídeo: tamanho da imagem, suavização, filtro (2x/4x, CRT...), resolução interna e abertura do console
@@ -213,20 +213,46 @@
     await saveButtons(id);
   }
 
+  // ---------- Espaços de estado (2.9.5, app/retro/estados.js): Salvar/Carregar estado abrem a lista de espaços com
+  // data, hora e miniatura. Espaço 1 é o arquivo de antes. Igual ao PS4 (lume_estados.h).
+  const E=window.lumeEstados;
+  let slotMode='save',slotList=[],lastSlot=1;
+  async function openSlots(mode){
+    slotMode=mode;
+    try{slotList=await window.lumeRetro.listStates()}catch{slotList=[]}
+    if(!Array.isArray(slotList)||!slotList.length)slotList=Array.from({length:E.SLOTS},(_,i)=>({slot:i+1,time:0,thumb:''}));
+    document.getElementById('slotsTitle').textContent=mode==='save'?'Salvar estado':'Carregar estado';
+    document.getElementById('slotsNote').textContent=mode==='save'?'Escolha o espaço. Salvar num espaço com data substitui o que estava nele.':'Escolha o espaço que quer carregar.';
+    document.getElementById('slotsList').innerHTML=slotList.map(s=>{
+      const img=s.thumb&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.thumb)?'<img src="'+s.thumb+'" alt="">':'<i class="slot-empty"></i>';
+      return '<button role="menuitem" class="slot-row" data-action="slot-'+s.slot+'">'+img+'<span>'+E.label(s.slot,s.time)+'</span></button>';
+    }).join('')+'<button role="menuitem" data-action="back">Voltar</button>';
+    showPage('slots','slot-'+lastSlot);
+  }
+  // Miniatura: a imagem do núcleo (PNG). Se demorar ou falhar, salva sem ela.
+  async function thumbnail(){
+    try{const png=await Promise.race([gm().screenshot(),new Promise(r=>setTimeout(()=>r(null),1500))]);return png&&png.length?png:null}catch{return null}
+  }
+  async function useSlot(slot){
+    slot=E.slotOf(slot);
+    if(slotMode==='save'){
+      const state=gm().getState();
+      const thumb=await thumbnail();
+      await window.lumeRetro.writeState(state,slot,thumb);
+      lastSlot=slot;toast('Estado salvo no espaço '+slot+'.');closeMenu();return;
+    }
+    if(!slotList.find(s=>s.slot===slot)?.time){toast('O espaço '+slot+' está vazio.');return}
+    const state=await window.lumeRetro.readState(slot);
+    if(!state||!state.length){toast('O espaço '+slot+' está vazio.');return}
+    gm().loadState(new Uint8Array(state));lastSlot=slot;toast('Estado do espaço '+slot+' carregado.');closeMenu();
+  }
+
   async function act(action){
     if(busy)return;busy=true;
     try{
       if(action==='continue')closeMenu();
-      if(action==='save'){
-        const state=gm().getState();
-        await window.lumeRetro.writeState(state);
-        toast('Estado salvo.');closeMenu();
-      }
-      if(action==='load'){
-        const state=await window.lumeRetro.readState();
-        if(!state||!state.length){toast('Nenhum estado salvo para este jogo.');return}
-        gm().loadState(new Uint8Array(state));toast('Estado carregado.');closeMenu();
-      }
+      if(action==='save'||action==='load')await openSlots(action);
+      if(action.startsWith('slot-'))await useSlot(action.slice(5));
       if(action==='video')showPage('video');
       if(action==='controls')showPage('controls');
       if(action==='buttons')showPage('buttons');
@@ -324,5 +350,5 @@
   document.body.append(loader);
 
   // Para os testes automáticos (test/test-retro.js) conseguirem acionar o menu.
-  window.__lumeRetro={openMenu,closeMenu,act,persistSram,showPage,changeVideo,changeButton,applyButtons,get buttons(){return buttons},videoRows,openRemap,fitGame,get fit(){return window.__lumeFit},get video(){return video},get page(){return page},get remapping(){return remapping},get started(){return started},get menuOpen(){return menuOpen}};
+  window.__lumeRetro={openMenu,closeMenu,act,persistSram,showPage,openSlots,useSlot,changeVideo,changeButton,applyButtons,get buttons(){return buttons},videoRows,openRemap,fitGame,get fit(){return window.__lumeFit},get video(){return video},get page(){return page},get remapping(){return remapping},get started(){return started},get menuOpen(){return menuOpen}};
 })();

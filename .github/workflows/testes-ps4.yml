@@ -21,7 +21,7 @@ jobs:
           & "$t\test_fila_pkg.exe" $t
           if ($LASTEXITCODE -ne 0) { throw 'teste da fila falhou' }
 
-      - name: Testes dos botões dos emuladores (dados inventados)
+      - name: Testes dos botões e dos espaços de estado (dados inventados)
         shell: pwsh
         run: |
           $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
@@ -30,3 +30,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste dos botões não compilou' }
           & "$t\test_botoes.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste dos botões falhou' }
+          clang ps4/tests/test_estados.c -I ps4/SDL2 -o "$t\test_estados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado não compilou' }
+          & "$t\test_estados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado falhou' }

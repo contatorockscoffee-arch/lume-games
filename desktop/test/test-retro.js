@@ -194,14 +194,16 @@ async function waitFor(fn,ms,label){const end=Date.now()+ms;while(Date.now()<end
         step('Esc abre o menu de pausa',menuOpen===true);
         await player.key('ArrowDown','ArrowDown',40);await sleep(200);
         const focused=await player.evaluate('document.activeElement.textContent');
-        await player.key('Enter','Enter',13);await sleep(1500); // "Salvar estado"
+        await player.key('Enter','Enter',13);await sleep(600); // "Salvar estado" abre os espaços (2.9.5)
+        await player.key('Enter','Enter',13);await sleep(1500); // espaço 1
         const stateFile=path.join(profile,'retro','states','gbc','uCity (World) (v1.3).state');
         step('Setas + Enter: Salvar estado',focused==='Salvar estado'&&fs.existsSync(stateFile),{foco:focused,bytes:fs.existsSync(stateFile)?fs.statSync(stateFile).size:0});
         const closedAfterSave=!(await player.evaluate('window.__lumeRetro.menuOpen'));
         await player.evaluate("window.__lumeRetro.openMenu(),true");await sleep(200);
-        await player.evaluate("window.__lumeRetro.act('load')");await sleep(800);
+        await player.evaluate("window.__lumeRetro.act('load')");await sleep(400);
+        await player.evaluate("window.__lumeRetro.act('slot-1')");await sleep(800);
         const toast=await player.evaluate("document.getElementById('toast').textContent");
-        step('Carregar estado',toast==='Estado carregado.'&&closedAfterSave,{aviso:toast});
+        step('Carregar estado',toast==='Estado do espaço 1 carregado.'&&closedAfterSave,{aviso:toast});
         await player.evaluate("window.__lumeRetro.openMenu(),true");await sleep(200);
         await player.evaluate("window.__lumeRetro.act('restart')");await sleep(800);
         step('Reiniciar',(await player.evaluate("document.getElementById('toast').textContent"))==='Jogo reiniciado.');

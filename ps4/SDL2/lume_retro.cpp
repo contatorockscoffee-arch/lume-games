@@ -27,6 +27,8 @@
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
 #include "lume_https.h"
 #include "lume_botoes.h"
+#include "lume_estados.h"
+#include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -965,7 +967,8 @@ static uint32_t* lut16 = nullptr; static int lutFmt = -1;
 static int lastDx = -1, lastDy = -1, lastDw = -1, lastDh = -1;
 static bool frameReady = false, wantExit = false;
 static char osdText[120]; static uint32_t osdUntil = 0;
-static char savePath[400], statePath[400], sysDir[200], saveDir[260];
+static char savePath[400], sysDir[200], saveDir[260];
+static char stateBase[400]; static int stateSlot = 1;   // 2.4.8: espaços de estado (lume_estados.h); espaço 1 = <jogo>.state
 static retro_disk_control_callback diskCb; static bool hasDisk = false;
 
 // Opções dos cores (SET_VARIABLES: "Descrição; valor1|valor2|..."). O usuário muda pelo menu de pausa
@@ -1538,10 +1541,12 @@ static void sramSave(bool force) {
 }
 static bool stateSave() {
     size_t n = C->serialize_size(); if (!n) return false;
-    void* b = malloc(n); bool ok = b && C->serialize(b, n) && writeAll(statePath, b, n); free(b); return ok;
+    char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
+    void* b = malloc(n); bool ok = b && C->serialize(b, n) && writeAll(p, b, n); free(b); return ok;
 }
 static bool stateLoad() {
-    size_t len = 0; uint8_t* b = readAll(statePath, &len, 256u << 20); if (!b) return false;
+    char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
+    size_t len = 0; uint8_t* b = readAll(p, &len, 256u << 20); if (!b) return false;
     bool ok = C->unserialize(b, len); free(b); return ok;
 }
 
@@ -1667,6 +1672,33 @@ static void buttonsMenu(uint32_t* snap, const char* conName) {
     botoesApply(); botoesSave();
 }
 
+// "Salvar estado" / "Carregar estado" (2.4.8): escolhe o espaço (1 a LUME_STATE_SLOTS) vendo a data e a hora
+// de cada um. Devolve o espaço escolhido ou 0 (voltou). Carregar não aceita espaço vazio.
+static int slotsMenu(uint32_t* snap, bool save) {
+    static char labels[LUME_STATE_SLOTS][120]; const char* items[LUME_STATE_SLOTS]; bool has[LUME_STATE_SLOTS];
+    for (int i = 0; i < LUME_STATE_SLOTS; i++) {
+        char p[420]; lume_state_path(p, sizeof p, stateBase, i + 1);
+        struct stat st; has[i] = stat(p, &st) == 0 && st.st_size > 0;
+        if (has[i]) { time_t t = st.st_mtime; struct tm tmv; memset(&tmv, 0, sizeof tmv); localtime_r(&t, &tmv);
+            lume_state_label(labels[i], sizeof labels[i], i + 1, 1, tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900, tmv.tm_hour, tmv.tm_min); }
+        else lume_state_label(labels[i], sizeof labels[i], i + 1, 0, 0, 0, 0, 0, 0);
+        items[i] = labels[i];
+    }
+    int sel = stateSlot - 1; uint32_t prev = ~0u, hs = 0; bool redraw = true; const char* foot;
+    const char* title = save ? "Salvar estado \xE2\x80\xA2 escolha o espaço" : "Carregar estado \xE2\x80\xA2 escolha o espaço";
+    const char* footBase = save ? "Cruz salva (substitui o que estiver no espaço)   \xE2\x80\xA2   Bola volta" : "Cruz carrega   \xE2\x80\xA2   Bola volta";
+    foot = footBase;
+    for (;;) {
+        uint32_t d = menuButtons(prev, hs);
+        if (d & ORBIS_PAD_BUTTON_UP) { sel = (sel + LUME_STATE_SLOTS - 1) % LUME_STATE_SLOTS; foot = footBase; redraw = true; }
+        if (d & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % LUME_STATE_SLOTS; foot = footBase; redraw = true; }
+        if (d & ORBIS_PAD_BUTTON_CIRCLE) return 0;
+        if (d & ORBIS_PAD_BUTTON_CROSS) { if (save || has[sel]) return sel + 1; foot = "Este espaço está vazio: escolha um com data"; redraw = true; }
+        if (redraw) { drawMenu(snap, title, items, LUME_STATE_SLOTS, sel, foot); redraw = false; }
+        SDL_Delay(16);
+    }
+}
+
 static int pauseMenu(const char* title) {
     uint32_t* fb = lume_framebuffer();
     uint32_t* snap = (uint32_t*)malloc((size_t)FB_W * FB_H * 4); if (snap) memcpy(snap, fb, (size_t)FB_W * FB_H * 4);
@@ -1701,6 +1733,7 @@ static int pauseMenu(const char* title) {
         } else if (d & ORBIS_PAD_BUTTON_CROSS) {
             if (id == M_OPTS) { coreOptionsMenu(snap, C->name); prev = ~0u; redraw = true; }
             else if (id == M_BUTTONS) { buttonsMenu(snap, curConName); prev = ~0u; redraw = true; }
+            else if (id == M_SAVE || id == M_LOAD) { int s = slotsMenu(snap, id == M_SAVE); prev = ~0u; redraw = true; if (s) { stateSlot = s; result = id; break; } }
             else { result = id; break; }
         }
         if (redraw) {
@@ -2091,14 +2124,14 @@ const char* lume_retro_play(int game) {
     botoesLoad(); lume_bt_conkey(S.folder, curCon); curConName = lume_sys_name(sys); botoesApply(); // botões deste console
     char stDir[260]; snprintf(stDir, sizeof stDir, STATE_DIR "/%s", S.folder); mkdirs(stDir);
     snprintf(savePath, sizeof savePath, "%s/%s.srm", saveDir, base);
-    snprintf(statePath, sizeof statePath, "%s/%s.state", stDir, base);
+    snprintf(stateBase, sizeof stateBase, "%s/%s", stDir, base);
 
     // estado limpo para este core
     nOpts = 0; optsUpdated = optsChanged = false; lastMode = -1;
     { char cn[64]; int k = 0; for (const char* p = C->name; *p && k < 63; p++) cn[k++] = ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) ? *p : '_'; cn[k] = 0;
       snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s.txt", cn); }
     rotation = 0; audioStatusCb = nullptr; pixfmt = RETRO_PIXEL_FORMAT_0RGB1555; buildLut(pixfmt); hasDisk = false; memset(&diskCb, 0, sizeof diskCb);
-    wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
+    stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
     memset(&av, 0, sizeof av);
 
     C->set_environment(environment);
@@ -2217,8 +2250,12 @@ const char* lume_retro_play(int game) {
         int r = pauseMenu(title);
         lastDw = -1;                                   // de volta à tela do jogo (limpa as bordas)
         if (r == M_EXIT) emuExit = 1;
-        if (r == M_SAVE) osd(stateSave() ? "Estado salvo" : "Não deu para salvar o estado");
-        if (r == M_LOAD) osd(stateLoad() ? "Estado carregado" : "Nenhum estado salvo deste jogo");
+        if (r == M_SAVE || r == M_LOAD) {
+            char t[80]; bool ok = r == M_SAVE ? stateSave() : stateLoad();
+            if (r == M_SAVE) snprintf(t, sizeof t, ok ? "Estado salvo no espaço %d" : "Não deu para salvar o estado (espaço %d)", stateSlot);
+            else snprintf(t, sizeof t, ok ? "Estado do espaço %d carregado" : "Não deu para carregar o espaço %d", stateSlot);
+            osd(t);
+        }
         if (r == M_RESET) { C->reset(); osd("Jogo reiniciado"); }
         if (r == M_DISK) {
             unsigned nimg = diskCb.get_num_images(), di = (diskCb.get_image_index() + 1) % nimg;

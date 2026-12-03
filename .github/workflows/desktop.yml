@@ -76,6 +76,7 @@ jobs:
           node test/test-scripts-navegador-294.js
           node test/test-enviar-baixado-294.js
           node test/test-botoes-295.js
+          node test/test-estados-295.js
 
       - name: Gerar instalador e portátil
         run: npm run dist
