@@ -12,6 +12,8 @@ const {CONSOLES}=require('./retro-consoles');
 const {spawn}=require('child_process');
 const {scanFolder}=require('./retro-scan');
 const {prepareEmulator,readiness}=require('./emu-setup');
+const botoes=require('./app/retro/botoes.js');
+const estados=require('./app/retro/estados.js');
 const ARCHIVES=['zip','7z'];
 const REGION_ORDER=['USA','World','Brazil','Europe'];
 const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
@@ -282,6 +284,8 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
 
   // ---------- Saves (bateria/SRAM) e estados, por jogo
   const savePath=(game,kind)=>path.join(dataDir(),kind==='sram'?'saves':'states',game.console,game.base+(kind==='sram'?'.srm':'.state'));
+  // 2.9.5: espaços de estado (app/retro/estados.js). Espaço 1 = o arquivo de sempre (savePath(game,'state')).
+  const stateFile=(game,slot)=>path.join(dataDir(),'states',game.console,estados.stateName(game.base,slot));
   async function readOptional(file){try{return await fsp.readFile(file)}catch{return null}}
   async function writeAtomic(file,data){
     await fsp.mkdir(path.dirname(file),{recursive:true});
@@ -623,8 +627,25 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
     });
     ipcMain.handle('retro-sram-read',async event=>readOptional(savePath(gameFor(event),'sram')));
     ipcMain.handle('retro-sram-write',async(event,data)=>{if(data?.length)await writeAtomic(savePath(gameFor(event),'sram'),data);return true});
-    ipcMain.handle('retro-state-read',async event=>readOptional(savePath(gameFor(event),'state')));
-    ipcMain.handle('retro-state-write',async(event,data)=>{if(data?.length)await writeAtomic(savePath(gameFor(event),'state'),data);return true});
+    ipcMain.handle('retro-state-read',async(event,slot)=>readOptional(stateFile(gameFor(event),slot)));
+    ipcMain.handle('retro-state-write',async(event,data,slot,thumb)=>{
+      if(!data?.length)return false;
+      const file=stateFile(gameFor(event),slot);await writeAtomic(file,data);
+      // miniatura do espaço (PNG do núcleo); sem miniatura nova, a velha sai para não mostrar a imagem errada
+      if(thumb?.length&&thumb.length<4*1024*1024)await writeAtomic(file+'.png',thumb);else await fsp.rm(file+'.png',{force:true});
+      return true;
+    });
+    // Espaços deste jogo: data (ms, 0 = vazio) e miniatura (data: URL ou '').
+    ipcMain.handle('retro-state-list',async event=>{
+      const game=gameFor(event);const out=[];
+      for(let slot=1;slot<=estados.SLOTS;slot++){
+        const file=stateFile(game,slot);let time=0,thumb='';
+        try{const st=await fsp.stat(file);if(st.size>0)time=st.mtimeMs}catch{}
+        if(time){const png=await readOptional(file+'.png');if(png?.length)thumb='data:image/png;base64,'+png.toString('base64')}
+        out.push({slot,time,thumb});
+      }
+      return out;
+    });
     // O player já gravou o save antes de pedir para sair; destroy evita repetir o pedido de gravação.
     ipcMain.handle('retro-player-fullscreen',(event,on)=>{const win=BrowserWindow.fromWebContents(event.sender);if(!win||!players.has(event.sender.id))return false;win.setFullScreen(Boolean(on));if(!on){win.setSize(1280,800);win.center()}return win.isFullScreen()});
     // 2.4.0: tamanho da imagem e abertura (player e Configurações › Emuladores usam o mesmo valor salvo)
@@ -636,6 +657,9 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
       if(patch&&typeof patch.intro==='boolean')next.intro=patch.intro;
       config.video={...(config.video||{}),[c.id]:next};await saveConfig();return {...next,support:videoSupport(c)};
     });
+    // 2.9.5: botões do controle dos núcleos (app/retro/botoes.js). Player e Configurações › Emuladores usam o mesmo valor.
+    ipcMain.handle('retro-buttons-get',async()=>{await loadConfig();return botoes.sanitize(config.botoes)});
+    ipcMain.handle('retro-buttons-set',async(_e,data)=>{await loadConfig();config.botoes=botoes.sanitize(data);await saveConfig();return config.botoes});
     ipcMain.handle('retro-player-exit',event=>{BrowserWindow.fromWebContents(event.sender)?.destroy();return true});
   }
 

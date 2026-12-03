@@ -728,3 +728,9 @@ body.big-picture[data-view="comunidade"] #communityPage{padding-bottom:calc(var(
 
 /* 2.9.0: controles de busca de capa/descrição só existem para a conta dona */
 body:not(.owner-on) .owner-only{display:none!important}
+/* 2.9.5: botões do controle (Configurações › Emuladores) */
+.emu-set-buttons .emu-btn-head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:.5rem}
+.emu-set-buttons select{background:#0a1424;color:white;border:1px solid var(--border);border-radius:8px;padding:.3rem .45rem;font:inherit;font-size:.8rem;font-weight:700}
+.emu-btn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.35rem .8rem;margin-bottom:.5rem}
+.emu-btn-grid label{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem .5rem;border-radius:8px;background:rgba(255,255,255,.04);font-size:.82rem;font-weight:700}
+.emu-btn-grid label small{display:block;color:#ffcf6b;font-weight:700}

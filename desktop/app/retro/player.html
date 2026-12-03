@@ -19,7 +19,8 @@
           <button role="menuitem" data-action="save">Salvar estado</button>
           <button role="menuitem" data-action="load">Carregar estado</button>
           <button role="menuitem" data-action="video">Vídeo</button>
-          <button role="menuitem" data-action="controls">Controles</button>
+          <button role="menuitem" data-action="buttons">Botões do controle</button>
+          <button role="menuitem" data-action="controls">Teclado</button>
           <button role="menuitem" data-action="restart">Reiniciar</button>
           <button role="menuitem" data-action="exit">Sair</button>
         </div>
@@ -30,18 +31,30 @@
         <p class="menu-note">As escolhas ficam salvas para este console.</p>
       </div>
       <div class="menu-page" data-page="controls" hidden>
-        <h2 class="menu-sub">Controles</h2>
+        <h2 class="menu-sub">Teclado</h2>
         <div id="keysTable" class="keys"></div>
         <div class="menu-list" role="menu">
-          <button role="menuitem" data-action="remap">Trocar teclas e botões</button>
+          <button role="menuitem" data-action="remap">Trocar teclas</button>
           <button role="menuitem" data-action="keys-reset">Voltar às teclas padrão</button>
           <button role="menuitem" data-action="back">Voltar</button>
         </div>
+      </div>
+      <div class="menu-page" data-page="slots" hidden>
+        <h2 class="menu-sub" id="slotsTitle">Salvar estado</h2>
+        <div class="menu-list menu-scroll" id="slotsList" role="menu"></div>
+        <p class="menu-note" id="slotsNote"></p>
+      </div>
+      <div class="menu-page" data-page="buttons" hidden>
+        <h2 class="menu-sub">Botões do controle</h2>
+        <div class="menu-list menu-scroll" id="buttonsList" role="menu"></div>
+        <p class="menu-note">Esquerda/direita troca o botão de cada função. Fica salvo; também dá para mudar em Configurações › Emuladores.</p>
       </div>
       <p class="menu-help" id="menuHelp">Setas ou direcional para escolher · Enter ou A para confirmar · Esc ou B para voltar</p>
     </div>
   </div>
   <div id="toast" class="toast" role="status"></div>
+  <script src="botoes.js"></script>
+  <script src="estados.js"></script>
   <script src="player.js"></script>
 </body>
 </html>

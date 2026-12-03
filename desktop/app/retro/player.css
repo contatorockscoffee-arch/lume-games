@@ -31,3 +31,8 @@ html,body{margin:0;height:100%;background:#000;color:#f7f9ff;font-family:Inter,u
 /* 2.4.0: o jogo fica no centro; o tamanho do canvas vem de "Tamanho da imagem" (player.js fitGame) */
 .ejs_canvas_parent{display:flex!important;align-items:center;justify-content:center;overflow:hidden;background:#000}
 .ejs_canvas{flex:none;transform-origin:center center;image-rendering:auto}
+.menu-scroll{max-height:58vh;overflow-y:auto;padding-right:.3rem}
+.menu-list button small{color:#ffcf6b;font-weight:700;margin-left:.4rem}
+.slot-row{gap:.8rem}
+.slot-row img,.slot-row .slot-empty{width:96px;height:72px;object-fit:contain;border-radius:6px;background:rgba(0,0,0,.45);flex:none}
+.slot-row span{flex:1}

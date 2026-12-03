@@ -116,7 +116,8 @@ const cloudFile=async(token,p)=>{const r=await api('GET','/saves/file?p='+encode
     await player.evaluate(`(()=>{const gm=window.EJS_emulator.gameManager,FS=gm.FS,f=gm.getSaveFilePath();const cur=gm.getSaveFile();const d=new Uint8Array(cur.length);d.set(cur);for(let i=0;i<64;i++)d[i]=200;if(FS.analyzePath(f).exists)FS.unlink(f);FS.writeFile(f,d);gm.loadSaveFiles();return true})()`);
     await sleep(500);
     await player.evaluate("window.__lumeRetro.openMenu(),true");await sleep(200);
-    await player.evaluate("window.__lumeRetro.act('save')");await sleep(1200);
+    await player.evaluate("window.__lumeRetro.act('save')");await sleep(400);
+    await player.evaluate("window.__lumeRetro.act('slot-1')");await sleep(1200);
     // Enquanto o jogo está aberto, a nuvem não mexe no save dele
     await player.evaluate("window.__lumeRetro.openMenu(),true");await sleep(200);
     player.fire("window.__lumeRetro.act('exit')");await sleep(500);

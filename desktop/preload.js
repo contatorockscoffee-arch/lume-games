@@ -92,6 +92,8 @@ contextBridge.exposeInMainWorld('desktop',{
   retroControlsSet:modo=>ipcRenderer.invoke('retro-controls-set',modo),
   retroVideoGet:()=>ipcRenderer.invoke('retro-video-get'),
   retroVideoSet:(consoleId,patch)=>ipcRenderer.invoke('retro-video-set',consoleId,patch),
+  retroButtonsGet:()=>ipcRenderer.invoke('retro-buttons-get'),
+  retroButtonsSet:data=>ipcRenderer.invoke('retro-buttons-set',data),
   retroGamepad:id=>ipcRenderer.send('retro-gamepad',id),
   retroPs3Firmware:()=>ipcRenderer.invoke('retro-ps3-firmware'),
   retroPs3FirmwareFile:()=>ipcRenderer.invoke('retro-ps3-firmware-file'),
