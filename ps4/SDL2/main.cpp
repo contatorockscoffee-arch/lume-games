@@ -44,6 +44,7 @@
 #include "lume_unzip.h"
 #include "lume_update.h"
 #include "lume_capas.h"
+#include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
 #include "bearssl.h"
 #include "../torrent/include/lume_torrent_bridge.hpp"   // 2.4.1: magnet/.torrent (BEP-9, trackers HTTP/UDP, DHT)
 
@@ -1104,9 +1105,14 @@ static void removeCancelledPart(const Dl* d) {
     char p[420], part[440];
     if (isRomDl(*d)) { snprintf(part, sizeof part, "%s.part", d->file); remove(part); return; }
     if (!d->file[0]) return;
-    snprintf(p, sizeof p, "%s/%s.part", pkgDir, d->file); remove(p);
+    // 2.4.7: outro item ativo do mesmo arquivo continua dono do .part.
+    for (int j = 0; j < nDl; j++) {
+        const Dl& o = dls[j];
+        if (&o != d && !o.removed && !strcmp(o.file, d->file) && (o.state == LUME_DL_DOWNLOADING || o.state == LUME_DL_QUEUED || o.state == LUME_DL_PAUSED)) return;
+    }
+    snprintf(p, sizeof p, "%s/%s.part", pkgDir, d->file); remove(p); lume_src_forget(p);
     const char* other = !strcmp(pkgDir, PKG_DIR_SYSTEM) ? "/data/pkg" : PKG_DIR_SYSTEM;
-    snprintf(p, sizeof p, "%s/%s.part", other, d->file); remove(p);
+    snprintf(p, sizeof p, "%s/%s.part", other, d->file); remove(p); lume_src_forget(p);
     printf("[lume] cancelado: parcial de %s apagado\n", d->file);
 }
 
@@ -1200,7 +1206,11 @@ static int dlWorker(void*) {
     for (;;) {
         Dl* next = nullptr;
         SDL_LockMutex(dlMtx); // instalações ficam com instWorker e ROMs com romWorker; aqui só downloads de PKG
-        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && !isRomDl(dls[i])) next = &dls[i];
+        // 2.4.7: dois itens com o mesmo arquivo (mesmo jogo por fontes diferentes)
+        // nunca baixam juntos; o segundo espera o primeiro sair de "baixando".
+        static const char* busyFiles[256]; static int busy[256];
+        for (int i = 0; i < nDl; i++) { busyFiles[i] = dls[i].file; busy[i] = !dls[i].removed && dls[i].state == LUME_DL_DOWNLOADING; }
+        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && !isRomDl(dls[i]) && !lume_dl_file_in_use(dls[i].file, i, busyFiles, busy, nDl)) next = &dls[i];
         if (next) {
             next->state = LUME_DL_DOWNLOADING;
             // Preserva a indicação do .part ao reabrir após uma atualização.
@@ -1253,7 +1263,14 @@ static int dlWorker(void*) {
                 }
                 why1[0] = why2[0] = 0;
                 const long long gotBefore = next->got;
-                const char* listed = next->url[0] ? next->url : lume_game_pkg_url(next->game);
+                const char* queued = next->url[0] ? next->url : lume_game_pkg_url(next->game);
+                // 2.4.7: o .part fica preso à fonte que o começou. Retomar (Range) em
+                // outra fonte misturava arquivos diferentes e o PKG nunca fechava.
+                char partFile[300]; snprintf(partFile, sizeof partFile, "%s.part", path);
+                char pinned[1100];
+                bool pinChanged = lume_src_choose(partFile, partBytesOf(path) > 0, queued, pinned, sizeof pinned) != 0;
+                if (pinChanged) puts("[lume] pkg: retomando na fonte que comecou o parcial");
+                const char* listed = pinned;
             char relayUrl[1600] = "", relayHeaders[1400] = "";
             bool relay = !forceDirect && lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             int relayStatus = 0;
@@ -1306,6 +1323,7 @@ static int dlWorker(void*) {
             if ((result == 2 || result == 3) && id[0] && !next->cancel && !relay && !isFastPkgUrl(listed) && partBytesOf(path) <= 0) {
                 char alt[160]; snprintf(alt, sizeof alt, "https://pkg-zone.com/download/ps4/%s/latest", id);
                 printf("[lume] tentando o pkg-zone: %s\n", alt);
+                lume_src_write(partFile, alt);   // 2.4.7: o parcial que surgir agora é do pkg-zone
                 SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando outro servidor (pkg-zone)\xE2\x80\xA6"); next->changed = true; SDL_UnlockMutex(dlMtx);
                 result = downloadPkgTls(alt, path, next, why2, sizeof why2); // BearSSL: o pkg-zone exige ECDSA
             }
@@ -1320,6 +1338,7 @@ static int dlWorker(void*) {
                 attempt = (next->got > gotBefore + (1 << 20)) ? 1 : attempt + 1;
             }
         } else snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
+        if (result == 0) { char done[300]; snprintf(done, sizeof done, "%s.part", path); lume_src_forget(done); }
         // 2.4.2: cancelado pelo usuário → apaga o .part (o arquivo já foi fechado).
         if (result == 1 || next->cancel) removeCancelledPart(next);
         SDL_LockMutex(dlMtx);
@@ -1917,7 +1936,19 @@ static void handleAction(int act, int game) {
     bool rom = lume_game_is_romdl(game) != 0;
     switch (act) {
         case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY:
+            // 2.4.7: item que um worker ainda está baixando (ou o sistema instalando)
+            // não volta para a fila: dois workers gravariam o mesmo .part.
+            if (d && !lume_dl_requeue_allowed(d->state == LUME_DL_DOWNLOADING, d->state == LUME_DL_INSTALLING)) {
+                SDL_UnlockMutex(dlMtx); lume_toast("Este download já está em andamento"); return;
+            }
             if (!d && !rom) {
+                char nf[320]; makeFileName(game, nf, sizeof nf);
+                for (int qi = 0; qi < nDl; qi++) {
+                    const Dl& qd = dls[qi];
+                    if (!qd.removed && !strcmp(qd.file, nf) && (qd.state == LUME_DL_QUEUED || qd.state == LUME_DL_DOWNLOADING || qd.state == LUME_DL_PAUSED)) {
+                        SDL_UnlockMutex(dlMtx); lume_toast("Este jogo já está na fila por outra fonte"); return;
+                    }
+                }
                 int waiting = 0;
                 for (int qi = 0; qi < nDl; qi++) {
                     const Dl& qd = dls[qi];
