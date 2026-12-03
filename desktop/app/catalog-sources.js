@@ -1,4 +1,5 @@
 const sourcesKey='meu-acervo-sources-v1';
+const CATALOG_SYNC_VERSION='2.9.2';
 const sources=new Map();
 try{
   for(const source of JSON.parse(localStorage.getItem(sourcesKey))||[]){
@@ -62,7 +63,12 @@ async function synchronizeSource(id,type,{deferRender=false}={}){
         :await fetchArchiveItem(id,type);
     const incoming=response.kind==='bundle'?response.items:[response];
     const current=new Map(state.items.map(item=>[item.id,item]));
-    if(response.kind==='bundle')current.delete(id);
+    if(response.kind==='bundle'){
+      // Remove entradas antigas desta fonte antes de inserir o feed atual.
+      for(const [key,item] of current){
+        if((item.sourceId||item.archiveId||item.id)===id)current.delete(key);
+      }
+    }
     for(const item of incoming){
       const legacyId=item.serial?id+'::'+item.serial:'';
       const legacy=current.get(legacyId);
@@ -96,10 +102,26 @@ async function loadLumeV2Source(source){
     const sizeUnit={kb:1024,mb:1024**2,gb:1024**3,tb:1024**4};
     const parsedSize=sizeText?Number(sizeText[1].replace(',','.'))*sizeUnit[sizeText[2].toLowerCase()]:0;
     const size=Number(entry.size)||parsedSize||0;
-    const files=(entry.magnets||[]).map((url,fileIndex)=>({name:`[TORRENT] ${entry.title} magnet ${fileIndex+1}.torrent`,url,size:Number(entry.size)||0,format:'MAGNET',source:'Torrent',magnet:true}));
-    for(const file of files)file.size=size;
-    return {id:`lume-v2:${source.key}:${index}`,sourceId:source.id,title:entry.title,creator:[entry.identity,entry.version?'v'+entry.version:''].filter(Boolean).join(' · '),serial:entry.identity,version:entry.version||'',region:entry.region||'',release:entry.release||'',platformHints:entry.platform,contentKind:inferredKind,date:String(entry.release||'').match(/\b(?:19|20)\d{2}\b/)?.[0]||'',description:entry.description||'',type:'jogos',cover:entry.cover||'',catalogCover:Boolean(entry.cover),detailsUrl:'',files,totalSize:files.reduce((sum,file)=>sum+file.size,0),formats:[...new Set(files.map(file=>file.format))],addedAt:Date.now()};
-  });
+    const nested=entry.magnets??entry.files??entry.downloads??entry.links;
+    const candidates=Array.isArray(nested)?nested:(nested?[nested]:[entry]);
+    const files=candidates.map((rawFile,fileIndex)=>{
+      const file=typeof rawFile==='string'?{url:rawFile}:rawFile||{};
+      const value=file.url??file.downloadUrl??file.download_url??file.link??file.download;
+      const url=/^magnet:\?/i.test(String(value||''))?String(value):gitCatalog.publicHttps(value);
+      if(!url)return null;
+      let name=file.name??file.filename??file.file_name??file.fileName;
+      if(!name){
+        const leaf=url.split('?')[0].split('/').pop()||'';
+        try{name=decodeURIComponent(leaf)}catch{name=leaf}
+      }
+      if(!name||/[\\/\x00-\x1f]/.test(name))name=String(entry.title||'download')+'-'+(fileIndex+1);
+      const magnet=/^magnet:\?/i.test(url);
+      return {name:magnet?'[TORRENT] '+entry.title+' magnet '+(fileIndex+1)+'.torrent':name,url,size:Number(file.size??file.bytes)||size,format:magnet?'MAGNET':String(name).split('.').pop().toUpperCase(),source:magnet?'Torrent':(file.source||source.title),magnet};
+    }).filter(Boolean);
+    if(!files.length)return null;
+    for(const file of files)if(!file.size)file.size=size;
+    return {id:'lume-v2:'+source.key+':'+index,sourceId:source.id,title:entry.title,creator:[entry.identity,entry.version?'v'+entry.version:''].filter(Boolean).join(' · '),serial:entry.identity,version:entry.version||'',region:entry.region||'',release:entry.release||'',platformHints:entry.platform,contentKind:inferredKind,date:String(entry.release||'').match(/\b(?:19|20)\d{2}\b/)?.[0]||'',description:entry.description||'',type:'jogos',cover:entry.cover||'',catalogCover:Boolean(entry.cover),detailsUrl:'',files,totalSize:files.reduce((sum,file)=>sum+file.size,0),formats:[...new Set(files.map(file=>file.format))],addedAt:Date.now()};
+  }).filter(Boolean);
   return {kind:'bundle',title:source.title,items,skipped:0};
 }
 
@@ -193,10 +215,11 @@ function registerDefaultSources(){
     const previous=sources.get(id);
     const local=id==='archive-roms.json';
     sources.set(id,{...previous,id,title:name,type:previous?.type||'auto',isDefault:true,
-      ...(local?{kind:'local-json',url:id}:{} )});
+      ...(local?{kind:'local-json',url:id}:{}),
+      ...(needsResync?{syncedAt:0}:{} )});
   }
   const local=[['Torrent — 769 links verificados','lume-v2-torrent-verificado','torrent-verificado'],['Archive — 802 itens verificados','lume-v2-archive-funcionando','archive-funcionando'],['Pegasus — 866 itens','lume-v2-pegasus','pegasus'],['Acervo legado','lume-v2-legacy','legacy']];
-  for(const [title,id,key] of local)sources.set(id,{...sources.get(id),id,title,type:'auto',kind:'lume-v2',key,isDefault:true});
+  for(const [title,id,key] of local)sources.set(id,{...sources.get(id),id,title,type:'auto',kind:'lume-v2',key,isDefault:true,...(needsResync?{syncedAt:0}:{} )});
   try{saveSources()}catch{}
 }
 $('#syncDefaultSources').onclick=()=>syncDefaultSources(true);
