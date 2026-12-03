@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis portable"
+    "dist": "electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
     "basic-ftp": "^5.0.5",
@@ -68,11 +68,11 @@
       "app/lume-catalogs/**/*",
       "torrent-engine.js",
       "remote-play.js",
-    "loja-covers.js",
-    "loja-info.js",
-    "owner-covers.js",
-    "capas-pacote.js"
-      ,"catalog-validator.js"
+      "loja-covers.js",
+      "loja-info.js",
+      "owner-covers.js",
+      "capas-pacote.js",
+      "catalog-validator.js"
     ],
     "win": {
       "icon": "app/lume.ico",
@@ -101,11 +101,11 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Lume Homebrew"
-    }
+    },
+    "publish": null
   },
   "allowScripts": {
     "electron@39.8.10": true,
     "electron-winstaller@5.4.0": true
   }
 }
-
