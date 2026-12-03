@@ -211,7 +211,34 @@
     return ordem.map(chave=>representante(porGrupo.get(chave),tipo));
   }
 
-  const api={codigoEm,extrairCodigo,codigoDoItem,tipoPorKind,tipoPadrao,agrupar,representante,ordenarMembros,opcoes,resumo,cards,formatarTamanho,compararVersao};
+  // 2.9.3: só vira card o que tem pelo menos UM link de download que o app sabe usar:
+  //   - magnet com btih (torrent);
+  //   - URL http(s) no arquivo;
+  //   - arquivo de um item do Internet Archive (sem URL: o app monta archive.org/download/<id>/<nome>).
+  // Item sem nada disso (capa/metadados soltos, entrada antiga sem arquivo) não aparece na Loja.
+  function arquivoTemLink(item,file){
+    const url=String(file?.url||'').trim();
+    if(/^magnet:\?/i.test(url))return /xt=urn:btih:[a-z0-9]{32,40}/i.test(url);
+    if(/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(url))return true;
+    if(!url&&file?.name){
+      if(item?.archiveId)return true;
+      if(!item?.sourceId&&/^https:\/\/(?:www\.)?archive\.org\/details\//i.test(String(item?.detailsUrl||'')))return true;
+    }
+    return false;
+  }
+  function temLink(item){
+    if(!item||typeof item!=='object')return false;
+    return (Array.isArray(item.files)?item.files:[]).some(file=>arquivoTemLink(item,file));
+  }
+  // 2.9.3: mesma regra do PS4 (sameFastGroupTitle): marcador de região isolado entre ()/[] não separa o jogo.
+  // "Jogo (EU)" e "Jogo [US]" viram a mesma chave de nome. Palavras do título (ex.: WORLD no meio) ficam.
+  const REGIOES=new Set(['US','USA','EU','EUR','EUROPE','PAL','JP','JPN','JAPAN','ASIA','AS','CHN','CHINA','KOR','KOREA','UK','AUS','WORLD']);
+  function semRegiao(titulo){
+    return String(titulo??'').replace(/[([]([^)\]]{1,20})[)\]]/g,(trecho,dentro)=>
+      REGIOES.has(dentro.toUpperCase().replace(/[^A-Z0-9]/g,''))?' ':trecho);
+  }
+
+  const api={codigoEm,extrairCodigo,codigoDoItem,tipoPorKind,tipoPadrao,agrupar,representante,ordenarMembros,opcoes,resumo,cards,formatarTamanho,compararVersao,temLink,arquivoTemLink,semRegiao};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else globalThis.lumeAgrupamento=api;
 })();

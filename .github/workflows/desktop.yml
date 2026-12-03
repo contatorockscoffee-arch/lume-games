@@ -62,6 +62,7 @@ jobs:
           node test/test-scan.js
           node test/test-agrupamento-codigo.js
           node test/test-rom-formatos.js
+          node test/test-loja-limpa-293.js
 
       - name: Gerar instalador e portátil
         run: npm run dist
