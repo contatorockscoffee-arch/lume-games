@@ -488,11 +488,14 @@ void Session::open_storage() {
     phase_.store(SessionPhase::Checking);
     mkdir_p(state_dir_);
     pm_ = std::make_unique<PieceManager>(*meta_, save_dir_);
+    // 2.4.5: publica o PieceManager ANTES de conferir as peças salvas. Assim a
+    // barra sobe enquanto confere ("Verificando partes já baixadas"), em vez de
+    // ficar em 0% e parecer que o download recomeçou do zero.
+    pm_ptr_.store(pm_.get());
 
     size_t restored = pm_->load_resume(resume_path());
     if (restored == 0 && pm_->files_preexisted()) pm_->recheck_all();
 
-    pm_ptr_.store(pm_.get());
     pm_->save_resume(resume_path());
 }
 

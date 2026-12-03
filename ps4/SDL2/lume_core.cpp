@@ -1030,7 +1030,7 @@ static int loadedSys = -1;          // console cujos jogos estão no catálogo a
 static bool hasConsSel() { return tab != TAB_HOME && romConsoleFilter() && NCONS > 1; } // 2.4.0: a Loja usa a fileira "Console"
 // A Loja nunca mistura servidores: a pessoa escolhe explicitamente Archive ou
 // Fast. Entradas de outras origens não entram no catálogo padrão.
-static int sourceSel = 1; // 1 Archive, 2 Fast
+static int sourceSel = 0; // 2.4.5: sem filtro de fonte (era 1 Archive, 2 Fast)
 static const char* SOURCE_NAMES[] = {"", "Archive", "Fast", ""};
 static int sourceOfUrl(const char* url) {
     if (!url) return 3;
@@ -1068,7 +1068,10 @@ static Col storeChipColor(int i) {
     if (storeSec() == SEC_GAMES) return JOGO_PL[i] >= 0 ? plColor(JOGO_PL[i]) : (JOGO_PL[i] == -2 ? rgba(96, 150, 255) : C_CYAN);
     return i + 1 < NCONS ? plColor(consF[i + 1]) : C_MUTED;
 }
-static bool hasSourceSel() { return tab == TAB_HOME && storeSec() != SEC_HBEMU; }
+// 2.4.5: sem o botão "Fonte: Archive/Fast". A Loja mostra todas as fontes juntas (Archive, Fast e
+// Torrent), um card por jogo; a fonte aparece em cada opção do card ("Jogo base • Archive",
+// "Patch • Torrent"…). Com o botão, o que não era da fonte escolhida (ex.: torrent) sumia da Loja.
+static bool hasSourceSel() { return false; }
 // A Loja agrupa variantes regionais/edições do Fast em um único card, mas
 // mantém cada opção no detalhe. Este número é usado para não confundir
 // "cards visíveis" com a quantidade real de arquivos disponíveis.
@@ -2022,7 +2025,9 @@ static void drawModal() {
             bool on = idx == modalOpt;
             if (on) { fillRound(x - 10, y - 4, w + 10, ROWH - 4, 10, rgba(38, 228, 245, 40)); strokeRound(x - 10, y - 4, w + 10, ROWH - 4, 10, 1.5f, withA(C_CYAN, 200)); }
             const Game& O = games[o];
-            SB r; r.clear(); r.s(on ? "\xE2\x96\xB6  " : "    ").s(O.genre && *O.genre ? O.genre : "Jogo").s("  \xE2\x80\xA2  ").s(sourceLabel(o));
+            // 2.4.5: "Jogo base • Archive", "Patch • Torrent", "DLC • Fast"…
+            const char* tipo = (O.genre && *O.genre && !streq(O.genre, "Jogo")) ? O.genre : "Jogo base";
+            SB r; r.clear(); r.s(on ? "\xE2\x96\xB6  " : "    ").s(tipo).s("  \xE2\x80\xA2  ").s(sourceLabel(o));
             SB z; z.clear(); fmtGameSize(z, O); if (z.b[0]) r.s("  \xE2\x80\xA2  ").s(z.b);
             const char* rg = fastRegionLabel(O); if (!streq(rg, "Região")) r.s("  •  ").s(rg);
             if (O.players && *O.players) r.s("  \xE2\x80\xA2  ").s(O.players);
