@@ -2,7 +2,8 @@
     let livreDesde=0;
     while(Date.now()-inicio<LIMITE){
       const e=typeof window.lumeFontesEstado==='function'?window.lumeFontesEstado():{ocupado:false,pendentes:0};
-      if(!e.ocupado&&e.pendentes===0)break;
+      // as fontes são registradas depois que a página carrega: só considera pronto com fontes registradas
+      if(e.registradas>0&&!e.ocupado&&e.pendentes===0)break;
       if(e.ocupado)livreDesde=0;else if(!livreDesde)livreDesde=Date.now();
       if(livreDesde&&Date.now()-livreDesde>2*60*1000)break;
       await sleep(1000);

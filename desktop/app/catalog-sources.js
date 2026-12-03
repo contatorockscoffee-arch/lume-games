@@ -256,7 +256,7 @@ function registerDefaultSources(){
 }
 $('#syncDefaultSources').onclick=()=>syncDefaultSources(true);
 // 2.9.4: usado pelo workflow de capas (owner-capas.js → lumeCapasCi) para saber quando a Loja terminou de carregar
-window.lumeFontesEstado=()=>({ocupado:syncingDefaults||sourceBusy,
+window.lumeFontesEstado=()=>({ocupado:syncingDefaults||sourceBusy,registradas:[...sources.values()].filter(source=>source.isDefault).length,
   pendentes:[...sources.values()].filter(source=>source.isDefault&&!source.syncedAt).length});
 $('#exportPs4Catalog').onclick=async()=>{
   const catalog=gitCatalog.ps4Catalog(state.items);
