@@ -72,6 +72,16 @@ jobs:
           cp "$T"/kit/sce_module/*.prx ps4/sce_module/
           ls ps4/sce_module | wc -l
 
+      - name: Pacote de capas (release capas, gerada pelo workflow "Capas - atualizar pacote")
+        shell: bash
+        run: |
+          mkdir -p ps4/assets/misc
+          if gh release download capas -p capas.pak -D ps4/assets/misc --clobber 2>/dev/null; then
+            echo "Capas incluídas."
+          else
+            echo "::warning::Release capas não encontrada; o PKG sai sem pacote de capas."
+          fi
+
       - name: Compilar o PKG completo
         shell: pwsh
         run: |

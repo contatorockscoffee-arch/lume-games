@@ -1,0 +1,84 @@
+# Pacote de capas (desktop e PS4). Roda a mesma busca em camadas do modo dono, dentro do app desktop escondido:
+# PlayStation Store pelo CUSA → libretro-thumbnails → Wikipédia → (sem nada) capa gerada.
+# Resultado fica na release "capas" (sempre a mesma tag, os arquivos são substituídos):
+#   capas-desktop.tar  → desktop/capas   (entra no instalador do desktop)
+#   capas.pak          → ps4/assets/misc (entra no PKG do PS4)
+#   banco-capas.tar    → banco do dono; a próxima rodada só busca o que ainda falta
+# O relatório dos itens que ficaram com capa gerada (sem-capa.txt) fica no Artifacts desta execução.
+# Os workflows "Desktop/PS4 - gerar e publicar" baixam esta release antes de compilar.
+name: Capas - atualizar pacote
+on:
+  workflow_dispatch:
+    inputs:
+      refazer_geradas:
+        description: 'Tentar de novo os itens que ficaram com capa gerada'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 6 * * 1'   # toda segunda, 03:00 de Brasília
+concurrency: { group: capas, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  capas:
+    runs-on: windows-latest
+    timeout-minutes: 340
+    defaults:
+      run: { shell: bash, working-directory: desktop }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Dependências
+        run: npm ci
+
+      - name: Banco anterior (se houver)
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$T/banco" "$T/saida"
+          if gh release download capas -p banco-capas.tar -D "$T" 2>/dev/null; then
+            (cd "$T/banco" && tar -xf ../banco-capas.tar) && echo "Banco anterior restaurado."
+          else
+            echo "Primeira rodada: banco novo."
+          fi
+
+      - name: Buscar capas e gerar os pacotes
+        env:
+          LUME_CAPAS_CI: '1'
+          LUME_CAPAS_REFAZER: ${{ inputs.refazer_geradas && '1' || '0' }}
+          LUME_CAPAS_LIMITE_MIN: '290'   # para a busca a tempo de exportar; a próxima rodada continua
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          export LUME_OWNER_PASTA="$RUNNER_TEMP\\banco"
+          export LUME_CAPAS_SAIDA="$RUNNER_TEMP\\saida"
+          export LUME_HOMEBREW_USER_DATA="$RUNNER_TEMP\\userdata"
+          npx electron . --gerar-capas-ci
+          T=$(cygpath -u "$RUNNER_TEMP")
+          test -f "$T/saida/desktop/capas/indice.json" || { echo "Pacote do desktop não foi gerado"; exit 1; }
+          test -s "$T/saida/ps4/capas.pak" || { echo "Pacote do PS4 não foi gerado"; exit 1; }
+
+      - name: Publicar na release "capas"
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          (cd "$T/saida/desktop" && tar -cf "$T/capas-desktop.tar" capas)
+          cp "$T/saida/ps4/capas.pak" "$T/capas.pak"
+          # o banco vai sem orig/ (originais grandes); img/ e banco.json bastam para exportar de novo
+          (cd "$T/banco" && tar -cf "$T/banco-capas.tar" --exclude=./orig .)
+          if ! gh release view capas >/dev/null 2>&1; then
+            gh release create capas --title "Capas (pacote desktop e PS4)" --latest=false \
+              --notes "Gerada pelo workflow Capas - atualizar pacote. Não apagar: os builds do desktop e do PS4 baixam daqui."
+          fi
+          gh release upload capas "$T/capas-desktop.tar" "$T/capas.pak" "$T/banco-capas.tar" --clobber
+
+      - name: Relatório (itens sem capa encontrada)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-capas
+          path: |
+            ${{ runner.temp }}/saida/sem-capa.txt
+            ${{ runner.temp }}/saida/resumo.json
+          retention-days: 30
+          if-no-files-found: ignore

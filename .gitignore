@@ -13,3 +13,6 @@ ps4/sce_module/
 ps4/sce_sys/param.sfo
 # kits baixados pelos workflows
 desktop/vendor/
+
+# pacote de capas baixado pelo workflow (release capas)
+ps4/assets/misc/capas.pak

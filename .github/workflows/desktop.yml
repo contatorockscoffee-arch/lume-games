@@ -56,6 +56,15 @@ jobs:
           tar -xf "$T/desktop-kit.tar"
           ls vendor
 
+      - name: Pacote de capas (release capas, gerada pelo workflow "Capas - atualizar pacote")
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          if gh release download capas -p capas-desktop.tar -D "$T" 2>/dev/null; then
+            rm -rf capas && tar -xf "$T/capas-desktop.tar" && test -f capas/indice.json && echo "Capas incluídas."
+          else
+            echo "::warning::Release capas não encontrada; o instalador sai sem pacote de capas."
+          fi
+
       - name: Testes
         run: |
           node test/test-retomada-287.js
@@ -63,6 +72,7 @@ jobs:
           node test/test-agrupamento-codigo.js
           node test/test-rom-formatos.js
           node test/test-loja-limpa-293.js
+          node test/test-fila-travada-294.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

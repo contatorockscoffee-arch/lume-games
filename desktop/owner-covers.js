@@ -23,7 +23,6 @@ const TEST_BASE=/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.LUME_LOJA_CAPAS_T
 const UA='Lume-Homebrew-Desktop/2.8 (banco de capas do dono; uso local)';
 const FOLDERS={capa:'Named_Boxarts',titulo:'Named_Titles',tela:'Named_Snaps'};
 const W=240,H=320,Q_DESK=82,PW=120,PH=160,Q_PS4=85;
-const PS4_DEFAULT='C:\\Users\\secctor\\Documents\\Codex\\2026-11-24\\fala-tudo-bem-tudo-certo-olha\\work\\lume-games\\ps4-sdl-retro\\assets\\misc\\capas.pak';
 const thumbName=n=>String(n).replace(/[&*/:`<>?\\|"]/g,'_');
 const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -36,7 +35,8 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
     try{const s=JSON.parse(fs.readFileSync(stateFile(),'utf8'));adminCache=Boolean(s&&s.admin===true)}catch{adminCache=false}
     return adminCache;
   }
-  const enabled=()=>readAdmin()||fs.existsSync(path.join(app.getPath('userData'),'owner.json'));
+  // 2.9.4: LUME_CAPAS_CI=1 só no workflow "Capas - atualizar pacote" (gera o pacote no GitHub, sem conta).
+  const enabled=()=>process.env.LUME_CAPAS_CI==='1'||readAdmin()||fs.existsSync(path.join(app.getPath('userData'),'owner.json'));
   // chamado a cada /profile que o servidor responde (cloud-sync.js): admin verdadeiro liga o modo dono; falso desliga
   function setAccount(account){
     if(!account||typeof account.admin!=='boolean')return;
@@ -221,7 +221,7 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
       }
     };
     try{await Promise.all(Array.from({length:Math.min(4,queue.length||1)},work))}
-    finally{await save(true);console.log(`[capas-dono] ${r.total} conferidos · ${r.found} com capa · ${r.gerada} gerados`);const out={total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};run=null;send('owner-progress',{...out,running:false})}
+    finally{await save(true);if(process.env.LUME_CAPAS_CI!=='1')console.log(`[capas-dono] ${r.total} conferidos · ${r.found} com capa · ${r.gerada} gerados`);const out={total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};run=null;send('owner-progress',{...out,running:false})}
     return {total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};
   }
 
@@ -331,8 +331,9 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
     return {alvo:'ps4',saida:file,capas:entries.length,imagens:blobs.size,gerados,colisoes,bytes:pos};
   }
   function exportDefaults(alvo,saida){
-    if(alvo==='ps4')return saida||PS4_DEFAULT;
     if(saida)return saida;
+    // 2.9.4: sem pasta antiga fixa; no código-fonte vai direto para o app PS4 do repositório (ps4/assets/misc)
+    if(alvo==='ps4')return app.isPackaged?path.join(documentsDir?documentsDir():app.getPath('documents'),'Lume','pacote-capas','ps4','capas.pak'):path.join(appRoot,'..','ps4','assets','misc','capas.pak');
     return app.isPackaged?path.join(documentsDir?documentsDir():app.getPath('documents'),'Lume','pacote-capas','desktop','capas'):path.join(appRoot,'capas');
   }
   async function exportar({alvo,saida}={}){
@@ -366,6 +367,6 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
   ipcMain.handle('owner-open-folder',guard(async()=>{await fsp.mkdir(root(),{recursive:true});await shell.openPath(root());return true}));
   // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
   const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
-  return {enabled,setAccount,load,auto,state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
+  return {enabled,setAccount,load,auto,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
 }
-module.exports={createOwnerCovers,PS4_DEFAULT};
+module.exports={createOwnerCovers};
