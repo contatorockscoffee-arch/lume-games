@@ -69,6 +69,8 @@ extern "C" void  lume_free(void* p) { free(p); }
 struct Feed { const char* name; const char* url; int kind; };
 static const Feed FEEDS[] = {
 #if !LUME_CLEAN_BUILD
+    {"archive-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/ps4-catalog-2.4.4/catalogs/ps4/archive-feed.json", LUME_FEED_GAMES},
+    {"torrent-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/ps4-catalog-2.4.4/catalogs/ps4/torrent-feed.json", LUME_FEED_GAMES},
     {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
     {"ps2.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps2.json",       LUME_FEED_PS2},
     {"psp.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/psp.json",       LUME_FEED_PSP},
