@@ -1,0 +1,99 @@
+# Fluxo ÚNICO do Lume Homebrew (desktop): testa, gera instalador + portátil, assina e publica.
+# Como usar: Actions > "Desktop - gerar e publicar" > Run workflow > versão (ex.: 2.9.1) e notas.
+# Com "publicar" desmarcado, só gera e assina: o instalador fica em Artifacts para testar no PC.
+name: Desktop - gerar e publicar
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Versão nova (X.Y.Z; ex.: 2.9.1)'
+        required: true
+      notas:
+        description: 'O que mudou (aparece no aviso de atualização)'
+        required: true
+      publicar:
+        description: 'Publicar na atualização online (desmarque para só gerar e testar)'
+        type: boolean
+        default: true
+concurrency: { group: desktop-release, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run: { shell: bash, working-directory: desktop }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSAO: ${{ inputs.versao }}
+    steps:
+      - name: Só a partir do main
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "Rode o workflow no branch main."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Conferir e aplicar versão
+        run: |
+          [[ "$VERSAO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versão inválida: $VERSAO"; exit 1; }
+          if gh release view "desktop-v$VERSAO" >/dev/null 2>&1; then echo "desktop-v$VERSAO já existe."; exit 1; fi
+          atual=$(node -p "require('./package.json').version")
+          maior=$(printf '%s\n%s\n' "$atual" "$VERSAO" | sort -V | tail -1)
+          [[ "$maior" == "$VERSAO" && "$atual" != "$VERSAO" ]] || { echo "A versão nova ($VERSAO) precisa ser maior que a atual ($atual)."; exit 1; }
+          npm version "$VERSAO" --no-git-tag-version --allow-same-version
+
+      - name: Dependências
+        run: npm ci
+
+      - name: Baixar o kit de build (emuladores, 7-Zip, Remote Play)
+        run: |
+          gh release download kit-desktop-1 -p desktop-kit.tar -D "$RUNNER_TEMP"
+          tar -xf "$RUNNER_TEMP/desktop-kit.tar"
+          ls vendor
+
+      - name: Testes
+        run: |
+          node test/test-retomada-287.js
+          node test/test-scan.js
+          node test/test-agrupamento-codigo.js
+          node test/test-rom-formatos.js
+
+      - name: Gerar instalador e portátil
+        run: npm run dist
+
+      - name: Conferir que o pacote abre (arquivos obrigatórios dentro do app)
+        run: node tools/conferir-pacote.mjs
+
+      - name: Assinar e publicar
+        env:
+          LUME_SIGNING_KEY: ${{ secrets.LUME_SIGNING_KEY }}
+          NOTAS: ${{ inputs.notas }}
+        run: |
+          if [[ "${{ inputs.publicar }}" == "true" ]]; then
+            node tools/publicar-desktop.mjs --notas "$NOTAS"
+          else
+            node tools/publicar-desktop.mjs --notas "$NOTAS" --teste
+          fi
+
+      - name: Instalador para teste
+        if: ${{ !inputs.publicar }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Homebrew-${{ inputs.versao }}-Instalador
+          path: desktop/build-output/Lume-Homebrew-*-Instalador-x64.exe
+          retention-days: 14
+          compression-level: 0
+
+      - name: Gravar a versão no main
+        if: inputs.publicar
+        working-directory: .
+        run: |
+          git config user.name "lume-release[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add desktop/package.json desktop/package-lock.json
+          git commit -m "Desktop $VERSAO publicada"
+          git push origin HEAD:main

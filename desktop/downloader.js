@@ -1,0 +1,296 @@
+// Download resistente a quedas usado pelo Lume Homebrew.
+// - Tenta de novo continuamente quando a conexão cai (backoff limitado a 30 s).
+// - Retoma do arquivo .part com Range; nunca apaga o parcial para recomeçar.
+// - Considera "queda silenciosa" quando nenhum byte chega por 60 s.
+// - Confere o tamanho final antes de renomear o .part.
+// - Se o link do feed falhar (ex.: HTTP 403 ou página HTML do akirabox), tenta o pkg-zone.com
+//   pelo title_id antes de desistir, e explica na mensagem qual servidor falhou e por quê.
+// Cancelar ou pausar (AbortSignal do usuário) nunca dispara nova tentativa.
+const fs=require('fs');
+const fsp=fs.promises;
+const {Readable,Transform}=require('stream');
+const {pipeline}=require('node:stream/promises');
+
+const RETRY_DELAYS=[2000,5000,10000,20000,30000];
+const STALL_MS=60000;
+const SPEED_SAMPLE_MS=5000;
+const SPEED_LOW_RATIO=0.30;
+const SPEED_LOW_FOR_MS=15000;
+const SPEED_MIN_PROGRESS=1024*1024;
+const PKG_SIGNATURES=['7f434e54','7f504b47'];
+const RETRYABLE_CODES=new Set(['ECONNRESET','ETIMEDOUT','ECONNREFUSED','ECONNABORTED','EPIPE','ENETUNREACH',
+  'ENETDOWN','EHOSTUNREACH','EAI_AGAIN','ENOTFOUND','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT','UND_ERR_CLOSED','ERR_STREAM_PREMATURE_CLOSE']);
+
+class DownloadError extends Error{
+  constructor(message,{retryable=false,host='',status=0,restart=false}={}){
+    super(message);
+    this.retryable=retryable;this.host=host;this.status=status;this.restart=restart;
+  }
+}
+
+function isArchiveHost(host){host=String(host||'').toLowerCase();return host==='archive.org'||host.endsWith('.archive.org')}
+
+function pkgZoneUrl(titleId){
+  const id=String(titleId||'').trim().toUpperCase();
+  return /^[A-Z]{4}\d{5}$/.test(id)?'https://pkg-zone.com/download/ps4/'+id+'/latest':'';
+}
+
+function sleep(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted)return reject(signal.reason||abortError());
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);resolve()},ms);
+    const onAbort=()=>{clearTimeout(timer);reject(signal.reason||abortError())};
+    signal?.addEventListener('abort',onAbort,{once:true});
+  });
+}
+function abortError(){const error=new Error('Download interrompido pelo usuário.');error.name='AbortError';return error}
+
+function errorCodes(error){
+  const codes=[];
+  for(let current=error,depth=0;current&&depth<5;current=current.cause,depth++){
+    if(current.code)codes.push(String(current.code));
+  }
+  return codes;
+}
+function describeNetworkError(error){
+  const codes=errorCodes(error);
+  if(codes.length)return 'conexão caiu ('+codes[0]+')';
+  const text=String(error?.message||error);
+  if(/terminated|other side closed|socket hang up/i.test(text))return 'conexão caiu ('+text+')';
+  return text;
+}
+function isNetworkError(error){
+  if(errorCodes(error).some(code=>RETRYABLE_CODES.has(code)))return true;
+  return /fetch failed|terminated|other side closed|socket hang up|premature close|network/i
+    .test(String(error?.message||'')+' '+String(error?.cause?.message||''));
+}
+
+// Lê/grava um pequeno arquivo ao lado do .part para retomar e conferir o tamanho.
+async function readPartInfo(file){try{return JSON.parse(await fsp.readFile(file,'utf8'))}catch{return null}}
+async function writePartInfo(file,info){await fsp.writeFile(file,JSON.stringify(info),'utf8').catch(()=>{})}
+async function partSize(partial){try{return (await fsp.stat(partial)).size}catch{return 0}}
+async function fileSignature(file){
+  const handle=await fsp.open(file,'r');
+  try{const buffer=Buffer.alloc(4);await handle.read(buffer,0,4,0);return buffer.toString('hex')}
+  finally{await handle.close()}
+}
+
+function totalFromResponse(response,existing){
+  if(response.status===206){
+    const range=/\/(\d+)\s*$/.exec(response.headers.get('content-range')||'');
+    if(range)return Number(range[1]);
+  }
+  const length=Number(response.headers.get('content-length'))||0;
+  return length?length+(response.status===206?existing:0):0;
+}
+
+function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DELAYS,stallMs=STALL_MS}){
+  // Uma tentativa: baixa (ou retoma) url para partial. Lança DownloadError com retryable=true em quedas.
+  async function attempt({url,partial,infoFile,isPackage,checkHtml,progress,userSignal}){
+    const host0=new URL(url).hostname;
+    const info=await readPartInfo(infoFile);
+    let existing=await partSize(partial);
+    // Não descarte o parcial só porque o app foi atualizado ou a URL mudou.
+    // A resposta precisa provar que é o mesmo arquivo; caso contrário a
+    // tentativa falha preservando o .part para inspeção/retomada.
+
+    const controller=new AbortController();
+    const onUserAbort=()=>controller.abort(userSignal.reason);
+    if(userSignal?.aborted)throw userSignal.reason||abortError();
+    userSignal?.addEventListener('abort',onUserAbort,{once:true});
+    let stalled=false,slow=false,stallTimer,speedTimer;
+    const armStall=()=>{clearTimeout(stallTimer);stallTimer=setTimeout(()=>{stalled=true;controller.abort(new Error('stall'))},stallMs)};
+    const translate=(error,host)=>{
+      if(userSignal?.aborted)return userSignal.reason||abortError();
+      if(stalled)return new DownloadError('O servidor '+host+' parou de enviar dados por '+Math.round(stallMs/1000)+' s.',{retryable:true,host});
+      if(slow)return new DownloadError('A velocidade do servidor '+host+' caiu abaixo de 30%; reconectando do ponto salvo.',{retryable:true,host});
+      if(error instanceof DownloadError)return error;
+      if(isNetworkError(error))return new DownloadError('O servidor '+host+': '+describeNetworkError(error)+'.',{retryable:true,host});
+      return error;
+    };
+
+    let host=host0,response;
+    // 2.8.7: ao retomar, mostra logo a porcentagem do .part (antes ficava em 0% até o
+    // servidor responder, o que no Archive/relay pode levar vários segundos).
+    if(existing>0)progress({host:host0,done:existing,total:info?.total||0,percent:info?.total?Math.min(100,existing/info.total*100):null});
+    try{
+      armStall();
+      const doFetch=headers=>fetchFor(url)(url,{redirect:'follow',signal:controller.signal,headers});
+      response=await doFetch(existing?{Range:`bytes=${existing}-`}:{});
+      host=new URL(response.url||url).hostname;
+      // Alguns datanodes/relays ignoram Range e devolvem 200 com o arquivo
+      // inteiro. Isso não é motivo para apagar horas de progresso: abaixo o
+      // downloader descarta os `existing` primeiros bytes dessa resposta e
+      // anexa somente o restante ao .part. Se o tamanho não bater, falhamos
+      // sem tocar no parcial; nunca reiniciamos silenciosamente.
+      const responseTotal=totalFromResponse(response,existing);
+      const fullResponseCanResume=existing&&response.status===200&&(!info?.total||responseTotal===info.total);
+      const rangeMatch=response.status===206?/^bytes\s+(\d+)-\d+\/(\d+|\*)$/i.exec(response.headers.get('content-range')||''):null;
+      const rangeStartsAtPartial=!existing||!rangeMatch||Number(rangeMatch[1])===existing;
+      if(existing&&response.status===206&&!rangeStartsAtPartial){
+        await response.body?.cancel().catch(()=>{});
+        throw new DownloadError('O servidor '+host+' retomou em um offset diferente do parcial; o arquivo foi preservado.',{host});
+      }
+      if(existing&&response.status!==206&&!fullResponseCanResume){
+        await response.body?.cancel().catch(()=>{});
+        throw new DownloadError('O servidor '+host+' não confirmou a retomada e o parcial foi preservado.',{host});
+      }
+      if(!response.ok||!response.body){
+        await response.body?.cancel().catch(()=>{});
+        const status=response.status;
+        const retryable=status>=500||status===408||status===429;
+        const reason=status===401?'exige autorização (HTTP 401)'
+          :status===403?'recusou o download (HTTP 403, provável proteção anti-robô)'
+          :status===404?'não encontrou o arquivo (HTTP 404)'
+          :status===416?'não aceitou a retomada (HTTP 416)'
+          :'respondeu HTTP '+status;
+        throw new DownloadError('O servidor '+host+' '+reason+'. O parcial foi preservado.',{retryable,host,status});
+      }
+      if(checkHtml&&/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')){
+        await response.body.cancel().catch(()=>{});
+        throw new DownloadError('O servidor '+host+' entregou uma página HTML em vez do arquivo.',{host,status:response.status});
+      }
+      if(isPackage&&/application\/json/i.test(response.headers.get('content-type')||'')){
+        await response.body.cancel().catch(()=>{});
+        throw new DownloadError('O servidor '+host+' respondeu com uma mensagem JSON em vez do PKG (o item provavelmente não existe lá).',{host,status:response.status});
+      }
+
+      const total=totalFromResponse(response,existing);
+      await writePartInfo(infoFile,{url,total});
+      let done=existing,lastUpdate=0,checked=existing>=4||!isPackage,head=Buffer.alloc(0);
+      let sampleBytes=0,lastSampleAt=Date.now(),peakSpeed=0,lowSince=0;
+      const speedSample=()=>{
+        const now=Date.now();
+        const elapsed=Math.max(.1,(now-lastSampleAt)/1000);
+        const current=sampleBytes/elapsed;
+        sampleBytes=0;lastSampleAt=now;
+        if(current>peakSpeed)peakSpeed=current;
+        if(done-existing<SPEED_MIN_PROGRESS||peakSpeed<16*1024){lowSince=0;return}
+        // 2.8.5: no Internet Archive a velocidade oscila muito; derrubar a conexão a cada
+        // queda fazia reconectar sem parar (e, quando o Archive devolve 200 em vez de 206,
+        // rebaixar o trecho já salvo antes de avançar). Lá só a queda real (60 s sem dados)
+        // reconecta, igual ao PS4.
+        if(isArchiveHost(host)||isArchiveHost(host0)){lowSince=0;return}
+        if(current<peakSpeed*SPEED_LOW_RATIO){
+          if(!lowSince)lowSince=now;
+          if(now-lowSince>=SPEED_LOW_FOR_MS){slow=true;controller.abort(new Error('slow'))}
+        }else lowSince=0;
+      };
+      speedTimer=setInterval(speedSample,SPEED_SAMPLE_MS);
+      // Em uma resposta 200 após uma retomada, o corpo começa no byte zero.
+      // Não podemos gravá-lo inteiro no modo append, pois duplicaria o
+      // parcial; descarte exatamente o prefixo já existente.
+      let discard=existing&&response.status===200?existing:0;
+      const publish=()=>progress({host,done,total,percent:total?Math.min(100,done/total*100):null});
+      publish();
+      const meter=new Transform({transform(chunk,_enc,callback){
+        armStall();
+        if(discard>0){
+          const skip=Math.min(discard,chunk.length); discard-=skip; chunk=chunk.subarray(skip);
+          if(!chunk.length){callback();return;}
+        }
+        if(!checked){
+          head=Buffer.concat([head,chunk]).subarray(0,4);
+          if(head.length>=4){
+            checked=true;
+            if(!PKG_SIGNATURES.includes(head.toString('hex'))){
+              return callback(new DownloadError('O servidor '+host+' não entregou um arquivo PKG válido; o parcial foi preservado.',{host}));
+            }
+          }
+        }
+        done+=chunk.length;
+        sampleBytes+=chunk.length;
+        const now=Date.now();
+        if(now-lastUpdate>=200){lastUpdate=now;publish()}
+        callback(null,chunk);
+      }});
+      // O signal derruba o fluxo inteiro em queda silenciosa ou pausa, mesmo que o corpo esteja travado.
+      await pipeline(Readable.fromWeb(response.body),meter,fs.createWriteStream(partial,{flags:existing?'a':'w'}),{signal:controller.signal});
+      clearTimeout(stallTimer);
+      const actual=await partSize(partial);
+      if(total&&actual<total){
+        throw new DownloadError('O servidor '+host+' encerrou a conexão antes do fim ('+actual+' de '+total+' bytes).',{retryable:true,host});
+      }
+      if(total&&actual>total){
+        throw new DownloadError('O arquivo de '+host+' ficou maior que o esperado ('+actual+' de '+total+' bytes); o parcial foi preservado.',{host});
+      }
+      if(isPackage&&!PKG_SIGNATURES.includes(await fileSignature(partial))){
+        throw new DownloadError('O servidor '+host+' não entregou um arquivo PKG válido; o parcial foi preservado.',{host});
+      }
+      publish();
+      return {host,size:actual,total};
+    }catch(error){
+      const translated=translate(error,host);
+      throw translated;
+    }finally{
+      clearTimeout(stallTimer);
+      clearInterval(speedTimer);
+      userSignal?.removeEventListener('abort',onUserAbort);
+    }
+  }
+
+  // Várias tentativas no mesmo servidor, sempre retomando do .part.
+  async function withRetries(options){
+    for(let retry=0;;retry++){
+      const before=await partSize(options.partial);
+      try{return await attempt(options)}
+      catch(error){
+        if(options.userSignal?.aborted||!(error instanceof DownloadError)||!error.retryable)throw error;
+        // 2.8.7: se a conexão caiu depois de baixar algo (ex.: servidor que corta a cada
+        // N minutos), reconecta rápido em vez de esperar cada vez mais.
+        if(await partSize(options.partial)>before+SPEED_MIN_PROGRESS)retry=0;
+        const wait=retryDelays[Math.min(retry,retryDelays.length-1)]||30000;
+        options.onRetry?.({attempt:retry+1,max:'∞',waitSeconds:Math.round(wait/1000),reason:error.message});
+        await sleep(wait,options.userSignal);
+      }
+    }
+  }
+
+  async function download(url,target,operation,originalName=target,jobId,signal,extra={}){
+    const current=publicHttps(url);
+    if(!current)throw new Error('O download precisa usar um endereço HTTPS público.');
+    const partial=target+'.part',infoFile=target+'.part.json';
+    const isPackage=/\.pkg$/i.test(originalName);
+    const checkHtml=/\.(?:pkg|zip|rar|7z)(?:\.\d+)?$/i.test(originalName);
+    let lastHost=new URL(current).hostname,lastTotal=0,lastDone=0,note='';
+    const progress=({host,done,total,percent})=>{
+      lastHost=host;lastDone=done;lastTotal=total;
+      send('transfer-progress',{jobId,operation,phase:'download',host,done,total,percent,note});
+    };
+    const onRetry=({attempt,max,waitSeconds,reason})=>send('transfer-progress',{
+      jobId,operation,phase:'download',host:lastHost,done:lastDone,total:lastTotal,
+      percent:lastTotal?Math.min(100,lastDone/lastTotal*100):null,
+      retry:{attempt,max,waitSeconds,reason},message:'Tentando de novo ('+attempt+')…'
+    });
+    const run=async source=>{
+      await withRetries({url:source,partial,infoFile,isPackage,checkHtml,progress,userSignal:signal,onRetry});
+      await fsp.rename(partial,target);
+      await fsp.rm(infoFile,{force:true}).catch(()=>{});
+    };
+    try{await run(current)}
+    catch(error){
+      if(signal?.aborted)throw error;
+      // Com progresso existente, nunca troque de origem e force uma nova
+      // transferência. O usuário pode cancelar explicitamente se quiser
+      // abandonar esse parcial.
+      if(await partSize(partial)>0)throw new Error(error.message);
+      const fallback=isPackage?pkgZoneUrl(extra.titleId):'';
+      const primaryHost=error.host||new URL(current).hostname;
+      if(!fallback||primaryHost==='pkg-zone.com'||primaryHost.endsWith('.pkg-zone.com')||new URL(current).hostname==='pkg-zone.com'){
+        throw new Error(error.message);
+      }
+      note='Servidor do feed falhou; usando pkg-zone.com.';
+      send('transfer-progress',{jobId,operation,phase:'download',host:'pkg-zone.com',done:0,total:0,percent:null,note});
+      try{await run(fallback)}
+      catch(fallbackError){
+        if(signal?.aborted)throw fallbackError;
+        throw new Error('Servidor do feed: '+error.message+' Servidor alternativo (pkg-zone.com): '+fallbackError.message);
+      }
+    }
+  }
+
+  return {download,attempt};
+}
+
+module.exports={createDownloader,pkgZoneUrl,DownloadError,RETRY_DELAYS,STALL_MS,SPEED_SAMPLE_MS,SPEED_LOW_RATIO,SPEED_LOW_FOR_MS};

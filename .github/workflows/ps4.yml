@@ -1,0 +1,124 @@
+# Fluxo ÚNICO do Lume Games para PS4: gera o PKG COMPLETO, assina e publica na atualização online.
+# Como usar: Actions > "PS4 - gerar e publicar" > Run workflow > versão (ex.: 2.4.4) e notas.
+# Com "publicar" desmarcado, só gera e assina: o PKG fica em Artifacts para testar no console.
+name: PS4 - gerar e publicar
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Versão nova (X.Y.Z, um dígito em Y e Z; ex.: 2.4.4)'
+        required: true
+      notas:
+        description: 'O que mudou (aparece no PS4)'
+        required: true
+      publicar:
+        description: 'Publicar na atualização online (desmarque para só gerar e testar)'
+        type: boolean
+        default: true
+concurrency: { group: ps4-release, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  ps4:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSAO: ${{ inputs.versao }}
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - name: Só a partir do main
+        if: github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          echo "Rode o workflow no branch main."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Conferir versão
+        shell: bash
+        run: |
+          [[ "$VERSAO" =~ ^[0-9]+\.[0-9]\.[0-9]$ ]] || { echo "Versão inválida: $VERSAO (use X.Y.Z com um dígito em Y e Z)"; exit 1; }
+          if gh release view "ps4-v$VERSAO" >/dev/null 2>&1; then echo "ps4-v$VERSAO já existe."; exit 1; fi
+          atual=$(grep -oP 'LUME_VERSION_STR "\K[^"]+' ps4/SDL2/lume_core.h)
+          maior=$(printf '%s\n%s\n' "$atual" "$VERSAO" | sort -V | tail -1)
+          [[ "$maior" == "$VERSAO" && "$atual" != "$VERSAO" ]] || { echo "A versão nova ($VERSAO) precisa ser maior que a atual ($atual)."; exit 1; }
+
+      - name: Aplicar versão (lume_core.h e build.bat)
+        shell: pwsh
+        run: |
+          $p = $env:VERSAO.Split('.')
+          $pkgVer = '{0:D2}.{1}{2}' -f [int]$p[0], $p[1], $p[2]
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $h = 'ps4/SDL2/lume_core.h'
+          $t = [IO.File]::ReadAllText($h, $utf8) -replace 'LUME_VERSION_STR "[^"]+"', "LUME_VERSION_STR `"$env:VERSAO`""
+          [IO.File]::WriteAllText($h, $t, $utf8)
+          # build.bat precisa continuar CRLF + latin1, senão o build trava.
+          $enc = [Text.Encoding]::GetEncoding(1252)
+          $b = 'ps4/SDL2/build.bat'
+          $t = [IO.File]::ReadAllText($b, $enc) -replace 'set PKG_VERSION="[^"]+"', "set PKG_VERSION=`"$pkgVer`""
+          [IO.File]::WriteAllText($b, $t, $enc)
+          Select-String -Path $h -Pattern LUME_VERSION_STR
+          Select-String -Path $b -Pattern 'set PKG_VERSION'
+
+      - name: Baixar o kit de build (toolchain + núcleos)
+        shell: bash
+        run: |
+          gh release download kit-ps4-1 -p ps4-kit.tar -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/kit" && tar -xf "$RUNNER_TEMP/ps4-kit.tar" -C "$RUNNER_TEMP/kit"
+          mkdir -p ps4/sce_module ps4/assets/audio ps4/assets/videos
+          cp "$RUNNER_TEMP"/kit/sce_module/*.prx ps4/sce_module/
+          ls ps4/sce_module | wc -l
+
+      - name: Compilar o PKG completo
+        shell: pwsh
+        run: |
+          $env:OO_PS4_TOOLCHAIN = "$env:RUNNER_TEMP\kit\toolchain"
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          clang --version | Select-Object -First 1
+          Set-Location ps4/SDL2
+          cmd /c "call build.bat x64\Release lume .. > build.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content build.log -Tail 60
+          if ($code -ne 0) { throw "build.bat falhou ($code)" }
+          if (-not (Test-Path ../IV0000-LUME00003_00-LUMERETRO0000000.pkg)) { throw 'PKG não foi gerado' }
+
+      - name: Validar o PKG
+        shell: pwsh
+        run: |
+          $pkg = 'ps4/IV0000-LUME00003_00-LUMERETRO0000000.pkg'
+          & "$env:RUNNER_TEMP\kit\toolchain\bin\windows\PkgTool.Core.exe" pkg_validate $pkg | Tee-Object -Variable out
+          if ($out -match 'ERROR|FAIL') { throw 'pkg_validate encontrou erro' }
+          '{0:N0} bytes' -f (Get-Item $pkg).Length
+
+      - name: Assinar e publicar
+        shell: bash
+        env:
+          LUME_SIGNING_KEY: ${{ secrets.LUME_SIGNING_KEY }}
+          NOTAS: ${{ inputs.notas }}
+        run: |
+          cd ps4
+          if [[ "${{ inputs.publicar }}" == "true" ]]; then
+            node tools/release/publicar-ps4.mjs --versao "$VERSAO" --notas "$NOTAS"
+          else
+            node tools/release/publicar-ps4.mjs --versao "$VERSAO" --notas "$NOTAS" --teste
+          fi
+
+      - name: PKG para teste no console
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Games-PS4-${{ inputs.versao }}
+          path: ps4/release-out/
+          retention-days: 14
+          compression-level: 0
+
+      - name: Gravar a versão no main
+        if: inputs.publicar
+        shell: bash
+        run: |
+          git config user.name "lume-release[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ps4/SDL2/lume_core.h ps4/SDL2/build.bat
+          git commit -m "PS4 $VERSAO publicada"
+          git push origin HEAD:main

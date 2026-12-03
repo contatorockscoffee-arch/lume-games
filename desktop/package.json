@@ -1,0 +1,111 @@
+{
+  "name": "lume-homebrew-desktop",
+  "version": "2.9.0",
+  "description": "Lume Homebrew: homebrew e emuladores para PS4 e emulação retrô dos seus próprios backups",
+  "main": "main.js",
+  "author": "Lume",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "basic-ftp": "^5.0.5",
+    "webtorrent": "1.9.7"
+  },
+  "devDependencies": {
+    "electron": "^39.2.4",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.lume.homebrew.desktop",
+    "productName": "Lume Homebrew",
+    "artifactName": "Lume-Homebrew-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "build-output"
+    },
+    "compression": "store",
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "vendor/7zip-full",
+        "to": "7zip"
+      },
+      {
+        "from": "vendor/emuladores",
+        "to": "emuladores"
+      },
+      {
+        "from": "vendor/remote-play",
+        "to": "remote-play"
+      },
+      {
+        "from": "capas",
+        "to": "capas"
+      }
+    ],
+    "files": [
+      "main.js",
+      "app-updater.js",
+      "downloader.js",
+      "retro.js",
+      "retro-consoles.js",
+      "retro-scan.js",
+      "retro-sniff.js",
+      "emu-setup.js",
+      "retro-preload.js",
+      "cloud-sync.js",
+      "ftp-explorer.js",
+      "ftp-manager.js",
+      "extract.js",
+      "wiki-metadata.js",
+      "app/catalog-json.js",
+      "preload.js",
+      "app/**/*",
+      "node_modules/basic-ftp/**/*",
+      "node_modules/webtorrent/**/*",
+      "app/lume-catalogs/**/*",
+      "torrent-engine.js",
+      "remote-play.js",
+    "loja-covers.js",
+    "loja-info.js",
+    "owner-covers.js",
+    "capas-pacote.js"
+      ,"catalog-validator.js"
+    ],
+    "win": {
+      "icon": "app/lume.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Lume-Homebrew-${version}-Portable-${arch}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "Lume-Homebrew-${version}-Instalador-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lume Homebrew"
+    }
+  },
+  "allowScripts": {
+    "electron@39.8.10": true,
+    "electron-winstaller@5.4.0": true
+  }
+}
+

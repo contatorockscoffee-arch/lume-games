@@ -1,0 +1,4 @@
+miniz 3.1.2 (licença MIT; o texto da licença está no começo de miniz.c).
+Copiado sem mudanças de vendor/cores/pcsx_rearmed/deps/libchdr/deps/miniz-3.1.2.
+Usado por SDL2/lume_unzip.c para extrair os .zip baixados pela fila de ROMs, um arquivo por vez,
+sem colocar o arquivo inteiro na memória.

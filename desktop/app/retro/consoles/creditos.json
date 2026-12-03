@@ -1,0 +1,425 @@
+[
+ {
+  "console": "nes",
+  "name": "Nintendo (NES)",
+  "file": "NES-Console-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:NES-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "snes",
+  "name": "Super Nintendo",
+  "file": "SNES-Mod1-Console-Set.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:SNES-Mod1-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "n64",
+  "name": "Nintendo 64",
+  "file": "Nintendo-64-wController-L.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-64-wController-L.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "gb",
+  "name": "Game Boy",
+  "file": "Game-Boy-FL.png",
+  "license": "Public domain",
+  "artist": "Transfrom JPEG version and remove white background. Original by Evan-Amos.",
+  "page": "https://commons.wikimedia.org/wiki/File:Game-Boy-FL.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "gbc",
+  "name": "Game Boy Color",
+  "file": "Nintendo-Game-Boy-Color-FL.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos, modified by Gunnar.offel",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-Game-Boy-Color-FL.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "gba",
+  "name": "Game Boy Advance",
+  "file": "Nintendo-Game-Boy-Advance-Purple-FL.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-Game-Boy-Advance-Purple-FL.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "nds",
+  "name": "Nintendo DS",
+  "file": "Nintendo-DS-Fat-Blue.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-DS-Fat-Blue.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "virtualboy",
+  "name": "Virtual Boy",
+  "file": "Virtual-Boy-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Virtual-Boy-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "megadrive",
+  "name": "Mega Drive / Genesis",
+  "file": "Sega-Mega-Drive-JP-Mk1-Console-Set.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-Mega-Drive-JP-Mk1-Console-Set.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "mastersystem",
+  "name": "Master System",
+  "file": "Sega-Master-System-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-Master-System-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "gamegear",
+  "name": "Game Gear",
+  "file": "Sega-Game-Gear-WB.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-Game-Gear-WB.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "sg1000",
+  "name": "SG-1000",
+  "file": "Sega-SG-1000-Console-Set.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-SG-1000-Console-Set.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "segacd",
+  "name": "Mega CD / Sega CD",
+  "file": "Sega-CD-Model1-Set.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-CD-Model1-Set.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "sega32x",
+  "name": "Sega 32X",
+  "file": "Sega-Genesis-Model2-32X.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-Genesis-Model2-32X.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "saturn",
+  "name": "Sega Saturn",
+  "file": "Sega-Saturn-Console-Set-Mk2.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sega-Saturn-Console-Set-Mk2.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "ps1",
+  "name": "PlayStation",
+  "file": "PSX-Console-wController.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:PSX-Console-wController.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "psp",
+  "name": "PlayStation Portable",
+  "file": "PSP-1000.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Psp-1000.jpg: Evan-Amos\nderivative work: Alphathon™ (talk)",
+  "page": "https://commons.wikimedia.org/wiki/File:PSP-1000.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "pcengine",
+  "name": "PC Engine / TurboGrafx",
+  "file": "PC-Engine-Console-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:PC-Engine-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "pcenginecd",
+  "name": "PC Engine CD",
+  "file": "NEC-TurboGrafx-16-CD-FL.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:NEC-TurboGrafx-16-CD-FL.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "supergrafx",
+  "name": "SuperGrafx",
+  "file": "SuperGrafx-Console-Set.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:SuperGrafx-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "pcfx",
+  "name": "PC-FX",
+  "file": "PC-FX-Console-Set.jpg",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:PC-FX-Console-Set.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "ngp",
+  "name": "Neo Geo Pocket",
+  "file": "Neo-Geo-Pocket-Anthra-Left.png",
+  "license": "CC0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Neo-Geo-Pocket-Anthra-Left.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "ngpc",
+  "name": "Neo Geo Pocket Color",
+  "file": "Neo-Geo-Pocket-Color-Blue-Left.png",
+  "license": "CC0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Neo-Geo-Pocket-Color-Blue-Left.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "wonderswan",
+  "name": "WonderSwan",
+  "file": "WonderSwan-Black-Left.png",
+  "license": "CC0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:WonderSwan-Black-Left.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "wonderswancolor",
+  "name": "WonderSwan Color",
+  "file": "WonderSwan-Color-Blue-Left.png",
+  "license": "CC0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:WonderSwan-Color-Blue-Left.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "atari2600",
+  "name": "Atari 2600",
+  "file": "Atari-2600-Wood-4Sw-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Atari-2600-Wood-4Sw-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "atari5200",
+  "name": "Atari 5200",
+  "file": "Atari-5200-4-Port-wController-L.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Atari-5200-4-Port-wController-L.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "atari7800",
+  "name": "Atari 7800",
+  "file": "Atari-7800-Console-Set.jpg",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Atari-7800-Console-Set.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "atarilynx",
+  "name": "Atari Lynx",
+  "file": "Atari-Lynx-I-Handheld.jpg",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Atari-Lynx-I-Handheld.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "jaguar",
+  "name": "Atari Jaguar",
+  "file": "Atari-Jaguar-Console-Set.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Atari-Jaguar-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "colecovision",
+  "name": "ColecoVision",
+  "file": "ColecoVision-wController-L.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:ColecoVision-wController-L.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "arcade",
+  "name": "Fliperama (MAME 2003-Plus)",
+  "file": "Donkey Kong arcade at the QuakeCon 2005.png",
+  "license": "CC BY-SA 2.0",
+  "artist": "Joshua Driggs (original photo)",
+  "page": "https://commons.wikimedia.org/wiki/File:Donkey_Kong_arcade_at_the_QuakeCon_2005.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "fbneo",
+  "name": "FinalBurn Neo",
+  "file": "Borne arcade Pacman.png",
+  "license": "CC BY 4.0",
+  "artist": "Fan de Rétro",
+  "page": "https://commons.wikimedia.org/wiki/File:Borne_arcade_Pacman.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "amstradcpc",
+  "name": "Amstrad CPC",
+  "file": "Amstrad_CPC464.jpg",
+  "license": "CC BY-SA 2.5",
+  "artist": "Bill Bertram",
+  "page": "https://commons.wikimedia.org/wiki/File:Amstrad_CPC464.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "zxspectrum",
+  "name": "ZX Spectrum",
+  "file": "ZXSpectrum48k.jpg",
+  "license": "CC BY-SA 2.5",
+  "artist": "Bill Bertram",
+  "page": "https://commons.wikimedia.org/wiki/File:ZXSpectrum48k.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "zx81",
+  "name": "ZX81",
+  "file": "Sinclair-ZX81.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sinclair-ZX81.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "c64",
+  "name": "Commodore 64",
+  "file": "Commodore-64-Computer-FL.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Commodore-64-Computer-FL.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "amiga",
+  "name": "Amiga",
+  "file": "Amiga500_system.jpg",
+  "license": "CC BY-SA 2.5",
+  "artist": "Bill Bertram",
+  "page": "https://commons.wikimedia.org/wiki/File:Amiga500_system.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "ps2",
+  "name": "PlayStation 2",
+  "file": "Sony_PlayStation_2.png",
+  "license": "CC0",
+  "artist": "Perchybits",
+  "page": "https://commons.wikimedia.org/wiki/File:Sony_PlayStation_2.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "ps3",
+  "name": "PlayStation 3",
+  "file": "Sony-PlayStation-3-CECHA01-wController-L.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-CECHA01-wController-L.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "gamecube",
+  "name": "GameCube",
+  "file": "GameCube-Console-Set.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:GameCube-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "wii",
+  "name": "Nintendo Wii",
+  "file": "Wii-Console.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Wii-Console.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "wiiu",
+  "name": "Nintendo Wii U",
+  "file": "Wii_U_Console_and_Gamepad.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Takimata　(edited by:Tokyoship)",
+  "page": "https://commons.wikimedia.org/wiki/File:Wii_U_Console_and_Gamepad.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "3ds",
+  "name": "Nintendo 3DS",
+  "file": "Nintendo-3DS-AquaOpen.png",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-3DS-AquaOpen.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "dreamcast",
+  "name": "Dreamcast",
+  "file": "Dreamcast-Console-Set.png",
+  "license": "CC BY-SA 3.0",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Dreamcast-Console-Set.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "xbox",
+  "name": "Xbox",
+  "file": "Xbox-Console-wDuke-L.png",
+  "license": "Public domain",
+  "artist": "Remove white background. Original by Evan-Amos.",
+  "page": "https://commons.wikimedia.org/wiki/File:Xbox-Console-wDuke-L.png",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ },
+ {
+  "console": "switch",
+  "name": "Nintendo Switch",
+  "file": "Nintendo-Switch-Console-Docked-wJoyConRB.jpg",
+  "license": "Public domain",
+  "artist": "Evan-Amos",
+  "page": "https://commons.wikimedia.org/wiki/File:Nintendo-Switch-Console-Docked-wJoyConRB.jpg",
+  "note": "Recortada (fundo removido) pelo Lume; mesma licença do original."
+ }
+]

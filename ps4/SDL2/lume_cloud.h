@@ -1,0 +1,44 @@
+// Nuvem de saves do Lume Games (API no Railway). O PS4 entra na conta por código na tela (sem digitar
+// senha no console) e sincroniza /data/lume/saves e /data/lume/states com a nuvem. O Lume Desktop usa a
+// mesma conta e o mesmo formato de caminho, então o save normal (.srm) passa de um para o outro.
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// base: o mesmo LumeNet do resto do app (connect/read/write/entropia/relógio); initFn liga a rede do PS4.
+void        lume_cloud_setup(const void* lumeNetBase, bool (*initFn)(void));
+int         lume_cloud_linked(void);            // 1 = este PS4 está conectado a uma conta
+const char* lume_cloud_email(void);
+
+// Monta o relay autenticado do Internet Archive para um link direto. Devolve 1
+// quando o PS4 está pareado e o destino pertence ao Archive; `headers` recebe
+// o Bearer da conta Lume para o pedido HTTPS. A senha/cookie nunca fica no PKG.
+int         lume_cloud_archive_proxy(const char* original, char* url, int urlN, char* headers, int headersN);
+
+// Sincronização em segundo plano. quiet = 1: só avisa se algo mudou ou se deu erro.
+int         lume_cloud_sync_start(int quiet);   // 1 = começou
+int         lume_cloud_busy(void);
+int         lume_cloud_poll(char* msg, int n);  // 1 = terminou (msg = resumo para mostrar; "" = nada a dizer)
+void        lume_cloud_status(char* out, int n); // texto curto para Configurações ("há 3 min", "sincronizando…")
+
+// Conectar por código. pair_state: 0 pedindo o código, 1 mostrando o código, 2 conectado, -1 erro/expirou.
+int         lume_cloud_pair_start(void);
+int         lume_cloud_pair_state(char* code, int cn, char* url, int un, uint8_t* qr, int* qrSize, char* status, int sn);
+void        lume_cloud_pair_cancel(void);
+void        lume_cloud_unlink(void);
+
+// Cópia de segurança de saves e estados para o pendrive (lume/backup-saves/<data>).
+int         lume_cloud_export_usb(char* msg, int n);
+
+// Perfil da conta (2.4.0). refresh: busca apelido e avatar em segundo plano; setAvatar ("lume-gato") troca o
+// avatar antes de buscar (nullptr/"" = só buscar). get: copia o último perfil lido; 1 = chegou um perfil novo.
+int         lume_cloud_profile_refresh(const char* setAvatar);
+int         lume_cloud_profile_get(char* nick, int nn, char* avatar, int an);
+int         lume_cloud_profile_busy(void);
+
+#ifdef __cplusplus
+}
+#endif
