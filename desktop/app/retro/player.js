@@ -47,8 +47,9 @@
     for(const p of pages)p.hidden=p.dataset.page!==name;
     if(name==='video')renderVideo();
     if(name==='controls')renderKeys();
+    if(name==='buttons')renderButtons();
     const list=visibleButtons();
-    (list.find(b=>b.dataset.action===focusAction||b.dataset.video===focusAction)||list[0])?.focus();
+    (list.find(b=>b.dataset.action===focusAction||b.dataset.video===focusAction||b.dataset.btn===focusAction)||list[0])?.focus();
   }
   function openMenu(){
     if(!started||menuOpen)return;
@@ -60,7 +61,8 @@
     menuOpen=false;menu.hidden=true;emulator.play(true);
     emulator.elements?.parent?.focus?.();
   }
-  const back=()=>{if(page==='main')closeMenu();else showPage('main',page==='video'?'video':'controls')};
+  const back=()=>{if(page==='main')closeMenu();else showPage('main',page==='video'?'video':page==='buttons'?'buttons':'controls')};
+  const changer=el=>Boolean(el?.dataset?.video||el?.dataset?.btn);
 
   // ---------- Vídeo: tamanho da imagem, suavização, filtro (2x/4x, CRT...), resolução interna e abertura do console
   // 2.4.0: a janela do jogo fica SEMPRE em tela cheia. "Tamanho da imagem" decide como o jogo ocupa a tela, igual ao PS4
@@ -159,7 +161,7 @@
     const map=(emulator?.controls||emulator?.defaultControllers||{})[0]||{};
     const rows=ACTIONS.map(([ids,name])=>{const keys=ids.map(i=>keyName(map[i]?.value));return keys.every(k=>k==='—')?'':'<div><span>'+name+'</span><b>'+(ids.length>1?keys.join(' '):keys[0])+'</b></div>'}).join('');
     document.getElementById('keysTable').innerHTML='<p class="menu-note">Teclado (jogador 1)</p><div class="keys-grid">'+rows+'<div><span>Menu do Lume</span><b>Esc</b></div></div>'+
-      '<p class="menu-note">Controle: é só conectar (USB ou Bluetooth). Home ou Select+Start abre este menu.<br>Mouse: funciona nos jogos que usam (DOS, Amiga, PS1 com mouse); clique na tela do jogo.</p>';
+      '<p class="menu-note">Controle: é só conectar (USB ou Bluetooth). Home ou Select+Start abre este menu. Para trocar os botões do controle, use Botões do controle.<br>Mouse: funciona nos jogos que usam (DOS, Amiga, PS1 com mouse); clique na tela do jogo.</p>';
   }
   function openRemap(){
     const panel=emulator?.controlMenu;if(!panel){toast('A troca de teclas não está disponível neste núcleo.');return}
@@ -175,6 +177,40 @@
   function resetKeys(){
     try{emulator.controls=JSON.parse(JSON.stringify(emulator.defaultControllers));localStorage.removeItem(controlsKey);emulator.saveSettings?.();emulator.setupKeys?.()}catch{}
     renderKeys();toast('Teclas padrão de volta.');
+  }
+
+  // ---------- Botões do controle (2.9.5, app/retro/botoes.js): função do jogo -> botão do controle, para todos os
+  // consoles ou só para este. Salvo no Lume (config.json), igual ao PS4. O teclado continua na página "Teclado".
+  const B=window.lumeBotoes;
+  let buttons=B.sanitize(null),onlyThis=false;
+  try{buttons=B.sanitize(await window.lumeRetro.buttonsGet());onlyThis=B.hasLayer(buttons,info.console)}catch(error){console.warn('botões',error)}
+  const layerId=()=>onlyThis?info.console:null;
+  function applyButtons(){
+    if(!emulator?.controls)return;
+    try{B.applyToControls(emulator.controls,B.effective(buttons,info.console));emulator.checkGamepadInputs?.()}catch(error){console.warn('botões',error)}
+  }
+  function renderButtons(){
+    const map=B.effective(buttons,layerId());
+    const rows=['<button role="menuitem" data-btn="scope"><span>Valer para</span><b>‹ '+(onlyThis?info.consoleName:'Todos os consoles')+' ›</b></button>'];
+    for(const f of B.FUNCS){
+      const other=B.conflict(map,f.id);
+      rows.push('<button role="menuitem" data-btn="'+f.id+'"><span>Função '+f.name+(other?'<small>também em '+other+'</small>':'')+'</span><b>‹ '+B.physName(map[f.id])+' ›</b></button>');
+    }
+    rows.push('<button role="menuitem" data-action="btn-swap">Inverter Cruz e Bola</button>',
+      '<button role="menuitem" data-action="btn-reset">'+(onlyThis?'Restaurar padrão (usar os de todos os consoles)':'Restaurar padrão')+'</button>',
+      '<button role="menuitem" data-action="back">Voltar</button>');
+    document.getElementById('buttonsList').innerHTML=rows.join('');
+  }
+  async function saveButtons(focus,message){
+    try{buttons=B.sanitize(await window.lumeRetro.buttonsSet(buttons))}catch(error){toast('Não deu para salvar: '+(error.message||error))}
+    applyButtons();renderButtons();
+    (document.querySelector('#buttonsList [data-btn="'+focus+'"]')||document.querySelector('#buttonsList [data-action="'+focus+'"]'))?.focus();
+    if(message)toast(message);
+  }
+  async function changeButton(id,step){
+    if(id==='scope'){onlyThis=!onlyThis;renderButtons();document.querySelector('#buttonsList [data-btn="scope"]')?.focus();return}
+    buttons=B.cycle(buttons,layerId(),id,step);
+    await saveButtons(id);
   }
 
   async function act(action){
@@ -193,6 +229,9 @@
       }
       if(action==='video')showPage('video');
       if(action==='controls')showPage('controls');
+      if(action==='buttons')showPage('buttons');
+      if(action==='btn-swap'){buttons=B.swap(buttons,layerId());await saveButtons('btn-swap','Cruz e Bola trocados'+(onlyThis?' em '+info.consoleName:' em todos os consoles')+'.')}
+      if(action==='btn-reset'){buttons=B.reset(buttons,layerId());await saveButtons('btn-reset',onlyThis?info.consoleName+' voltou a usar os botões de todos os consoles.':'Botões de volta ao padrão.')}
       if(action==='back')back();
       if(action==='remap')openRemap();
       if(action==='keys-reset')resetKeys();
@@ -201,8 +240,8 @@
     }catch(error){toast('Não foi possível: '+(error.message||error))}
     finally{busy=false}
   }
-  const activate=(element,step=1)=>{if(element?.dataset?.video)changeVideo(element.dataset.video,step);else act(element?.dataset?.action||'continue')};
-  menu.addEventListener('click',event=>{const button=event.target.closest('button[data-action],button[data-video]');if(button)activate(button,1)});
+  const activate=(element,step=1)=>{if(element?.dataset?.video)changeVideo(element.dataset.video,step);else if(element?.dataset?.btn)changeButton(element.dataset.btn,step);else act(element?.dataset?.action||'continue')};
+  menu.addEventListener('click',event=>{const button=event.target.closest('button[data-action],button[data-video],button[data-btn]');if(button)activate(button,1)});
   const move=delta=>{const list=visibleButtons();const index=list.indexOf(document.activeElement);list[(index+delta+list.length)%list.length]?.focus()};
 
   // Teclado: Esc abre/fecha (ou volta uma página); com o menu aberto, setas/Enter navegam (capturado antes do emulador).
@@ -213,7 +252,7 @@
     event.stopImmediatePropagation();
     if(event.key==='ArrowDown'){event.preventDefault();move(1)}
     if(event.key==='ArrowUp'){event.preventDefault();move(-1)}
-    if((event.key==='ArrowRight'||event.key==='ArrowLeft')&&document.activeElement?.dataset?.video){event.preventDefault();activate(document.activeElement,event.key==='ArrowRight'?1:-1)}
+    if((event.key==='ArrowRight'||event.key==='ArrowLeft')&&changer(document.activeElement)){event.preventDefault();activate(document.activeElement,event.key==='ArrowRight'?1:-1)}
     if(event.key==='Enter'||event.key===' '){event.preventDefault();activate(document.activeElement,1)}
     if(event.key==='Backspace'){event.preventDefault();back()}
   },true);
@@ -235,8 +274,8 @@
       else if(menuOpen){
         if(pressed(13)||pressed(n-4))move(1);
         if(pressed(12)||pressed(n-3))move(-1);
-        if((pressed(15)||pressed(n-2))&&document.activeElement?.dataset?.video)activate(document.activeElement,1);
-        if((pressed(14)||pressed(n-1))&&document.activeElement?.dataset?.video)activate(document.activeElement,-1);
+        if((pressed(15)||pressed(n-2))&&changer(document.activeElement))activate(document.activeElement,1);
+        if((pressed(14)||pressed(n-1))&&changer(document.activeElement))activate(document.activeElement,-1);
         if(pressed(0))activate(document.activeElement,1);
         if(pressed(1))back();
       }
@@ -264,6 +303,7 @@
     EJS_onGameStart:async()=>{
       emulator=window.EJS_emulator;
       try{await restoreSram()}catch(error){console.warn('Não foi possível restaurar o save',error)}
+      applyButtons();   // botões do Lume valem mais que os guardados pelo EmulatorJS
       started=true;
       window.__lumeRetroStarted=true;
       applyVideo();
@@ -284,5 +324,5 @@
   document.body.append(loader);
 
   // Para os testes automáticos (test/test-retro.js) conseguirem acionar o menu.
-  window.__lumeRetro={openMenu,closeMenu,act,persistSram,showPage,changeVideo,videoRows,openRemap,fitGame,get fit(){return window.__lumeFit},get video(){return video},get page(){return page},get remapping(){return remapping},get started(){return started},get menuOpen(){return menuOpen}};
+  window.__lumeRetro={openMenu,closeMenu,act,persistSram,showPage,changeVideo,changeButton,applyButtons,get buttons(){return buttons},videoRows,openRemap,fitGame,get fit(){return window.__lumeFit},get video(){return video},get page(){return page},get remapping(){return remapping},get started(){return started},get menuOpen(){return menuOpen}};
 })();

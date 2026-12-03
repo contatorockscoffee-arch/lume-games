@@ -9,5 +9,7 @@ contextBridge.exposeInMainWorld('lumeRetro',{
   exit:()=>ipcRenderer.invoke('retro-player-exit'),
   setFullscreen:on=>ipcRenderer.invoke('retro-player-fullscreen',Boolean(on)),
   setVideo:(consoleId,patch)=>ipcRenderer.invoke('retro-video-set',consoleId,patch),
+  buttonsGet:()=>ipcRenderer.invoke('retro-buttons-get'),
+  buttonsSet:data=>ipcRenderer.invoke('retro-buttons-set',data),
   onFlush:callback=>ipcRenderer.on('retro-flush',()=>callback())
 });

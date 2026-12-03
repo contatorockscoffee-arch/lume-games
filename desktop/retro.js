@@ -12,6 +12,7 @@ const {CONSOLES}=require('./retro-consoles');
 const {spawn}=require('child_process');
 const {scanFolder}=require('./retro-scan');
 const {prepareEmulator,readiness}=require('./emu-setup');
+const botoes=require('./app/retro/botoes.js');
 const ARCHIVES=['zip','7z'];
 const REGION_ORDER=['USA','World','Brazil','Europe'];
 const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
@@ -636,6 +637,9 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
       if(patch&&typeof patch.intro==='boolean')next.intro=patch.intro;
       config.video={...(config.video||{}),[c.id]:next};await saveConfig();return {...next,support:videoSupport(c)};
     });
+    // 2.9.5: botões do controle dos núcleos (app/retro/botoes.js). Player e Configurações › Emuladores usam o mesmo valor.
+    ipcMain.handle('retro-buttons-get',async()=>{await loadConfig();return botoes.sanitize(config.botoes)});
+    ipcMain.handle('retro-buttons-set',async(_e,data)=>{await loadConfig();config.botoes=botoes.sanitize(data);await saveConfig();return config.botoes});
     ipcMain.handle('retro-player-exit',event=>{BrowserWindow.fromWebContents(event.sender)?.destroy();return true});
   }
 

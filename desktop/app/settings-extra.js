@@ -32,6 +32,40 @@
     q('#emuSetControls').innerHTML=chip('auto','Automático')+chip('controle','Controle')+chip('teclado','Teclado');
     q('#emuSetPad').textContent=(s.padName?'Controle reconhecido: '+s.padName+'. ':'Nenhum controle reconhecido ainda (aperte um botão do controle com o Lume aberto). ')+'Agora: '+(s.efetivo==='controle'?'controle':'teclado')+'.';
   }
+  // 2.9.5: botões do controle dos núcleos (retro/botoes.js; o mesmo valor que o menu do jogo usa).
+  const BT=window.lumeBotoes;let btData=null,btScope='geral';
+  async function renderButtons(){
+    const box=q('#emuSetButtons');if(!box||!BT||!window.desktop.retroButtonsGet)return;
+    try{btData=BT.sanitize(await window.desktop.retroButtonsGet())}catch{btData=BT.sanitize(null)}
+    let web=[];try{web=((await lib(false)).consoles||[]).filter(c=>c.kind==='web')}catch{}
+    if(btScope!=='geral'&&!web.some(c=>c.id===btScope))btScope='geral';
+    const layer=btScope==='geral'?null:btScope,map=BT.effective(btData,layer);
+    const scope='<label class="emu-set-video"><span>Valer para</span><select class="focusable" data-btn-scope aria-label="Valer para">'+
+      '<option value="geral">Todos os consoles</option>'+web.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===btScope?' selected':'')+'>'+esc(c.name)+(BT.hasLayer(btData,c.id)?' •':'')+'</option>').join('')+'</select></label>';
+    const grid=BT.FUNCS.map(f=>{
+      const other=BT.conflict(map,f.id);
+      return '<label><span>'+esc(f.name)+(other?'<small>também em '+esc(other)+'</small>':'')+'</span><select class="focusable" data-btn-func="'+f.id+'" aria-label="Função '+esc(f.name)+'">'+
+        BT.PHYS.map(([id,name])=>'<option value="'+esc(id)+'"'+(map[f.id]===id?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
+    }).join('');
+    const note=layer?(BT.hasLayer(btData,layer)?'Este console tem botões próprios.':'Este console usa os botões de todos os consoles.'):(btData.geral?'':'Padrão do Lume.');
+    box.innerHTML='<div class="emu-btn-head">'+scope+'<button type="button" class="ghost-button focusable" data-btn-act="swap">Inverter Cruz e Bola</button>'+
+      '<button type="button" class="ghost-button focusable" data-btn-act="reset">Restaurar padrão</button><span class="item-count">'+esc(note)+'</span></div><div class="emu-btn-grid">'+grid+'</div>';
+  }
+  async function saveButtons(next,message){
+    try{btData=BT.sanitize(await window.desktop.retroButtonsSet(next));if(message)say(message)}catch(error){say(clean(error),true)}
+    renderButtons();
+  }
+  q('#emuSetButtons')?.addEventListener('change',event=>{
+    const scope=event.target.closest('[data-btn-scope]'),func=event.target.closest('[data-btn-func]');
+    if(scope){btScope=scope.value||'geral';renderButtons();return}
+    if(func)saveButtons(BT.set(btData,btScope==='geral'?null:btScope,func.dataset.btnFunc,func.value));
+  });
+  q('#emuSetButtons')?.addEventListener('click',event=>{
+    const b=event.target.closest('[data-btn-act]');if(!b)return;
+    const layer=btScope==='geral'?null:btScope;
+    if(b.dataset.btnAct==='swap')saveButtons(BT.swap(btData,layer),'Cruz e Bola trocados.');
+    if(b.dataset.btnAct==='reset')saveButtons(BT.reset(btData,layer),layer?'Este console voltou a usar os botões de todos os consoles.':'Botões de volta ao padrão.');
+  });
   async function renderConsoles(force){
     let r;try{r=await lib(force)}catch(error){q('#emuSetExternalRows').innerHTML='<p class="item-count">'+esc(clean(error))+'</p>';return}
     try{videoPrefs=await window.desktop.retroVideoGet()}catch{videoPrefs={}}
@@ -65,7 +99,7 @@
       if(b.dataset.emuset==='open-emu'){b.disabled=true;await window.desktop.retroOpenEmulator(b.dataset.id);say('Abrindo o emulador para configurar…');setTimeout(()=>{b.disabled=false},2500)}
     }catch(error){b.disabled=false;say(clean(error),true)}
   });
-  function enter(){renderControls();renderConsoles(false);window.lumeCovers?.stats()}
+  function enter(){renderControls();renderConsoles(false);renderButtons();window.lumeCovers?.stats()}
   window.lumeNav?.onChange(view=>{if(view==='configuracoes')enter()});
   window.lumeSettingsExtra={enter};
   // 2.3.0: pré-carrega a biblioteca de Games/Emuladores com o app parado (como o PS4 faz), para a 1ª visita à aba abrir na hora.
