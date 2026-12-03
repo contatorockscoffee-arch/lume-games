@@ -51,8 +51,9 @@ jobs:
 
       - name: Baixar o kit de build (emuladores, 7-Zip, Remote Play)
         run: |
-          gh release download kit-desktop-1 -p desktop-kit.tar -D "$RUNNER_TEMP"
-          tar --force-local -xf "$RUNNER_TEMP/desktop-kit.tar"
+          T=$(cygpath -u "$RUNNER_TEMP")
+          gh release download kit-desktop-1 -p desktop-kit.tar -D "$T"
+          tar -xf "$T/desktop-kit.tar"
           ls vendor
 
       - name: Testes

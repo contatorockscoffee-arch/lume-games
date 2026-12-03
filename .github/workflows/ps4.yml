@@ -65,10 +65,11 @@ jobs:
       - name: Baixar o kit de build (toolchain + núcleos)
         shell: bash
         run: |
-          gh release download kit-ps4-1 -p ps4-kit.tar -D "$RUNNER_TEMP"
-          mkdir -p "$RUNNER_TEMP/kit" && tar --force-local -xf "$RUNNER_TEMP/ps4-kit.tar" -C "$RUNNER_TEMP/kit"
+          T=$(cygpath -u "$RUNNER_TEMP")
+          gh release download kit-ps4-1 -p ps4-kit.tar -D "$T"
+          mkdir -p "$T/kit" && (cd "$T/kit" && tar -xf ../ps4-kit.tar)
           mkdir -p ps4/sce_module ps4/assets/audio ps4/assets/videos
-          cp "$RUNNER_TEMP"/kit/sce_module/*.prx ps4/sce_module/
+          cp "$T"/kit/sce_module/*.prx ps4/sce_module/
           ls ps4/sce_module | wc -l
 
       - name: Compilar o PKG completo
