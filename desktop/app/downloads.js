@@ -21,7 +21,10 @@ const desktopQueueKey='lume-desktop-download-queue-v1';
 // três conexões e ROMs usam até vinte conexões menores em paralelo.
 const MAX_QUEUE_ITEMS=150,MAX_PKG_CONCURRENT_DOWNLOADS=3,MAX_ROM_CONCURRENT_DOWNLOADS=20;
 let desktopQueue=[];
-try{const saved=JSON.parse(localStorage.getItem(desktopQueueKey));if(Array.isArray(saved))desktopQueue=saved.map(job=>job.status==='active'?{...job,status:'queued',message:'Retomando após reabrir o aplicativo.'}:job).filter(job=>job?.item&&job?.file)}catch{}
+// 2.9.4: ao abrir nada está em andamento; pedidos de pausar/cancelar que ficaram salvos travavam o card
+// (botão "Pausando…" para sempre e Cancelar sem efeito). Zera essas marcas ao carregar.
+function limparJobSalvo(job){const limpo={...job,pauseRequested:false,cancelRequested:false};if(job.status==='active'){limpo.status='queued';limpo.message='Retomando após reabrir o aplicativo.'}return limpo}
+try{const saved=JSON.parse(localStorage.getItem(desktopQueueKey));if(Array.isArray(saved))desktopQueue=saved.filter(job=>job?.item&&job?.file).map(limparJobSalvo)}catch{}
 function preferredDownloadDirectory(){
   try{
     const settings=JSON.parse(localStorage.getItem('meu-acervo-settings')||'{}');
@@ -121,10 +124,13 @@ async function runDesktopJob(job){
   job.status='active';job.pauseRequested=false;job.cancelRequested=false;job.message='Baixando arquivo…';job.startedAt=Date.now();saveDesktopQueue();renderDesktopQueue();syncTransferCards();
   try{const result=await window.desktop.download(fileUrl(job.item,job.file),job.file.name,{jobId:job.id,directory:job.directory,titleId:job.item?.serial,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''});if(result.canceled){job.status='canceled';job.message='Cancelado.'}else{job.status='done';job.message='Arquivo salvo em '+result.path;recordLocalCopy(job.item,job.file,result);downloadHistory.unshift({...job,status:'done'});downloadHistory=downloadHistory.slice(0,30)}}
   catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado. O arquivo parcial foi mantido.'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
+  finally{job.pauseRequested=false;job.cancelRequested=false}   // 2.9.4: o pedido terminou; não deixa o card travado
   saveDesktopQueue();saveDownloadHistory();renderDownloadHistory();renderDesktopQueue();syncTransferCards();pumpDesktopQueue();
 }
 async function queueAction(action,id){
-  const job=desktopQueue.find(entry=>entry.id===id);if(!job||job.cancelRequested||job.pauseRequested)return;
+  const job=desktopQueue.find(entry=>entry.id===id);if(!job)return;
+  // 2.9.4: só espera um pedido em andamento se o download ainda está rodando; pausado/na fila sempre aceita Cancelar
+  if(job.status==='active'&&(job.cancelRequested||(job.pauseRequested&&action!=='cancel')))return;
   if(action==='pause'&&job.status==='active'){job.pauseRequested=true;job.message='Pausando…';saveDesktopQueue();renderDesktopQueue();window.desktop.pauseDownload(job.id).catch(()=>{})}
   if(action==='resume'&&job.status==='paused'){job.status='queued';job.message='Aguardando vaga na fila…';saveDesktopQueue();pumpDesktopQueue()}
   if(action==='cancel'){job.cancelRequested=true;if(job.status==='active'){job.message='Cancelando…';saveDesktopQueue();renderDesktopQueue();window.desktop.cancelDownload(job.id).catch(()=>{})}else{

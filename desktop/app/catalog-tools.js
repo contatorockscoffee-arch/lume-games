@@ -395,7 +395,20 @@ async function syncAllCovers(){
     status.textContent=(run.cancel?'Parado. ':'Pronto. ')+run.found+' capa(s) nova(s)'+(run.none?' · '+run.none+' sem capa encontrada':'')+(after.missing?' · ainda faltam '+after.missing+'.':' · nenhuma capa faltando.');
   }
 }
-$('#bulkMetadata').onclick=()=>syncAllCovers();
+// 2.9.4: o texto antigo dizia que este app busca capas na Store/Wikipédia, mas desde a 2.9.0 só o modo dono busca;
+// os outros usam o pacote de capas que vem no app, e o botão não fazia nada. Agora o texto e o botão seguem o modo dono.
+function textoCapasConfig(dono){
+  const intro=$('#coversIntro'),botao=$('#bulkMetadata'),chave=$('#gamesKey')?.closest('label'),stats=$('#coverStats');
+  if(intro)intro.innerHTML=dono
+    ?'<strong>Modo dono.</strong> Em <strong>Capas</strong> o Lume busca em camadas: PlayStation Store pelo código CUSA, depois libretro-thumbnails, depois Wikipédia; sem nada, gera uma capa. Você também escolhe à mão. O pacote que vai no desktop e no PS4 é refeito pelo workflow <em>Capas - atualizar pacote</em> no GitHub (toda segunda ou na hora).'
+    :'As capas vêm prontas no <strong>pacote de capas do Lume</strong>, que é atualizado junto com o app. Este PC não busca capas na internet.';
+  if(botao){botao.textContent='Abrir Capas (modo dono)';botao.hidden=!dono}
+  if(chave)chave.hidden=!dono;
+  if(stats)stats.hidden=!dono;
+}
+textoCapasConfig(false);
+window.lumeCapasTexto=textoCapasConfig;
+$('#bulkMetadata').onclick=()=>{if(window.lumeOwner?.enabled)window.lumeOwner.open()};
 $('#stopCovers').onclick=()=>{if(coverRun)coverRun.cancel=true};
 window.lumeCovers={sync:syncAllCovers,stats:coverStats,get running(){return Boolean(coverRun)}};
 el.form.addEventListener('submit',()=>{

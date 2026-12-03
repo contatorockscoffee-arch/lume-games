@@ -5,7 +5,7 @@
    Nunca rode `electron-builder`, `build.bat` ou scripts de publicação na mão para publicar. Para testar, rode o workflow com **publicar** desmarcado.
 3. **PS4 é sempre PKG completo.** Nada de patch.
 4. **Chave de assinatura:** só no segredo `LUME_SIGNING_KEY`. Nunca leia, copie, gere ou troque a chave; a pública está embutida nos apps.
-5. **No máximo 2 versões de cada app** ficam no GitHub; a limpeza é automática (`.github/scripts/limpar-versoes.sh`). Nunca apague `desktop-latest` nem `kit-ps4-*` / `kit-desktop-*`.
+5. **No máximo 2 versões de cada app** ficam no GitHub; a limpeza é automática (`.github/scripts/limpar-versoes.sh`). Nunca apague `desktop-latest`, `capas` nem `kit-ps4-*` / `kit-desktop-*`.
 6. **Catálogos do usuário:** não abra, liste nem conte o conteúdo de `catalogs/` nem dos catálogos do app; trabalhe só no código e com dados sintéticos.
 7. Mudança de código vai por PR para o `main`; o `cloud/` faz deploy automático no Railway ao entrar no `main`.
 
@@ -37,3 +37,11 @@ sincronizadas, e a versão foi publicada assim, sem teste e direto no `main`. A 
   região entre ()/[] é ignorada (`semRegiao`).
 - Mudou a regra de limpeza? Suba `CATALOG_SYNC_VERSION` em `catalog-sources.js`: na abertura seguinte o app limpa
   a lista guardada e consulta de novo as fontes padrão.
+
+### Capas (2.9.4)
+- O pacote de capas sai do workflow **Capas - atualizar pacote** (`.github/workflows/capas.yml`, toda segunda ou na hora),
+  que roda o app desktop escondido (`electron . --gerar-capas-ci`) com a mesma busca do modo dono:
+  PlayStation Store (CUSA) → libretro-thumbnails → Wikipédia → capa gerada.
+- O resultado fica na release **`capas`** (nunca apague): `capas-desktop.tar`, `capas.pak` e `banco-capas.tar`
+  (banco do dono; a rodada seguinte só busca o que falta). Os workflows do desktop e do PS4 baixam dali antes de compilar.
+- O relatório dos itens sem capa encontrada (`sem-capa.txt`) fica no Artifacts da execução. Não leia nem conte (regra 6).

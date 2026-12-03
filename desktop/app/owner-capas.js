@@ -1,3 +1,12 @@
+    // conta por relógio (janela escondida pode atrasar timers)
+    let livreDesde=0;
+    while(Date.now()-inicio<LIMITE){
+      const e=typeof window.lumeFontesEstado==='function'?window.lumeFontesEstado():{ocupado:false,pendentes:0};
+      if(!e.ocupado&&e.pendentes===0)break;
+      if(e.ocupado)livreDesde=0;else if(!livreDesde)livreDesde=Date.now();
+      if(livreDesde&&Date.now()-livreDesde>2*60*1000)break;
+      await sleep(1000);
+    }
 // 2.8.0 — MODO DONO: tela "Capas". Só existe com o arquivo owner.json na pasta de dados (userData).
 // Lista tudo (biblioteca local, Loja › Jogos, PS4, Loja › ROMs, homebrew), mostra o estado de cada capa e permite
 // buscar automático (em camadas), escolher à mão (grade da base, imagem do PC ou link) e gerar o pacote (desktop e PS4).
@@ -197,10 +206,34 @@
     let on=false;try{on=Boolean((await window.desktop.ownerStatus())?.owner)}catch{}
     const changed=on!==owner;owner=on;
     document.body.classList.toggle('owner-on',owner);
+    window.lumeCapasTexto?.(owner);
     if(changed){window.lumeLoja?.ownerChanged?.();if(owner&&typeof refreshMetadata==='function')refreshMetadata()}
     else if(!owner)window.lumeLoja?.reloadPack?.();
   }
   window.lumeOwner.refresh=refresh;
+
+  // 2.9.4: workflow "Capas - atualizar pacote" (main.js --gerar-capas-ci). Espera as fontes padrão sincronizarem,
+  // junta os itens com as MESMAS chaves da Loja (describe → specKey) e busca o que falta no banco do dono.
+  window.lumeCapasCi=async function({refazerGeradas=false}={}){
+    const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+    const inicio=Date.now(),LIMITE=20*60*1000;
+    // espera: nenhuma sincronização rodando e nenhuma fonte padrão ainda não consultada (as que falharem não travam:
+    // depois de 2 min sem sincronização rodando, segue com o que tiver)
+    // conta por relógio (janela escondida pode atrasar timers)
+    let livreDesde=0;
+    while(Date.now()-inicio<LIMITE){
+      const e=typeof window.lumeFontesEstado==='function'?window.lumeFontesEstado():{ocupado:false,pendentes:0};
+      if(!e.ocupado&&e.pendentes===0)break;
+      if(e.ocupado)livreDesde=0;else if(!livreDesde)livreDesde=Date.now();
+      if(livreDesde&&Date.now()-livreDesde>2*60*1000)break;
+      await sleep(1000);
+    }
+    await gather();
+    const lista=all.map(payload);
+    if(!lista.length)return {ok:false,erro:'nenhum item da Loja (as fontes não carregaram)'};
+    const r=await window.desktop.ownerAuto(lista,{force:Boolean(refazerGeradas)});
+    return {ok:true,itens:lista.length,...r};
+  };
   (function markOwnerOnly(){
     const intro=$$('#settingsDialog p.dialog-intro').find(p=>/^As capas vêm da/.test(p.textContent.trim()));
     for(const node of [$('#gamesKey')?.closest('label'),intro,$('#coverStats'),$('#coverTrack'),$('#bulkMetadata'),$('#stopCovers'),$('#settingsStatus')])node?.classList.add('owner-only');

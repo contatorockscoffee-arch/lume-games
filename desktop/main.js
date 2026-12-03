@@ -83,11 +83,11 @@ const archiveSession=()=>session.fromPartition('persist:lume-archive');
 const send=(channel,data)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,data)};
 const activeDownloadControllers=new Map();
 
-function createWindow(){
+function createWindow({show=true}={}){
   mainWindow=new BrowserWindow({
-    width:1440,height:900,minWidth:960,minHeight:640,
+    width:1440,height:900,minWidth:960,minHeight:640,show,
     backgroundColor:'#070817',title:'Lume Homebrew',icon:path.join(__dirname,'app','lume.png'),
-    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:show}
   });
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname,'app','index.html'));
@@ -95,6 +95,34 @@ function createWindow(){
   mainWindow.on('leave-full-screen',()=>{mainWindow.webContents.setZoomFactor(1);send('big-picture',{on:false})});
   mainWindow.webContents.on('did-finish-load',()=>mainWindow.webContents.setZoomFactor(1));
   mainWindow.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
+}
+
+async function runCapasCi(owner){
+  const saida=process.env.LUME_CAPAS_SAIDA||path.join(app.getPath('userData'),'capas-ci');
+  const log=m=>console.log('[capas-ci] '+m);
+  let code=1;
+  try{
+    createWindow({show:false});
+    await new Promise(r=>mainWindow.webContents.once('did-finish-load',r));
+    // a parte do app (renderer) espera as fontes, junta os itens com as mesmas chaves da Loja e busca as capas
+    // limite de tempo: para a busca e exporta o que já achou (o banco é salvo; a próxima rodada continua)
+    const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0;
+    if(limite>0)setTimeout(()=>{log('limite de tempo: parando a busca e exportando');owner.cancelar()},limite*60000).unref?.();
+    const r=await mainWindow.webContents.executeJavaScript('window.lumeCapasCi('+JSON.stringify({refazerGeradas:process.env.LUME_CAPAS_REFAZER==='1'})+')',true);
+    log('busca terminou: '+(r&&r.ok?'ok':'falhou'));
+    if(!r||!r.ok)throw new Error(r?.erro||'busca não terminou');
+    const d=await owner.exportar({alvo:'desktop',saida:path.join(saida,'desktop','capas')});
+    const p=await owner.exportar({alvo:'ps4',saida:path.join(saida,'ps4','capas.pak')});
+    log('pacotes gerados (resumo.json, só no Artifacts)');
+    fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
+    // relatório para o dono (vai só para o Artifacts do workflow): itens que ficaram com capa gerada
+    const db=await owner.load();
+    const sem=Object.entries(db.itens||{}).filter(([,e])=>e&&e.estado==='gerada'&&!e.manual)
+      .map(([k,e])=>[e.console||'',e.nome||'',k].join('\t')).sort();
+    fs.writeFileSync(path.join(saida,'sem-capa.txt'),'console\tnome\tchave\n'+sem.join('\n')+'\n');
+    code=0;
+  }catch(error){log('erro: '+(error?.message||error))}
+  app.exit(code);
 }
 
 app.whenReady().then(()=>{
@@ -110,6 +138,10 @@ app.whenReady().then(()=>{
     packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
   cloud=createCloudSync({app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account)});
   retro.register();cloud.register();
+  // 2.9.4: electron . --gerar-capas-ci  (workflow "Capas - atualizar pacote"; precisa de LUME_CAPAS_CI=1).
+  // Abre o app escondido, espera as fontes padrão sincronizarem, busca as capas que faltam (mesma busca do
+  // modo dono) e exporta os dois pacotes em LUME_CAPAS_SAIDA (desktop/capas e ps4/capas.pak).
+  if(process.argv.includes('--gerar-capas-ci')&&process.env.LUME_CAPAS_CI==='1'){runCapasCi(owner);return}
   createWindow();
   mainWindow.webContents.once('did-finish-load',()=>cloud.syncSoon(1500,'abertura'));
   app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})});
@@ -142,7 +174,7 @@ ipcMain.handle('chiaki-launch',async(_event,options={})=>{
 // 1.9.0: atualização automática com manifesto assinado (app-updater.js), igual ao PS4.
 const updater=createUpdater({app,ipcMain,send,net});
 updater.register();
-app.whenReady().then(()=>updater.start());
+app.whenReady().then(()=>{if(!process.argv.includes("--gerar-capas-ci"))updater.start()});
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
 function safeFileName(name){return path.basename(name).replace(/[<>:"/\\|?*\x00-\x1F]/g,'_')}
