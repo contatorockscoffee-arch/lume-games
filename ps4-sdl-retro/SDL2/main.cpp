@@ -1,0 +1,3081 @@
+﻿// Lume Homebrew PS4 — host: carrega assets, lê o controle (scePad), sincroniza o catálogo e as
+// capas pela internet numa thread separada e apresenta o framebuffer desenhado por lume_core.cpp.
+//
+// Pastas no console:
+//   /data/lume/                 feeds JSON em cache e marcador da primeira sincronização
+//   /data/lume/covers/          capas baixadas (uma por URL, nome = hash da URL)
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <errno.h>
+#include <time.h>
+#include <unistd.h>
+#include <sched.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <SDL2/SDL.h>
+#include <sstream>
+
+#include <orbis/libkernel.h>
+#include <orbis/Sysmodule.h>
+#include <orbis/Net.h>
+#include <orbis/Ssl.h>
+#include <orbis/Http.h>
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
+#include <orbis/Bgft.h>
+#include <orbis/AppInstUtil.h>
+#include <orbis/ImeDialog.h>
+#include <orbis/CommonDialog.h>
+#include <orbis/SystemService.h>
+
+#include "lume_core.h"
+#include "lume_png.h"
+#include "lume_https.h"
+#include "lume_retro.h"
+#include "lume_cloud.h"
+#include "lume_unzip.h"
+#include "lume_update.h"
+#include "lume_capas.h"
+#include "bearssl.h"
+#include "../torrent/include/lume_torrent_bridge.hpp"   // 2.4.1: magnet/.torrent (BEP-9, trackers HTTP/UDP, DHT)
+
+// Usado pelos utilitários de exemplo em ../_common (compilados pelo build.bat).
+std::stringstream debugLogStream;
+
+#define FRAME_WIDTH  1920
+#define FRAME_HEIGHT 1080
+#define ASSETS    "/app0/assets/"
+#define DATA_DIR  "/data/lume-retro"   // cache só deste app (o Lume Homebrew usa /data/lume)
+#define COVER_DIR "/data/lume-retro/covers"
+#define SYNC_MARK "/data/lume-retro/covers-ok"
+#define COVER_CACHE_FORMAT "covers-v2"
+#define LEGACY_COVER_DIR "/data/lume/covers"
+#define LEGACY_SYNC_MARK "/data/lume/covers-ok-catalog-1.3"
+#define VERSION   LUME_VERSION_STR
+#define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/latest"
+#define UPDATE_CONTENT_ID "IV0000-LUME00003_00-LUMERETRO0000000"
+
+extern "C" void* lume_alloc(size_t n) { return malloc(n); }
+extern "C" void  lume_free(void* p) { free(p); }
+
+struct Feed { const char* name; const char* url; int kind; };
+static const Feed FEEDS[] = {
+#if !LUME_CLEAN_BUILD
+    {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
+    {"ps2.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps2.json",       LUME_FEED_PS2},
+    {"psp.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/psp.json",       LUME_FEED_PSP},
+    {"games.json",     "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/games.json",     LUME_FEED_GAMES},
+    {"apps.json",      "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/apps.json",      LUME_FEED_HOMEBREW},
+    {"updates.json",   "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/updates.json",   LUME_FEED_PATCH},
+    {"dlc.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/dlc.json",       LUME_FEED_DLC},
+    {"demos.json",     "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/demos.json",     LUME_FEED_GAMES},
+    {"homebrew.json",  "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/homebrew.json",  LUME_FEED_HOMEBREW},
+    {"emulators.json", "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/emulators.json", LUME_FEED_EMULATORS},
+    {"themes.json",    "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/themes.json",    LUME_FEED_THEMES},
+    {"archive-roms.json", "", LUME_FEED_ROMS},
+    {"fast-pkgs.json", "", LUME_FEED_FAST},
+#else
+    {"homebrew.json",  "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/homebrew.json",  LUME_FEED_HOMEBREW},
+    {"emulators.json", "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/emulators.json", LUME_FEED_EMULATORS},
+#endif
+};
+static const int NFEEDS = sizeof(FEEDS) / sizeof(FEEDS[0]);
+
+// ------------------------------------------------------------------ arquivos
+static bool fileExists(const char* path) { FILE* f = fopen(path, "rb"); if (!f) return false; fclose(f); return true; }
+
+static char* readFile(const char* path, int* len) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return nullptr;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char* buf = (char*)malloc(n + 1);
+    if (!buf || fread(buf, 1, n, f) != (size_t)n) { fclose(f); free(buf); return nullptr; }
+    fclose(f); buf[n] = 0; *len = (int)n; return buf;
+}
+
+// Grava num .tmp e renomeia: um arquivo pela metade nunca fica com o nome final.
+static bool writeFileAtomic(const char* path, const void* data, int len) {
+    char tmp[512]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE* f = fopen(tmp, "wb");
+    if (!f) { printf("[lume] nao consegui gravar %s\n", tmp); return false; }
+    bool ok = fwrite(data, 1, len, f) == (size_t)len;
+    fclose(f);
+    if (!ok) { remove(tmp); return false; }
+    remove(path);
+    if (rename(tmp, path) != 0) { remove(tmp); return false; }
+    return true;
+}
+
+// PNG/JPEG -> RGBA com stb_image (o SDL2_image do OpenOrbis não lê PNG).
+static uint8_t* loadImageFile(const char* path, int* w, int* h) {
+    int len = 0; char* data = readFile(path, &len);
+    if (!data) return nullptr;
+    uint8_t* px = lume_png_decode((const uint8_t*)data, len, w, h);
+    free(data);
+    if (!px) printf("[lume] imagem invalida %s: %s\n", path, lume_png_error());
+    return px;
+}
+
+// ------------------------------------------------------------------ HTTP (igual ao exemplo net_http do OpenOrbis)
+static int netMemId = 0, sslCtxId = 0, httpCtxId = 0;
+static bool httpReady = false;
+
+static int acceptCert(int, unsigned int, void* const[], int, void*) { return 1; }
+
+static bool httpInitOnce();
+static bool httpInit() { // pode ser chamado por várias threads (capas, downloads, jogos na rede)
+    static SDL_SpinLock lock = 0;
+    SDL_AtomicLock(&lock); bool ok = httpInitOnce(); SDL_AtomicUnlock(&lock); return ok;
+}
+static bool httpInitOnce() {
+    if (httpReady) return true;
+    int r;
+    if ((r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET)) < 0) { printf("[lume] modulo NET: 0x%08X\n", r); return false; }
+    if ((r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_HTTP)) < 0) { printf("[lume] modulo HTTP: 0x%08X\n", r); return false; }
+    if ((r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SSL)) < 0) { printf("[lume] modulo SSL: 0x%08X\n", r); return false; }
+    sceNetInit();
+    if ((r = sceNetPoolCreate("lumeNet", 4 * 1024, 0)) < 0) { printf("[lume] sceNetPoolCreate: 0x%08X\n", r); return false; }
+    netMemId = r;
+    if ((r = sceSslInit(SSL_POOLSIZE)) < 0) { printf("[lume] sceSslInit: 0x%08X\n", r); return false; }
+    sslCtxId = r;
+    if ((r = sceHttpInit(netMemId, sslCtxId, LIBHTTP_POOLSIZE)) < 0) { printf("[lume] sceHttpInit: 0x%08X\n", r); return false; }
+    httpCtxId = r;
+    httpReady = true;
+    printf("[lume] HTTP pronto\n");
+    return true;
+}
+
+// Baixa uma URL inteira para a memória. Devolve o buffer (malloc) ou nullptr.
+static uint8_t* httpGet(const char* url, int* outLen, int maxLen) {
+    *outLen = 0;
+    int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
+    if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
+    sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
+    sceHttpSetConnectTimeOut(tpl, 15 * 1000 * 1000);
+    sceHttpSetResolveTimeOut(tpl, 15 * 1000 * 1000);
+    int conn = -1, req = -1; uint8_t* buf = nullptr; int len = 0, cap = 0; bool ok = false;
+    int32_t status = 0; int32_t lenType = 0; size_t contentLen = 0;
+    conn = sceHttpCreateConnectionWithURL(tpl, url, true);
+    if (conn < 0) { printf("[lume] conexao 0x%08X %s\n", conn, url); goto done; }
+    req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_GET, url, 0);
+    if (req < 0) { printf("[lume] request 0x%08X %s\n", req, url); goto done; }
+    if (sceHttpSendRequest(req, nullptr, 0) < 0) { printf("[lume] falha ao enviar %s\n", url); goto done; }
+    if (sceHttpGetStatusCode(req, &status) < 0 || status != 200) { printf("[lume] HTTP %d %s\n", (int)status, url); goto done; }
+    if (sceHttpGetResponseContentLength(req, &lenType, &contentLen) >= 0 && lenType == ORBIS_HTTP_CONTENTLEN_EXIST && contentLen > 0 && (int)contentLen <= maxLen) cap = (int)contentLen + 1;
+    if (cap <= 0) cap = 256 * 1024;
+    buf = (uint8_t*)malloc(cap);
+    for (;;) {
+        if (len == cap) {
+            if (cap >= maxLen) { printf("[lume] arquivo grande demais %s\n", url); goto done; }
+            int ncap = cap * 2 > maxLen ? maxLen : cap * 2; uint8_t* nb = (uint8_t*)realloc(buf, ncap);
+            if (!nb) goto done; buf = nb; cap = ncap;
+        }
+        int n = sceHttpReadData(req, buf + len, (uint32_t)(cap - len));
+        if (n < 0) { printf("[lume] leitura 0x%08X %s\n", n, url); goto done; }
+        if (n == 0) { ok = true; break; }
+        len += n;
+    }
+done:
+    if (req > 0) sceHttpDeleteRequest(req);
+    if (conn > 0) sceHttpDeleteConnection(conn);
+    sceHttpDeleteTemplate(tpl);
+    if (!ok || len == 0) { free(buf); return nullptr; }
+    *outLen = len; return buf;
+}
+
+// ------------------------------------------------------------------ downloads de PKG e instalação
+// Os PKG vão para /user/data/pkg, a pasta que o Package Installer do GoldHEN lista.
+// Dentro do app esse caminho pode aparecer como /data/pkg; o app testa os dois ao abrir.
+#define PKG_DIR_SYSTEM "/user/data/pkg"
+#define DL_HISTORY     "/data/lume-retro/downloads.txt"
+#define SETTINGS_FILE  "/data/lume-retro/settings.txt"   // aba Configurações (lume_settings_dump)
+static char pkgDir[64] = PKG_DIR_SYSTEM;   // caminho que este app consegue gravar
+static int32_t userId = -1;
+
+struct Dl {
+    int game, state; bool onDisk, removed, changed;
+    char url[640], file[320], note[300], contentId[40];   // file: PKG = só o nome; ROM = caminho completo (começa com '/')
+    long long got, total; float speed; int eta;
+    int task; volatile int cancel; volatile int pause;
+    int via; uint32_t since; bool sawBusy;   // instalação: 0 = Bgft (task), 1 = AppInstUtil (pelo Content ID); since = início (ms)
+};
+static Dl dls[256]; static int nDl = 0;
+#define MAX_PKG_WAITING 20
+static SDL_mutex* dlMtx = nullptr;
+static volatile int dlDirty = 0;   // histórico precisa ser salvo
+static long long pkgPartBytes(const char* p) { struct stat st; return stat(p, &st) == 0 ? (long long)st.st_size : -1; }
+// 2.4.3: tamanho do PARCIAL de um PKG (<caminho>.part). Antes o código passava o
+// caminho final para pkgPartBytes, que olhava "jogo.pkg" (que só existe no fim):
+// a fila achava que não havia parcial, mostrava 0% ao retomar e o bloqueio da
+// troca para o pkg-zone nunca funcionava.
+static long long partBytesOf(const char* path) { char p[420]; snprintf(p, sizeof p, "%s.part", path); return pkgPartBytes(p); }
+
+// Definida mais abaixo, mas usada pelo worker quando um download pausado já
+// tem um .part: nesse caso usamos o cliente TLS, que sabe retomar com Range.
+static int downloadPkgTls(const char* url, const char* path, Dl* d, char* why, int whyLen, const char* extraHeaders = nullptr, int* statusOut = nullptr);
+static bool readPkgHeader(const char* path, char* contentId, uint64_t* size);
+static bool finishCompletePkgPart(const char* part, const char* path, Dl* d);
+
+static Dl* dlFind(int game) { for (int i = 0; i < nDl; i++) if (!dls[i].removed && dls[i].game == game) return &dls[i]; return nullptr; }
+
+// Fila de ROMs: o Dl guarda o caminho completo em "file" (/data/lume/roms/<console>/<arquivo>).
+static bool isRomDl(const Dl& d) { return d.file[0] == '/'; }
+static void localPath(const Dl& d, char* out, int n) { if (isRomDl(d)) snprintf(out, n, "%s", d.file); else snprintf(out, n, "%s/%s", pkgDir, d.file); }
+// Uma atualização pode trocar a pasta gravável entre /user/data/pkg e
+// /data/pkg. Nunca abandone um .part só porque a nova versão escolheu a outra
+// pasta: use o caminho antigo quando ele já tiver dados ou o PKG final.
+static void existingLocalPath(const Dl& d, char* out, int n) {
+    localPath(d, out, n);
+    if (isRomDl(d) || fileExists(out) || partBytesOf(out) > 0) return;
+    const char* other = !strcmp(pkgDir, PKG_DIR_SYSTEM) ? "/data/pkg" : PKG_DIR_SYSTEM;
+    char alt[400]; snprintf(alt, sizeof alt, "%s/%s", other, d.file);
+    if (fileExists(alt) || partBytesOf(alt) > 0) snprintf(out, n, "%s", alt);
+}
+static void systemPath(const Dl& d, char* out, int n) { if (isRomDl(d)) snprintf(out, n, "%s", d.file); else snprintf(out, n, PKG_DIR_SYSTEM "/%s", d.file); }
+
+static void makeFileName(int game, char* out, int n) {
+    char base[96]; int k = 0;
+    for (const char* p = lume_game_title(game); *p && k < 60; p++) {
+        char c = *p;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') base[k++] = c;
+        else if (c == ' ' || c == '_' || c == '.') { if (k && base[k - 1] != '_') base[k++] = '_'; }
+    }
+    while (k && base[k - 1] == '_') k--; base[k] = 0;
+    const char* id = lume_game_title_id(game);
+    snprintf(out, n, "%s%s%s.pkg", k ? base : "homebrew", id[0] ? "_" : "", id);
+}
+
+static void choosePkgDir() {
+    const char* cands[] = {PKG_DIR_SYSTEM, "/data/pkg"};
+    for (int i = 0; i < 2; i++) {
+        sceKernelMkdir(cands[i], 0777);
+        char test[96]; snprintf(test, sizeof test, "%s/.lume-teste", cands[i]);
+        FILE* f = fopen(test, "wb");
+        if (f) { fclose(f); remove(test); snprintf(pkgDir, sizeof pkgDir, "%s", cands[i]); printf("[lume] PKG serao salvos em %s (sistema: %s)\n", pkgDir, PKG_DIR_SYSTEM); return; }
+        printf("[lume] sem acesso de escrita a %s\n", cands[i]);
+    }
+}
+
+static void saveHistory() {
+    char buf[64 * 1024]; int n = 0;
+    SDL_LockMutex(dlMtx);
+    for (int i = 0; i < nDl && n < (int)sizeof buf - 1200; i++) {
+        const Dl& d = dls[i]; if (d.removed) continue;
+        const char* savedUrl = d.url[0] ? d.url : lume_game_pkg_url(d.game);
+        n += snprintf(buf + n, sizeof buf - n, "%d|%d|%s|%s|%s\n", d.state, d.onDisk ? 1 : 0, savedUrl, d.file, d.note);
+    }
+    SDL_UnlockMutex(dlMtx);
+    writeFileAtomic(DL_HISTORY, buf, n);
+}
+
+static void loadHistory() {
+    int len = 0; char* t = readFile(DL_HISTORY, &len); if (!t) return;
+    for (char* line = strtok(t, "\n"); line; line = strtok(nullptr, "\n")) {
+        char* f[5]; int k = 0; f[k++] = line;
+        for (char* p = line; *p && k < 5; p++) if (*p == '|') { *p = 0; f[k++] = p + 1; }
+        if (k < 4 || nDl >= 256) continue;
+        int game = lume_find_game_by_url(f[2]); if (game < 0) continue;
+        Dl& d = dls[nDl++]; memset(&d, 0, sizeof d);
+        d.game = game; d.state = atoi(f[0]); d.task = -1;
+        // Preserve the exact source URL used when this item entered the queue.
+        // Catalogs can rotate CDN/relay URLs while a .part is still valid;
+        // resuming against a different source can produce a false restart.
+        snprintf(d.url, sizeof d.url, "%s", f[2]);
+        snprintf(d.file, sizeof d.file, "%s", f[3]); snprintf(d.note, sizeof d.note, "%s", k > 4 ? f[4] : "");
+        char p[400]; existingLocalPath(d, p, sizeof p); d.onDisk = fileExists(p);
+        // PKG e ROM preservam o .part: se a rede cair, o worker retoma com Range.
+        // Um .part inválido é descartado pelo próprio downloader depois de conferir o cabeçalho.
+        if (d.state == LUME_DL_DOWNLOADING || d.state == LUME_DL_QUEUED) { d.state = LUME_DL_QUEUED; snprintf(d.note, sizeof d.note, "Retomando o download"); }
+        else if (d.state == LUME_DL_INSTALLING) d.state = d.onDisk ? LUME_DL_DONE : LUME_DL_DELETED;
+        else if (d.state == LUME_DL_DONE && !d.onDisk) d.state = LUME_DL_DELETED;
+        if (d.state == LUME_DL_DONE) { char sp[400]; systemPath(d, sp, sizeof sp); snprintf(d.note, sizeof d.note, "%s", sp); }
+        d.changed = true;
+    }
+    free(t);
+    printf("[lume] historico de downloads: %d itens\n", nDl);
+}
+
+// Procura o cabeçalho Location numa resposta 3xx.
+static bool redirectTarget(int req, char* out, int n) {
+    char* hdr = nullptr; size_t size = 0;
+    if (sceHttpGetAllResponseHeaders(req, &hdr, &size) < 0 || !hdr) return false;
+    for (size_t i = 0; i + 9 < size; i++) {
+        if ((i == 0 || hdr[i - 1] == '\n') && strncasecmp(hdr + i, "location:", 9) == 0) {
+            const char* v = hdr + i + 9; while (*v == ' ') v++;
+            int k = 0; while (v[k] && v[k] != '\r' && v[k] != '\n' && k < n - 1) { out[k] = v[k]; k++; }
+            out[k] = 0; return k > 0;
+        }
+    }
+    return false;
+}
+
+static void hostOf(const char* url, char* out, int n) {
+    const char* p = strstr(url, "://"); p = p ? p + 3 : url;
+    int k = 0; while (p[k] && p[k] != '/' && p[k] != '?' && k < n - 1) { out[k] = p[k]; k++; } out[k] = 0;
+}
+static bool hostSuffix(const char* host, const char* suffix) {
+    int a = (int)strlen(host), b = (int)strlen(suffix); return b <= a && !strcasecmp(host + a - b, suffix);
+}
+static bool isFastPkgUrl(const char* url) {
+    char host[160]; hostOf(url, host, sizeof host);
+    return hostSuffix(host, ".playstation.net") || hostSuffix(host, ".playstation.com");
+}
+static bool fastHttpFallbackUrl(const char* httpsUrl, char* out, int n) {
+    if (!httpsUrl || strncmp(httpsUrl, "https://", 8) != 0 || n < 9) return false;
+    char host[160]; hostOf(httpsUrl, host, sizeof host);
+    if (!hostSuffix(host, ".playstation.net") && !hostSuffix(host, ".playstation.com")) return false;
+    snprintf(out, n, "http://%s", httpsUrl + 8);
+    return true;
+}
+
+// Falhas transitórias não invalidam o arquivo parcial. O servidor pode estar
+// reiniciando, a conexão pode ter caído ou o Archive pode ter respondido com
+// limitação temporária; em todos esses casos a próxima tentativa deve usar
+// Range e continuar do .part existente.
+static bool transientHttpStatus(int status) {
+    return status == 408 || status == 425 || status == 429 || (status >= 500 && status <= 599);
+}
+
+// Baixa url -> path (via path.part). Devolve 0 = ok, 1 = cancelado, 2 = não era PKG, 3 = erro de rede, 4 = erro ao gravar.
+// Em caso de falha, "why" recebe o motivo exato (vai para a tela e para o log).
+static int downloadPkg(const char* startUrl, const char* path, Dl* d, char* why, int whyLen) {
+    char url[1024]; snprintf(url, sizeof url, "%s", startUrl);
+    char part[300]; snprintf(part, sizeof part, "%s.part", path);
+    char host[96]; why[0] = 0;
+    if (finishCompletePkgPart(part, path, d)) return 0;
+    long long base = pkgPartBytes(part); if (base < 0) base = 0;
+    if (base > 0) {
+        char oldCid[40] = ""; uint64_t oldSize = 0;
+        if (readPkgHeader(part, oldCid, &oldSize) && oldSize > 0 && (uint64_t)base > oldSize) {
+            snprintf(why, whyLen, "O parcial existente ficou maior que o PKG declarado; parcial preservado. Exclua-o manualmente para iniciar do zero.");
+            return 2;
+        }
+    }
+    for (int hop = 0; hop < 6; hop++) {
+        hostOf(url, host, sizeof host);
+        int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
+        if (tpl < 0) { snprintf(why, whyLen, "%s: erro ao preparar HTTP 0x%08X", host, tpl); return 3; }
+        sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
+        sceHttpSetConnectTimeOut(tpl, 20 * 1000 * 1000); sceHttpSetResolveTimeOut(tpl, 20 * 1000 * 1000);
+        ((int (*)(int, int))sceHttpSetAutoRedirect)(tpl, 1); // segue redirecionamentos sozinho quando puder
+        int conn = sceHttpCreateConnectionWithURL(tpl, url, true);
+        int req = conn >= 0 ? sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_GET, url, 0) : -1;
+        int32_t status = 0; int result = 3; bool again = false; int r = 0;
+        if (req >= 0 && base > 0) {
+            char range[64]; snprintf(range, sizeof range, "bytes=%lld-", base);
+            sceHttpAddRequestHeader(req, "Range", range, 0);
+        }
+        if (conn < 0) snprintf(why, whyLen, "%s: conexão recusada 0x%08X", host, conn);
+        else if (req < 0) snprintf(why, whyLen, "%s: pedido inválido 0x%08X", host, req);
+        else if ((r = sceHttpSendRequest(req, nullptr, 0)) < 0) snprintf(why, whyLen, "%s: sem resposta 0x%08X (DNS, TLS ou rede)", host, r);
+        else if ((r = sceHttpGetStatusCode(req, &status)) < 0) snprintf(why, whyLen, "%s: resposta inválida 0x%08X", host, r);
+        else {
+            if (status >= 300 && status < 400) {
+                char loc[1024]; if (redirectTarget(req, loc, sizeof loc)) { snprintf(url, sizeof url, "%s", loc); again = true; }
+                else snprintf(why, whyLen, "%s: HTTP %d sem endereço de destino", host, (int)status);
+                printf("[lume] HTTP %d -> %s\n", (int)status, again ? url : "(sem Location)");
+            } else if (status == 200 || status == 206) {
+                result = 0;
+                int32_t lenType = 0; size_t clen = 0;
+                if (sceHttpGetResponseContentLength(req, &lenType, &clen) >= 0 && lenType == ORBIS_HTTP_CONTENTLEN_EXIST) {
+                    // Content-Length de uma resposta Range é apenas o trecho
+                    // desta conexão. Quando o Archive troca de datanode, esse
+                    // valor mudava e a interface parecia voltar ao início.
+                    // Se o cabeçalho PKG já está no .part, use o tamanho real
+                    // do pacote como total fixo.
+                    char pcid[40] = ""; uint64_t psz = 0;
+                    long long total = (status == 206 ? base + (long long)clen : (long long)clen);
+                    bool pkgTotal = readPkgHeader(part, pcid, &psz) && psz > 0;
+                    if (status == 206 && base > 0 && pkgTotal && clen > 0 && base + (long long)clen > (long long)psz) {
+                        snprintf(why, whyLen, "%s respondeu um trecho Range incompatível; parcial preservado", host);
+                        result = 3;
+                    }
+                    if (pkgTotal) { total = (long long)psz; lume_dl_set_size(d->game, (long long)psz); }
+                    SDL_LockMutex(dlMtx); if (d->total <= 0 || total > d->total || (readPkgHeader(part, pcid, &psz) && psz > 0)) d->total = total; SDL_UnlockMutex(dlMtx);
+                }
+                if (result != 0) { if (req >= 0) sceHttpAbortRequest(req); }
+                else {
+                // Mesmo se o servidor ignorar Range (200), anexe somente o
+                // trecho depois de `base`; nunca trunque o parcial existente.
+                FILE* f = fopen(part, base > 0 ? "ab" : "wb");
+                if (!f) { snprintf(why, whyLen, "Não consegui gravar em %s (erro %d)", pkgDir, errno); result = 4; }
+                else {
+                    uint8_t* buf = (uint8_t*)malloc(256 * 1024);
+                    long long got = base, discard = (base > 0 && status == 200) ? base : 0, lastGot = base;
+                    uint32_t lastT = SDL_GetTicks(); bool first = base == 0 || status == 200; result = buf ? 0 : 4;
+                    if (!buf) snprintf(why, whyLen, "Sem memória para o buffer do download");
+                    for (;;) {
+                        if (result != 0) break;
+                        if (d->cancel) { result = 1; break; }
+                        if (d->pause) { result = 5; break; }
+                        int n = sceHttpReadData(req, buf, sizeof buf);
+                        if (n < 0) { snprintf(why, whyLen, "%s: conexão caiu em %lld MB (0x%08X); parcial preservado", host, got / 1048576, n); result = 3; break; }
+                        if (n == 0) break;
+                        if (first) {
+                            first = false;
+                            if (n < 4 || memcmp(buf, "\x7F" "CNT", 4) != 0) { snprintf(why, whyLen, "%s entregou uma página, não o PKG; parcial preservado", host); result = 2; break; }
+                        }
+                        uint8_t* w = buf; size_t wn = (size_t)n;
+                        if (discard > 0) { long long skip = discard < (long long)wn ? discard : (long long)wn; discard -= skip; w += skip; wn -= (size_t)skip; }
+                        if (wn && fwrite(w, 1, wn, f) != wn) { snprintf(why, whyLen, "Erro ao gravar em %s (erro %d)", pkgDir, errno); result = 4; break; }
+                        got += (long long)wn;
+                        uint32_t now = SDL_GetTicks();
+                        if (now - lastT >= 500) {
+                            float sp = (got - lastGot) / 1048576.f / ((now - lastT) / 1000.f);
+                            SDL_LockMutex(dlMtx);
+                            d->got = got; d->speed = d->speed > 0 ? d->speed * .6f + sp * .4f : sp;
+                            d->eta = (d->total > 0 && d->speed > .05f) ? (int)((d->total - got) / 1048576.f / d->speed) : 0;
+                            d->changed = true;
+                            SDL_UnlockMutex(dlMtx);
+                             // Make the checkpoint durable before continuing.
+                             // A forced shutdown must not lose acknowledged bytes.
+                             fflush(f);
+                            lastGot = got; lastT = now;
+                        }
+                    }
+                    fclose(f);
+                    free(buf);
+                    if (result == 0) {
+                        char cid[40] = ""; uint64_t psz = 0;
+                        bool valid = readPkgHeader(part, cid, &psz);
+                        if (!valid) { snprintf(why, whyLen, "%s entregou uma resposta sem cabeçalho PKG; parcial preservado", host); result = 2; }
+                        else if (got > (long long)psz) { snprintf(why, whyLen, "%s: parcial maior que o PKG declarado; parcial preservado", host); result = 2; }
+                        else if (got < (long long)psz) { snprintf(why, whyLen, "%s: conexão terminou em %lld de %lld MB; parcial preservado", host, got / 1048576, (long long)psz / 1048576); result = 3; }
+                        else if (remove(path), rename(part, path) != 0) { snprintf(why, whyLen, "Não consegui renomear o arquivo (erro %d)", errno); result = 4; }
+                    }
+                    SDL_LockMutex(dlMtx); d->got = got; SDL_UnlockMutex(dlMtx);
+                }
+                }
+            } else {
+                snprintf(why, whyLen, "%s: HTTP %d%s", host, (int)status, status == 403 ? " (bloqueado pelo servidor)" : (status == 404 ? " (não encontrado)" : ""));
+                // 5xx/408/425/429 são temporários: mantenha o .part para
+                // a próxima tentativa.  401/403/404 continuam definitivos.
+                result = transientHttpStatus((int)status) ? 3 : (status >= 400 ? 2 : 3);
+            }
+        }
+        if (why[0]) printf("[lume] %s\n", why);
+        if (req >= 0) sceHttpDeleteRequest(req);
+        if (conn >= 0) sceHttpDeleteConnection(conn);
+        sceHttpDeleteTemplate(tpl);
+        if (!again) return result;
+    }
+    snprintf(why, whyLen, "%s: redirecionamentos demais", host);
+    return 3;
+}
+
+// ---- HTTPS próprio (BearSSL) para servidores com certificado ECDSA, que o SSL do PS4 recusa
+// (ex.: pkg-zone.com, erro 0x809517D5). O mesmo cliente foi testado no PC com tools/https-test.
+static int ps4Connect(void*, const char* host, int port, char* why, int whyLen) {
+    struct in_addr ip; memset(&ip, 0, sizeof ip);
+    if (inet_pton(AF_INET, host, &ip) != 1) {
+        int rid = sceNetResolverCreate("lumeDns", netMemId, 0);
+        if (rid < 0) { snprintf(why, whyLen, "%s: DNS indisponível 0x%08X", host, rid); return -1; }
+        OrbisNetInAddr a; memset(&a, 0, sizeof a);
+        int r = sceNetResolverStartNtoa(rid, host, &a, 0, 0, 0);
+        sceNetResolverDestroy(rid);
+        if (r < 0) { snprintf(why, whyLen, "%s: DNS falhou 0x%08X", host, r); return -1; }
+        memcpy(&ip, &a, sizeof ip);
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) { snprintf(why, whyLen, "%s: socket falhou (erro %d)", host, errno); return -1; }
+    struct timeval tv; tv.tv_sec = 30; tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    struct sockaddr_in sa; memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET; sa.sin_port = htons((uint16_t)port); sa.sin_addr = ip;
+    if (connect(fd, (struct sockaddr*)&sa, sizeof sa) != 0) { snprintf(why, whyLen, "%s: conexão recusada (erro %d)", host, errno); close(fd); return -1; }
+    return fd;
+}
+// Igual ao ps4Connect, mas com tempo limite de conexão (jogos na rede): "user" aponta para uma struct
+// cujo 1º campo é o tempo limite em ms. Sem isso, um servidor desligado prende o app por ~1 minuto.
+static int ps4ConnectTO(void* user, const char* host, int port, char* why, int whyLen) {
+    int toMs = user ? *(int*)user : 8000; if (toMs <= 0) toMs = 8000;
+    struct in_addr ip; memset(&ip, 0, sizeof ip);
+    if (inet_pton(AF_INET, host, &ip) != 1) {
+        int rid = sceNetResolverCreate("lumeDns2", netMemId, 0);
+        if (rid < 0) { snprintf(why, whyLen, "%s: DNS indisponível 0x%08X", host, rid); return -1; }
+        OrbisNetInAddr a; memset(&a, 0, sizeof a);
+        int r = sceNetResolverStartNtoa(rid, host, &a, toMs * 1000, 1, 0);
+        sceNetResolverDestroy(rid);
+        if (r < 0) { snprintf(why, whyLen, "%s: endereço não encontrado (DNS 0x%08X)", host, r); return -1; }
+        memcpy(&ip, &a, sizeof ip);
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) { snprintf(why, whyLen, "%s: socket falhou (erro %d)", host, errno); return -1; }
+    struct timeval tv; tv.tv_sec = 30; tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    struct sockaddr_in sa; memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET; sa.sin_port = htons((uint16_t)port); sa.sin_addr = ip;
+    int fl = fcntl(fd, F_GETFL, 0); fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    int r = connect(fd, (struct sockaddr*)&sa, sizeof sa);
+    if (r != 0 && errno != EINPROGRESS) { snprintf(why, whyLen, "%s:%d: conexão recusada (erro %d)", host, port, errno); close(fd); return -1; }
+    if (r != 0) {
+        fd_set w; FD_ZERO(&w); FD_SET(fd, &w);
+        struct timeval t2; t2.tv_sec = toMs / 1000; t2.tv_usec = (toMs % 1000) * 1000;
+        r = select(fd + 1, nullptr, &w, nullptr, &t2);
+        if (r <= 0) { snprintf(why, whyLen, "%s:%d: sem resposta (servidor desligado ou porta fechada)", host, port); close(fd); return -1; }
+        int err = 0; socklen_t el = sizeof err; getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el);
+        if (err) { snprintf(why, whyLen, "%s:%d: conexão recusada (erro %d)", host, port, err); close(fd); return -1; }
+    }
+    fcntl(fd, F_SETFL, fl);
+    return fd;
+}
+static int ps4Read(void*, int h, unsigned char* b, size_t n) { for (;;) { ssize_t r = recv(h, b, n, 0); if (r < 0 && errno == EINTR) continue; return (int)r; } }
+static int ps4Write(void*, int h, const unsigned char* b, size_t n) { for (;;) { ssize_t r = send(h, b, n, 0); if (r < 0 && errno == EINTR) continue; return (int)r; } }
+static void ps4Close(void*, int h) { close(h); }
+static void ps4Entropy(void*, unsigned char* out, size_t n) {
+    // Mistura do contador de ciclos (com variação entre chamadas ao sistema), relógio e endereços.
+    static uint64_t counter = 0;
+    uint64_t s = (uint64_t)time(nullptr) ^ ((uint64_t)SDL_GetTicks() << 32) ^ (uint64_t)(uintptr_t)out ^ (++counter * 0x9E3779B97F4A7C15ull);
+    for (size_t i = 0; i < n; i++) {
+        uint64_t t = __builtin_ia32_rdtsc(); sched_yield(); uint64_t t2 = __builtin_ia32_rdtsc();
+        s ^= t + (t2 - t) * 0xBF58476D1CE4E5B9ull; s ^= s >> 31; s *= 0x94D049BB133111EBull; s ^= s >> 29;
+        out[i] = (unsigned char)(s >> 24);
+    }
+}
+// Data de compilação do app em segundos Unix (__DATE__ = "Mmm dd aaaa"), usada se o relógio falhar.
+static long long buildEpoch() {
+    static const char* M = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const char* d = __DATE__; int mon = 0; for (int i = 0; i < 12; i++) if (!strncmp(d, M + i * 3, 3)) mon = i + 1;
+    int day = atoi(d + 4), y = atoi(d + 7);
+    // dias desde 1970-01-01 (algoritmo civil -> dias)
+    int yy = y - (mon <= 2), era = yy / 400, yoe = yy - era * 400, mp = (mon + 9) % 12;
+    int doy = (153 * mp + 2) / 5 + day - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (long long)(era * 146097 + doe - 719468) * 86400;
+}
+
+// Hora atual para a BearSSL conferir a validade do certificado. O time() da libc do OpenOrbis
+// não devolve a hora no PS4 (a 1.2.0 falhou com BearSSL 53 = TIME_UNKNOWN); usamos o kernel.
+static void ps4Now(void*, uint32_t* days, uint32_t* secs) {
+    long long t = 0;
+    OrbisKernelTimeval tv; memset(&tv, 0, sizeof tv);
+    if (sceKernelGettimeofday(&tv) == 0) t = (long long)tv.tv_sec;
+    if (t < 1700000000) { time_t c = time(nullptr); if ((long long)c > t) t = (long long)c; }
+    static bool logged = false;
+    if (t < 1700000000) { t = buildEpoch() + 86400; if (!logged) printf("[lume] relogio do console indisponivel; usando a data de compilacao\n"); }
+    else if (!logged) printf("[lume] relogio do console: %lld\n", t);
+    logged = true;
+    *days = (uint32_t)(t / 86400 + 719528); *secs = (uint32_t)(t % 86400);
+}
+
+struct TlsDl {
+    Dl* d; FILE* f; char part[300]; long long got, base, lastGot;
+    long long expected;
+    uint32_t lastT, lowSince;
+    float peakSpeed;
+    // Alguns relays/datanodes ignoram Range e devolvem o arquivo inteiro (200).
+    // Nessa situação não podemos truncar o .part: descartamos os bytes que já
+    // estão nele e anexamos somente o restante da resposta.
+    long long discard;
+    // BearSSL pode entregar os primeiros bytes do corpo em blocos menores que
+    // quatro bytes.  O cabeçalho do PKG precisa ser acumulado antes de ser
+    // validado; rejeitar o primeiro bloco curto fazia o download parecer
+    // reiniciar e ainda apagava o .part.
+    unsigned char prefix[4]; int prefixLen;
+    bool first, resumed, notPkg, writeErr, slowAbort, rangeMismatch;
+};
+static long long pkgPartSize(const char* p) { struct stat st; return stat(p, &st) == 0 ? (long long)st.st_size : -1; }
+static bool pkgPartLooksValid(const char* p) {
+    FILE* f = fopen(p, "rb"); if (!f) return false;
+    unsigned char h[4] = {}; size_t n = fread(h, 1, sizeof h, f); fclose(f);
+    return n == sizeof h && memcmp(h, "\x7F" "CNT", 4) == 0;
+}
+// Uma queda pode acontecer depois que o último bloco foi gravado, mas antes
+// de o servidor fechar a resposta. Nesse caso o .part já é um PKG completo;
+// não faça outro pedido Range (que normalmente volta 416), apenas finalize o
+// rename. O parcial continua sendo a fonte de verdade e nunca é apagado.
+static bool finishCompletePkgPart(const char* part, const char* path, Dl* d) {
+    char cid[40] = ""; uint64_t size = 0;
+    if (!readPkgHeader(part, cid, &size) || size == 0) return false;
+    long long have = pkgPartSize(part); if (have < 0 || (uint64_t)have < size) return false;
+    if (d) { SDL_LockMutex(dlMtx); d->got = (long long)size; d->total = (long long)size; d->changed = true; SDL_UnlockMutex(dlMtx); }
+    remove(path);
+    return rename(part, path) == 0;
+}
+static int tlsHeaders(void* u, int status, long long clen) {
+    TlsDl* t = (TlsDl*)u;
+    // Content-Length de 206 representa apenas o restante; o total esperado
+    // é sempre contado desde o início do PKG.
+    t->expected = clen > 0 ? (status == 206 ? t->base + clen : clen) : 0;
+    // Um servidor que ignora Range devolve 200. Em vez de apagar o parcial,
+    // mantemos o arquivo e descartamos os primeiros `base` bytes da resposta.
+    // Assim a retomada continua funcionando mesmo quando o relay não repassa
+    // Range corretamente.
+    if (t->base > 0 && status == 200) {
+        t->discard = t->base;
+        t->first = true; // a resposta 200 começa novamente no cabeçalho do PKG
+        t->resumed = true;
+    } else {
+        t->discard = 0;
+        t->resumed = t->base > 0 && status == 206;
+    }
+    if (!t->f) { t->writeErr = true; return 1; }
+    char pcid[40] = ""; uint64_t psz = 0;
+    bool pkgTotal = readPkgHeader(t->part, pcid, &psz) && psz > 0;
+    // Nunca anexe um 206 que não corresponda ao ponto salvo. Sem esta trava,
+    // um datanode que respondesse com o arquivo desde o byte zero duplicaria
+    // o .part e poderia fazê-lo parecer maior que o PKG real.
+    if (status == 206 && t->base > 0 && pkgTotal && clen > 0 && t->base + clen > (long long)psz) {
+        t->rangeMismatch = true;
+        return 1;
+    }
+    SDL_LockMutex(dlMtx);
+    t->d->got = t->got;
+    // Em 206, Content-Length é o restante; em 200 é o tamanho total. Não
+    // zere o total quando o CDN omite Content-Length numa reconexão.
+    if (pkgTotal) { t->d->total = (long long)psz; lume_dl_set_size(t->d->game, (long long)psz); }
+    else if (clen > 0 && (t->d->total <= 0 || (status == 206 ? t->base + clen : clen) > t->d->total))
+        t->d->total = status == 206 ? t->base + clen : clen;
+    SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+static int tlsConsume(TlsDl* t, const unsigned char* b, size_t n) {
+    if (!n) return 0;
+    if (t->discard > 0) {
+        long long skip = t->discard < (long long)n ? t->discard : (long long)n;
+        t->discard -= skip;
+        b += (size_t)skip;
+        n -= (size_t)skip;
+        if (!n) return 0;
+    }
+    if (fwrite(b, 1, n, t->f) != n) { t->writeErr = true; return 1; }
+    t->got += (long long)n;
+    uint32_t now = SDL_GetTicks();
+    if (now - t->lastT >= 500) {
+        float sp = (t->got - t->lastGot) / 1048576.f / ((now - t->lastT) / 1000.f);
+        // Não derrube uma conexão viva só porque o CDN reduziu a taxa. O
+        // watchdog anterior abortava o socket a cada 15 s e criava o loop
+        // "baixa, volta ao início" observado no PS4. Quedas reais (EOF/erro
+        // de rede) continuam usando Range sobre o .part existente.
+        if (sp > t->peakSpeed) t->peakSpeed = sp;
+        t->lowSince = 0;
+        SDL_LockMutex(dlMtx);
+        Dl* d = t->d; d->got = t->got; d->speed = d->speed > 0 ? d->speed * .6f + sp * .4f : sp;
+        d->eta = (d->total > 0 && d->speed > .05f) ? (int)((d->total - t->got) / 1048576.f / d->speed) : 0;
+        d->changed = true;
+        SDL_UnlockMutex(dlMtx);
+        // Make the resumable point durable before the connection is allowed
+        // to continue. A crash or forced shutdown may otherwise leave the
+        // stdio buffer ahead of the on-disk .part size.
+        fflush(t->f);
+        t->lastGot = t->got; t->lastT = now;
+    }
+    return 0;
+}
+
+static int tlsData(void* u, const unsigned char* b, size_t n) {
+    TlsDl* t = (TlsDl*)u;
+    if (t->d->cancel || t->d->pause) return 1;
+    // Só valide o cabeçalho quando a resposta começa no byte zero. Em uma
+    // retomada 206 o primeiro bloco começa no meio do PKG; em uma resposta 200
+    // com Range ignorado, valide antes de descartar o prefixo.
+    if (t->first) {
+        size_t need = (size_t)(4 - t->prefixLen);
+        size_t take = need < n ? need : n;
+        memcpy(t->prefix + t->prefixLen, b, take);
+        t->prefixLen += (int)take;
+        if (t->prefixLen < 4) return 0;
+        if (memcmp(t->prefix, "\x7F" "CNT", 4) != 0) { t->notPkg = true; return 1; }
+        t->first = false;
+        // Os quatro bytes ficaram em prefix[]. Consuma-os agora, depois o
+        // restante do bloco atual; isso mantém o descarte do prefixo 200->Range
+        // correto mesmo quando o TLS dividiu o cabeçalho em vários callbacks.
+        if (tlsConsume(t, t->prefix, 4)) return 1;
+        b += take; n -= take;
+    }
+    return tlsConsume(t, b, n);
+}
+
+// Mesmo contrato do downloadPkg (0 ok, 1 cancelado, 2 não é PKG/erro HTTP, 3 rede/TLS, 4 gravação).
+static int downloadPkgTls(const char* url, const char* path, Dl* d, char* why, int whyLen, const char* extraHeaders, int* statusOut) {
+    char part[300]; snprintf(part, sizeof part, "%s.part", path); why[0] = 0;
+    if (finishCompletePkgPart(part, path, d)) { if (statusOut) *statusOut = 200; return 0; }
+    long long have = pkgPartSize(part);
+    if (have > 0 && !pkgPartLooksValid(part)) {
+        snprintf(why, whyLen, "O parcial existente não começa com \\x7FCNT; ele foi preservado. Exclua-o manualmente para iniciar do zero.");
+        if (statusOut) *statusOut = 0;
+        return 2;
+    }
+    if (have > 0) {
+        char oldCid[40] = ""; uint64_t oldSize = 0;
+        if (readPkgHeader(part, oldCid, &oldSize) && oldSize > 0 && (uint64_t)have > oldSize) {
+            snprintf(why, whyLen, "O parcial existente (%lld bytes) ficou maior que o PKG declarado (%llu); ele foi preservado. Exclua-o manualmente para iniciar do zero.", have, (unsigned long long)oldSize);
+            if (statusOut) *statusOut = 0;
+            return 2;
+        }
+    }
+    TlsDl t; memset(&t, 0, sizeof t); t.d = d; snprintf(t.part, sizeof t.part, "%s", part);
+    t.base = have > 0 ? have : 0; t.got = t.base; t.first = t.base == 0; t.lastT = SDL_GetTicks();
+    t.f = fopen(part, t.base ? "ab" : "wb");
+    if (!t.f) { snprintf(why, whyLen, "Não consegui gravar em %s (erro %d)", pkgDir, errno); return 4; }
+    LumeNet net; memset(&net, 0, sizeof net);
+    net.user = &t; net.connect = ps4Connect; net.read = ps4Read; net.write = ps4Write; net.close = ps4Close;
+    net.entropy = ps4Entropy; net.now = ps4Now; net.onHeaders = tlsHeaders; net.onData = tlsData;
+    char hdr[1800] = "";
+    if (extraHeaders) snprintf(hdr, sizeof hdr, "%s", extraHeaders);
+    if (t.base > 0) {
+        size_t n = strlen(hdr);
+        if (n && hdr[n - 1] != '\n' && n + 2 < sizeof hdr) { hdr[n++] = '\r'; hdr[n++] = '\n'; hdr[n] = 0; }
+        snprintf(hdr + strlen(hdr), sizeof hdr - strlen(hdr), "Range: bytes=%lld-\r\n", t.base);
+        printf("[lume] pkg: continuando de %lld bytes\n", t.base);
+    }
+    net.extraHeaders = hdr[0] ? hdr : nullptr;
+    SDL_LockMutex(dlMtx); d->got = t.got; SDL_UnlockMutex(dlMtx);
+    int r = lume_https_get(url, &net, why, whyLen);
+    if (statusOut) *statusOut = r;
+    fclose(t.f);
+    int result;
+    if (d->cancel) result = 1;
+    else if (d->pause) result = 5;
+    else if (t.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 15 s; reconectando do ponto atual"); result = 3; }
+    else if (t.rangeMismatch) { snprintf(why, whyLen, "O Archive respondeu um trecho Range incompatível; parcial preservado"); result = 3; }
+    else if (t.notPkg) { snprintf(why, whyLen, "O servidor respondeu, mas não com um PKG (item não existe lá?)"); result = 2; }
+    else if (r >= 200 && r < 300 && t.discard > 0) { snprintf(why, whyLen, "A resposta terminou antes do ponto parcial; tentando novamente"); result = 3; }
+    else if (t.writeErr) { snprintf(why, whyLen, "Erro ao gravar em %s (erro %d)", pkgDir, errno); result = 4; }
+    else if (r >= 200 && r < 300 && t.got > 0) {
+        // Nunca transforme uma conexão encerrada cedo em arquivo concluído.
+        // Alguns servidores fecham uma resposta 200 sem sinalizar erro; nesse
+        // caso o app precisa manter o .part e reconectar por Range.
+        uint64_t pkgSize = 0; char cid[40] = "";
+        bool headerSize = readPkgHeader(part, cid, &pkgSize) && pkgSize > 0;
+        bool complete = headerSize ? t.got >= (long long)pkgSize : (t.expected > 0 && t.got >= t.expected);
+        if (headerSize && t.got > (long long)pkgSize) { snprintf(why, whyLen, "O parcial ficou maior que o PKG declarado; parcial preservado"); result = 2; }
+        else if (complete) result = 0;
+        else { snprintf(why, whyLen, "Conexão terminou antes do fim (%lld bytes); parcial preservado", t.got); result = 3; }
+    }
+    else if (r >= 400) result = transientHttpStatus(r) ? 3 : 2;
+    else { if (!why[0]) snprintf(why, whyLen, "Falha desconhecida (%d)", r); result = 3; }
+    if (result == 0) { remove(path); if (rename(part, path) != 0) { snprintf(why, whyLen, "Não consegui renomear o arquivo (erro %d)", errno); result = 4; } }
+    // Falhas de rede/TLS, HTTP transitório, pausa e cancelamento preservam o
+    // parcial para a próxima tentativa. Assim, cancelar um PKG e pressionar
+    // "Tentar de novo" continua pelo Range, em vez de começar do zero.
+    // Nenhuma falha apaga o .part. A única remoção fica na ação explícita
+    // LUME_ACT_DELETE_PKG; uma nova tentativa sempre parte de t.base.
+    if (result != 0 && result != 1 && result != 3 && result != 5) {
+        printf("[lume] pkg: falha, parcial preservado em %s\n", part);
+        if (why[0]) { size_t n = strlen(why); if (n + 22 < (size_t)whyLen) snprintf(why + n, (size_t)whyLen - n, " (parcial preservado)"); }
+    }
+    SDL_LockMutex(dlMtx); d->got = t.got; SDL_UnlockMutex(dlMtx);
+    if (why[0] && result != 0) printf("[lume] https: %s\n", why);
+    return result;
+}
+
+// ---- instalação pelo serviço de download/instalação do sistema (Bgft), como o Remote PKG Installer.
+// O sistema instala em segundo plano (com a notificação dele); o app só registra e acompanha.
+static bool bgftReady = false;
+static char bgftWhy[120] = "";
+static bool bgftInit() {
+    if (bgftReady) return true;
+    // mesma ordem do Remote PKG Installer: AppInstUtil, depois Bgft
+    int r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL);
+    printf("[lume] modulo APP_INST_UTIL = 0x%08X\n", r);
+    if (r >= 0) { int a = sceAppInstUtilInitialize(); printf("[lume] sceAppInstUtilInitialize = 0x%08X\n", a); }
+    r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_BGFT);
+    if (r < 0) { snprintf(bgftWhy, sizeof bgftWhy, "módulo Bgft 0x%08X", r); printf("[lume] %s\n", bgftWhy); return false; }
+    static OrbisBgftInitParams p; memset(&p, 0, sizeof p);
+    p.heapSize = 0x100000; p.heap = malloc(p.heapSize);
+    if (!p.heap) { snprintf(bgftWhy, sizeof bgftWhy, "sem memória"); return false; }
+    memset(p.heap, 0, p.heapSize);
+    r = sceBgftServiceIntInit(&p);
+    printf("[lume] sceBgftServiceIntInit = 0x%08X\n", r);
+    if (r < 0) { snprintf(bgftWhy, sizeof bgftWhy, "sceBgftServiceIntInit 0x%08X", r); return false; }
+    bgftReady = true; return true;
+}
+
+// ---- 2.2.2: instalação pelo AppInstUtil (sceAppInstUtilInstallByPackage), o caminho que as lojas
+// homebrew atuais (Store, Itemzflow) usam com o GoldHEN. O Bgft "Int" (acima) nunca funcionou no console
+// do usuário (desde a 1.2.1) e fica só como reserva. A função não está nos stubs do OpenOrbis: é achada
+// em tempo de execução no módulo do sistema (sceKernelDlsym), como os cores do Lume.
+struct AiuMeta { const char* uri; const char* exUri; const char* playgoScenarioId; const char* contentId; const char* contentName; const char* iconUrl; };
+typedef int (*AiuInstallFn)(AiuMeta* meta, void* pkgInfo, void* playgoInfo);
+static AiuInstallFn aiuInstallFn = nullptr; static bool aiuTried = false; static char aiuWhy[120] = "";
+static SDL_mutex* aiuMtx = nullptr;
+static bool aiuInit() {
+    if (aiuInstallFn) return true;
+    if (aiuTried) return false;
+    aiuTried = true;
+    int r = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL);
+    if (r >= 0) { int a = sceAppInstUtilInitialize(); printf("[lume] AppInstUtil: modulo 0x%08X, init 0x%08X\n", r, a); }
+    void* fn = nullptr;
+    int h = (int)sceKernelLoadStartModule("/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, nullptr, nullptr);
+    if (h >= 0) sceKernelDlsym(h, "sceAppInstUtilInstallByPackage", &fn);
+    if (!fn) { // o módulo já carregado pelo sysmodule: procura pela lista de módulos do app
+        static OrbisKernelModule mods[256]; size_t n = 0;
+        if (sceKernelGetModuleList(mods, 256, &n) == 0)
+            for (size_t i = 0; i < n && i < 256 && !fn; i++) {
+                OrbisKernelModuleInfo mi; memset(&mi, 0, sizeof mi); mi.size = sizeof mi;
+                if (sceKernelGetModuleInfo(mods[i], &mi) == 0 && strstr(mi.name, "AppInstUtil")) sceKernelDlsym((int32_t)mods[i], "sceAppInstUtilInstallByPackage", &fn);
+            }
+    }
+    printf("[lume] AppInstUtil: LoadStartModule 0x%08X, InstallByPackage %s\n", (unsigned)h, fn ? "achada" : "NAO achada");
+    if (!fn) { snprintf(aiuWhy, sizeof aiuWhy, "função de instalação do sistema não encontrada"); return false; }
+    aiuInstallFn = (AiuInstallFn)fn; aiuMtx = SDL_CreateMutex();
+    return true;
+}
+// Pede ao PS4 para instalar o PKG em uri (caminho no console ou http://). 0 = o sistema aceitou.
+static int aiuInstall(const char* uri, const char* title) {
+    if (!aiuInit()) return -1;
+    AiuMeta m = {uri, "", "", "", title ? title : "", ""};
+    // pkgInfo (saída: Content ID + tipo) e PlayGoInfo (~10 KB): buffers zerados com folga
+    void* pkgInfo = calloc(1, 0x1000); void* playgo = calloc(1, 0x10000);
+    if (!pkgInfo || !playgo) { free(pkgInfo); free(playgo); return -1; }
+    if (aiuMtx) SDL_LockMutex(aiuMtx);
+    int r = aiuInstallFn(&m, pkgInfo, playgo);
+    if (aiuMtx) SDL_UnlockMutex(aiuMtx);
+    printf("[lume] AppInstUtil: instalar %s = 0x%08X\n", uri, (unsigned)r);
+    free(pkgInfo); free(playgo);
+    return r;
+}
+// Acompanha uma instalação do AppInstUtil pelo Content ID. 1 = terminou (instalado), -1 = falhou,
+// 0 = em andamento (pct = 0..100).
+static int aiuPoll(const char* cid, uint32_t since, bool* sawBusy, int* pct) {
+    uint32_t p = 0; int r = sceAppInstUtilGetInstallProgress(cid, &p);
+    bool busy = sceAppInstUtilAppIsInInstalling(cid);
+    if (busy) *sawBusy = true;
+    if (r >= 0 && busy) { *pct = p > 100 ? 100 : (int)p; return 0; }
+    int32_t exists = 0; char tid[10]; memcpy(tid, cid + 7, 9); tid[9] = 0;
+    bool there = sceAppInstUtilAppExists(tid, &exists) >= 0 && exists;
+    uint32_t age = SDL_GetTicks() - since;
+    if (!busy && there && (*sawBusy ? age > 2000 : age > 30000)) return 1; // saiu da fila e o app existe (reinstalação: espera mais)
+    if (!busy && !there && age > 90000) return -1;   // 1,5 min sem começar nem aparecer
+    if (r >= 0) *pct = p > 100 ? 100 : (int)p;
+    return 0;
+}
+
+// ---- servidor HTTP interno (127.0.0.1) que entrega os PKG da pasta para o Bgft, como o
+// Remote PKG Installer faz a partir do PC. Suporta GET/HEAD com Range.
+static int srvPort = 0;
+static bool safeName(const char* s) { if (!*s) return false; for (; *s; s++) { char c = *s; if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false; } return true; }
+static bool sendAll(int fd, const void* b, size_t n) { const char* p = (const char*)b; while (n) { ssize_t r = send(fd, p, n, 0); if (r <= 0) { if (r < 0 && errno == EINTR) continue; return false; } p += r; n -= (size_t)r; } return true; }
+static int srvClient(void* arg) {
+    int fd = (int)(intptr_t)arg;
+    char req[8192]; int n = 0;
+    while (n < (int)sizeof req - 1) { ssize_t r = recv(fd, req + n, sizeof req - 1 - n, 0); if (r <= 0) break; n += (int)r; req[n] = 0; if (strstr(req, "\r\n\r\n")) break; }
+    req[n] = 0;
+    bool head = !strncmp(req, "HEAD ", 5);
+    const char* p = strchr(req, ' '); char name[200] = "";
+    if (p && p[1] == '/') { p += 2; int k = 0; while (*p && *p != ' ' && *p != '?' && k < 199) name[k++] = *p++; name[k] = 0; }
+    char path[300]; snprintf(path, sizeof path, "%s/%s", pkgDir, name);
+    FILE* f = safeName(name) ? fopen(path, "rb") : nullptr;
+    if (!f) { const char* nf = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; sendAll(fd, nf, strlen(nf)); close(fd); return 0; }
+    fseeko(f, 0, SEEK_END); long long size = (long long)ftello(f);
+    long long a = 0, b = size - 1; bool range = false;
+    const char* rg = nullptr; // busca "Range: bytes=" sem diferenciar maiúsculas (não há strcasestr na libc do OpenOrbis)
+    for (const char* q = req; *q; q++) if (*q == '\n' && !strncasecmp(q + 1, "range: bytes=", 13)) { rg = q; break; }
+    if (rg) { rg += 14; a = atoll(rg); const char* dash = strchr(rg, '-'); if (dash && dash[1] >= '0' && dash[1] <= '9') b = atoll(dash + 1); if (b >= size) b = size - 1; range = a <= b; }
+    char hdr[400];
+    if (range) snprintf(hdr, sizeof hdr, "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes %lld-%lld/%lld\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n", a, b, size, b - a + 1);
+    else snprintf(hdr, sizeof hdr, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n", size);
+    bool ok = sendAll(fd, hdr, strlen(hdr));
+    if (ok && !head) {
+        static const size_t BUF = 256 * 1024; char* buf = (char*)malloc(BUF);
+        fseeko(f, a, SEEK_SET); long long left = b - a + 1;
+        while (buf && left > 0) { size_t want = left > (long long)BUF ? BUF : (size_t)left; size_t got = fread(buf, 1, want, f); if (!got || !sendAll(fd, buf, got)) break; left -= (long long)got; }
+        free(buf);
+    }
+    fclose(f); close(fd);
+    return 0;
+}
+static int srvMain(void* arg) {
+    int ls = (int)(intptr_t)arg;
+    for (;;) { int c = accept(ls, nullptr, nullptr); if (c < 0) { SDL_Delay(50); continue; } SDL_Thread* t = SDL_CreateThread(srvClient, "lume-srv", (void*)(intptr_t)c); if (t) SDL_DetachThread(t); else close(c); }
+    return 0;
+}
+static bool ensureServer() {
+    if (srvPort) return true;
+    int ls = socket(AF_INET, SOCK_STREAM, 0); if (ls < 0) return false;
+    int one = 1; setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    for (int port = 12850; port < 12870; port++) {
+        struct sockaddr_in sa; memset(&sa, 0, sizeof sa); sa.sin_family = AF_INET; sa.sin_port = htons((uint16_t)port); sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(ls, (struct sockaddr*)&sa, sizeof sa) == 0 && listen(ls, 16) == 0) {
+            SDL_Thread* t = SDL_CreateThread(srvMain, "lume-srv-main", (void*)(intptr_t)ls);
+            if (!t) break;
+            SDL_DetachThread(t); srvPort = port; printf("[lume] servidor local de PKG na porta %d\n", port); return true;
+        }
+    }
+    close(ls); return false;
+}
+
+static bool readPkgHeader(const char* path, char* contentId, uint64_t* size) {
+    FILE* f = fopen(path, "rb"); if (!f) return false;
+    uint8_t h[0x440]; bool ok = fread(h, 1, sizeof h, f) == sizeof h; fclose(f);
+    if (!ok || memcmp(h, "\x7F" "CNT", 4) != 0) return false;
+    memcpy(contentId, h + 0x40, 36); contentId[36] = 0;
+    uint64_t s = 0; for (int i = 0; i < 8; i++) s = (s << 8) | h[0x430 + i];
+    *size = s; return true;
+}
+
+// Tipo de conteúdo do PKG (cabeçalho 0x74, big-endian): 0x1A aplicativo, 0x1E atualização (patch).
+static uint32_t pkgContentType(const char* path) {
+    FILE* f = fopen(path, "rb"); if (!f) return 0;
+    uint8_t h[0x78]; bool ok = fread(h, 1, sizeof h, f) == sizeof h; fclose(f);
+    return ok ? ((uint32_t)h[0x74] << 24 | (uint32_t)h[0x75] << 16 | (uint32_t)h[0x76] << 8 | h[0x77]) : 0;
+}
+static bool alreadyInstalledCode(int r) { return (uint32_t)r == 0x80990088u || (uint32_t)r == 0x80990015u; }
+
+// Registra a instalação no sistema. Tenta 1) o caminho do arquivo e 2) o servidor HTTP interno.
+// Roda fora do mutex (chamadas ao sistema podem demorar); devolve o resultado em out*.
+static void registerInstall(Dl& d, int* outState, int* outTask, char* note, int noteLen) {
+    char lp[256], sp[256]; existingLocalPath(d, lp, sizeof lp); systemPath(d, sp, sizeof sp);
+    uint64_t size = 0; char cid[40];
+    *outTask = -1;
+    if (!readPkgHeader(lp, cid, &size)) { *outState = LUME_DL_FAILED; snprintf(note, noteLen, "O arquivo não é um PKG válido (baixe de novo)"); return; }
+    d.via = 0; d.sawBusy = false;
+    { // 2.2.2: AppInstUtil (o mesmo caminho das lojas homebrew com GoldHEN)
+        char url0[300] = ""; if (ensureServer()) snprintf(url0, sizeof url0, "http://127.0.0.1:%d/%s", srvPort, d.file);
+        const char* aTries[2] = {sp, url0[0] ? url0 : nullptr}; int aCodes[2] = {0, 0};
+        for (int i = 0; i < 2 && aTries[i]; i++) {
+            int r = aiuInstall(aTries[i], lume_game_title(d.game)); aCodes[i] = r;
+            if (r == 0) {
+                d.via = 1; d.since = SDL_GetTicks(); d.total = (long long)size; d.got = 0; *outState = LUME_DL_INSTALLING;
+                snprintf(note, noteLen, i == 0 ? "O PS4 está instalando (veja as notificações); pode continuar usando o app" : "O PS4 está instalando; mantenha o Lume aberto até terminar");
+                return;
+            }
+            if (alreadyInstalledCode(r)) { *outState = LUME_DL_INSTALLED; snprintf(note, noteLen, "Já estava instalado (0x%08X)", (unsigned)r); return; }
+        }
+        printf("[lume] AppInstUtil recusou (0x%08X / 0x%08X%s%s); tentando o Bgft\n", (unsigned)aCodes[0], (unsigned)aCodes[1], aiuWhy[0] ? ", " : "", aiuWhy);
+    }
+    if (!bgftInit()) { *outState = LUME_DL_DONE; snprintf(note, noteLen, "Instalação pelo app indisponível (%s). Use o Package Installer do GoldHEN.", bgftWhy); return; }
+    char url[300]; int codes[2] = {0, 0}; const char* tries[2] = {sp, nullptr};
+    if (ensureServer()) { snprintf(url, sizeof url, "http://127.0.0.1:%d/%s", srvPort, d.file); tries[1] = url; }
+    for (int i = 0; i < 2 && tries[i]; i++) {
+        OrbisBgftDownloadParamEx p; memset(&p, 0, sizeof p);
+        p.params.userId = userId; p.params.entitlementType = 5;
+        p.params.id = cid; p.params.contentUrl = tries[i]; p.params.contentExUrl = "";
+        p.params.contentName = lume_game_title(d.game); p.params.iconPath = ""; p.params.skuId = "";
+        p.params.option = ORBIS_BGFT_TASK_OPT_DISABLE_CDN_QUERY_PARAM; p.params.playgoScenarioId = "0"; p.params.releaseDate = "";
+        p.params.packageType = "PS4GD"; p.params.packageSubType = ""; p.params.packageSize = (uint32_t)size;
+        p.slot = 0;
+        OrbisBgftTaskId task = -1;
+        int r = sceBgftServiceIntDownloadRegisterTaskByStorageEx(&p, &task);
+        printf("[lume] instalar via %s (%s): registro 0x%08X tarefa %d\n", tries[i], cid, r, (int)task);
+        codes[i] = r;
+        if (alreadyInstalledCode(r)) { *outState = LUME_DL_INSTALLED; snprintf(note, noteLen, "Já estava instalado (0x%08X)", r); return; }
+        if (r < 0) continue;
+        int s = sceBgftServiceDownloadStartTask(task);
+        printf("[lume] iniciar tarefa %d = 0x%08X\n", (int)task, s);
+        if (s < 0) { codes[i] = s; continue; }
+        *outTask = task; *outState = LUME_DL_INSTALLING;
+        snprintf(note, noteLen, i == 0 ? "O PS4 está instalando; você pode continuar usando o app" : "O PS4 está instalando; mantenha o Lume aberto até a barra chegar ao fim");
+        return;
+    }
+    *outState = LUME_DL_DONE;
+    snprintf(note, noteLen, "O PS4 recusou a instalação (arquivo 0x%08X, servidor local 0x%08X). O PKG está em /user/data/pkg para o Package Installer do GoldHEN.", codes[0], codes[1]);
+}
+
+static void pollInstall(Dl& d) {
+    if (d.via == 1) {
+        int pct = 0, st = aiuPoll(d.contentId, d.since, &d.sawBusy, &pct);
+        if (st == 1) { d.state = LUME_DL_INSTALLED; snprintf(d.note, sizeof d.note, "Instalado. Você pode excluir o PKG da pasta."); d.task = -1; d.via = 0; }
+        else if (st < 0) { d.state = LUME_DL_DONE; snprintf(d.note, sizeof d.note, "A instalação não começou. Veja as notificações do PS4 ou use o Package Installer."); d.task = -1; d.via = 0; }
+        else if (d.total > 0) d.got = d.total * pct / 100;
+        return;
+    }
+    OrbisBgftTaskProgress pr; memset(&pr, 0, sizeof pr);
+    int r = sceBgftServiceDownloadGetProgress(d.task, &pr);
+    if (r < 0) {
+        // a tarefa sumiu da lista: o sistema terminou (ou cancelou). Confere se o app existe.
+        int32_t exists = 0; char tid[10]; memcpy(tid, d.contentId + 7, 9); tid[9] = 0;
+        if (sceAppInstUtilAppExists(tid, &exists) >= 0 && exists) { d.state = LUME_DL_INSTALLED; snprintf(d.note, sizeof d.note, "Instalado. Você pode excluir o PKG da pasta."); }
+        else { d.state = LUME_DL_DONE; snprintf(d.note, sizeof d.note, "A instalação parou (0x%08X). Tente de novo ou use o Package Installer.", r); }
+        d.task = -1; return;
+    }
+    if (pr.errorResult != 0) { d.state = LUME_DL_DONE; snprintf(d.note, sizeof d.note, "A instalação falhou (0x%08X)", (unsigned)pr.errorResult); d.task = -1; return; }
+    if (pr.length > 0) {
+        d.got = pr.transferred; d.total = pr.length;
+        if (pr.transferred >= pr.length) { d.state = LUME_DL_INSTALLED; snprintf(d.note, sizeof d.note, "Instalado. Você pode excluir o PKG da pasta."); d.task = -1; }
+    }
+}
+
+// Thread só de instalação: instala enquanto os downloads continuam na outra.
+static int instWorker(void*) {
+    for (;;) {
+        Dl* next = nullptr;
+        SDL_LockMutex(dlMtx);
+        for (int i = 0; i < nDl; i++) {
+            Dl& d = dls[i]; if (d.removed || d.state != LUME_DL_INSTALLING) continue;
+            if (d.task == -1 && !next) { next = &d; d.task = -2; } // -2 = registrando
+            else if (d.task >= 0 || (d.via == 1 && d.task != -2)) { int s = d.state; long long g = d.got; pollInstall(d); if (d.state != s || d.got != g) { d.changed = true; if (d.state != s) dlDirty = 1; } }
+        }
+        SDL_UnlockMutex(dlMtx);
+        if (next) {
+            int st = LUME_DL_DONE, task = -1; char note[300];
+            registerInstall(*next, &st, &task, note, sizeof note);
+            SDL_LockMutex(dlMtx);
+            char lp[256]; existingLocalPath(*next, lp, sizeof lp); uint64_t sz; readPkgHeader(lp, next->contentId, &sz);
+            next->state = st; next->task = next->via == 1 ? 0 : task; snprintf(next->note, sizeof next->note, "%s", note);
+            next->changed = true; dlDirty = 1;
+            SDL_UnlockMutex(dlMtx);
+            continue;
+        }
+        SDL_Delay(500);
+    }
+    return 0;
+}
+
+// Erros de rede/TLS e alguns HTTP transitórios podem desaparecer na próxima
+// tentativa. Permissão, arquivo inexistente e HTML não devem prender a fila.
+static bool transientDownloadReason(const char* why) {
+    if (!why) return false;
+    const char* codes[] = {"HTTP 408", "HTTP 425", "HTTP 429", "HTTP 500", "HTTP 501", "HTTP 502", "HTTP 503", "HTTP 504", "HTTP 505", "HTTP 506", "HTTP 507", "HTTP 508", "HTTP 509", "HTTP 510", "HTTP 511", "sem resposta", "conexão caiu", "conexão recusada", "DNS falhou", "TLS"};
+    for (const char* code : codes) if (strstr(why, code)) return true;
+    return false;
+}
+
+// ------------------------------------------------------------------ torrent (2.4.1)
+// Itens cujo link é um magnet (ou um caminho local para .torrent) são baixados pelo backend
+// BitTorrent nativo (torrent/). O backend roda um torrent por vez; os outros ficam aguardando.
+// Os dados vão para <pkgDir>/lume-torrent (mesma partição: o .pkg final é só renomeado para
+// a pasta de PKGs) e o item segue o caminho normal de instalação.
+static SDL_mutex* torrentMtx = nullptr;
+
+static bool isTorrentSource(const char* u) {
+    if (!u || !u[0]) return false;
+    if (!strncasecmp(u, "magnet:?", 8)) return true;
+    size_t n = strlen(u);
+    return u[0] == '/' && n > 8 && !strcasecmp(u + n - 8, ".torrent");
+}
+
+// Procura o maior .pkg dentro de `path` (arquivo ou pasta, até 4 níveis).
+static void findLargestPkg(const char* path, int depth, char* best, int bestLen, long long* bestSize) {
+    struct stat st; if (stat(path, &st) != 0) return;
+    if (S_ISREG(st.st_mode)) {
+        size_t n = strlen(path);
+        if (n > 4 && !strcasecmp(path + n - 4, ".pkg") && (long long)st.st_size > *bestSize) {
+            *bestSize = (long long)st.st_size; snprintf(best, bestLen, "%s", path);
+        }
+        return;
+    }
+    if (!S_ISDIR(st.st_mode) || depth > 4) return;
+    DIR* dir = opendir(path); if (!dir) return;
+    while (struct dirent* e = readdir(dir)) {
+        if (e->d_name[0] == '.') continue;
+        char sub[600]; snprintf(sub, sizeof sub, "%s/%s", path, e->d_name);
+        findLargestPkg(sub, depth + 1, best, bestLen, bestSize);
+    }
+    closedir(dir);
+}
+
+// 2.4.2: infohash e nome do torrent de cada item da fila (índice em dls[]), para que
+// "Cancelar" num torrent pausado apague os parciais certos mesmo se outro torrent
+// tiver rodado depois.
+static char torrentHash[256][41];
+static char torrentName[256][256];
+static void removeTree(const char* dir);
+
+// Cancelar um torrent que não está rodando (pausado/na fila): apaga dados e estado.
+static void cancelTorrentFiles(const Dl* d) {
+    int i = (int)(d - dls); if (i < 0 || i >= 256 || !torrentHash[i][0]) return;
+    if (SDL_TryLockMutex(torrentMtx) != 0) {
+        // Outro torrent está rodando: o backend está ocupado com ele. Apaga direto do disco.
+    } else {
+        LumeTorrentStatus st; memset(&st, 0, sizeof st); lume_torrent_get_status(&st);
+        bool mine = !strcmp(st.info_hash, torrentHash[i]);
+        if (mine) lume_torrent_cancel(1);
+        SDL_UnlockMutex(torrentMtx);
+        if (mine) { torrentHash[i][0] = 0; torrentName[i][0] = 0; return; }
+    }
+    char saveDir[128]; snprintf(saveDir, sizeof saveDir, "%s/lume-torrent", pkgDir);
+    char p[600];
+    if (torrentName[i][0] && !strchr(torrentName[i], '/') && strcmp(torrentName[i], ".") && strcmp(torrentName[i], "..")) {
+        snprintf(p, sizeof p, "%s/%s", saveDir, torrentName[i]); removeTree(p);
+    }
+    snprintf(p, sizeof p, "%s/.lume-torrent/%s.resume", saveDir, torrentHash[i]); remove(p);
+    snprintf(p, sizeof p, "%s/.lume-torrent/%s.torrent", saveDir, torrentHash[i]); remove(p);
+    torrentHash[i][0] = 0; torrentName[i][0] = 0;
+}
+
+// 2.4.2: "Cancelar" apaga o parcial (.part) do item. Falhas, quedas e pausas continuam
+// preservando o .part; só o cancelamento explícito (ou apagar na pasta) remove.
+static void removeCancelledPart(const Dl* d) {
+    char p[420], part[440];
+    if (isRomDl(*d)) { snprintf(part, sizeof part, "%s.part", d->file); remove(part); return; }
+    if (!d->file[0]) return;
+    snprintf(p, sizeof p, "%s/%s.part", pkgDir, d->file); remove(p);
+    const char* other = !strcmp(pkgDir, PKG_DIR_SYSTEM) ? "/data/pkg" : PKG_DIR_SYSTEM;
+    snprintf(p, sizeof p, "%s/%s.part", other, d->file); remove(p);
+    printf("[lume] cancelado: parcial de %s apagado\n", d->file);
+}
+
+static void torrentNote(Dl* d, const LumeTorrentStatus& st) {
+    switch (st.state) {
+    case LUME_TORRENT_RESOLVING:
+        snprintf(d->note, sizeof d->note, "Torrent: procurando metadados (%d peers encontrados)\xE2\x80\xA6", st.peers_known); break;
+    case LUME_TORRENT_CHECKING:
+        snprintf(d->note, sizeof d->note, "Torrent: verificando partes já baixadas\xE2\x80\xA6"); break;
+    case LUME_TORRENT_DOWNLOADING:
+        snprintf(d->note, sizeof d->note, "Torrent: %d peers conectados de %d \xC2\xB7 %d seeders", st.peers, st.peers_known, st.seeders); break;
+    default:
+        snprintf(d->note, sizeof d->note, "Torrent: %s", st.note); break;
+    }
+}
+
+// Retorno igual ao dos outros downloads: 0 ok, 1 cancelado, 2 falha definitiva, 5 pausado.
+static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen) {
+    char saveDir[128]; snprintf(saveDir, sizeof saveDir, "%s/lume-torrent", pkgDir);
+    mkdir(saveDir, 0777);
+
+    while (SDL_TryLockMutex(torrentMtx) != 0) {
+        if (d->cancel) return 1;
+        if (d->pause) return 5;
+        SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Aguardando o torrent anterior terminar\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
+        SDL_Delay(1000);
+    }
+
+    int result = 2;
+    LumeTorrentStatus st; memset(&st, 0, sizeof st);
+    if (lume_torrent_start(src, saveDir) != 0) {
+        lume_torrent_get_status(&st);
+        snprintf(why, whyLen, "Torrent não iniciou: %s", st.note[0] ? st.note : "outro torrent ativo");
+        SDL_UnlockMutex(torrentMtx);
+        return 2;
+    }
+
+    long long lastBytes = 0;
+    for (;;) {
+        SDL_Delay(500);
+        if (d->cancel) { lume_torrent_cancel(1); { int di = (int)(d - dls); if (di >= 0 && di < 256) { torrentHash[di][0] = 0; torrentName[di][0] = 0; } } result = 1; break; }
+        if (d->pause)  { lume_torrent_pause(); result = 5; break; }
+        lume_torrent_get_status(&st);
+
+        SDL_LockMutex(dlMtx);
+        if (st.bytes_total > 0) { if (d->total != st.bytes_total) lume_dl_set_size(d->game, st.bytes_total); d->total = st.bytes_total; }
+        d->got = st.bytes_done;
+        float sp = (float)(st.speed_bps / 1048576.0);
+        d->speed = d->speed > 0 ? d->speed * .6f + sp * .4f : sp;
+        d->eta = (d->total > 0 && d->speed > .05f) ? (int)((d->total - d->got) / 1048576.f / d->speed) : 0;
+        torrentNote(d, st);
+        { int di = (int)(d - dls); if (di >= 0 && di < 256) {
+            if (st.info_hash[0]) snprintf(torrentHash[di], sizeof torrentHash[di], "%s", st.info_hash);
+            if (st.name[0]) snprintf(torrentName[di], sizeof torrentName[di], "%s", st.name); } }
+        d->changed = true;
+        if (st.bytes_done != lastBytes) { lastBytes = st.bytes_done; dlDirty = 1; }
+        SDL_UnlockMutex(dlMtx);
+
+        if (st.state == LUME_TORRENT_DONE)   { result = 0; break; }
+        if (st.state == LUME_TORRENT_FAILED) { snprintf(why, whyLen, "Torrent: %s", st.note); result = 2; break; }
+        if (st.state == LUME_TORRENT_PAUSED) { result = 5; break; }
+    }
+    if (result == 0 || result == 2) lume_torrent_pause();   // libera as threads do backend
+    SDL_UnlockMutex(torrentMtx);
+    if (result != 0) return result;
+
+    // Concluído: localizar o PKG, validar o cabeçalho e movê-lo para a pasta de PKGs.
+    char root[600]; snprintf(root, sizeof root, "%s/%s", saveDir, st.name);
+    char pkg[600] = ""; long long pkgSize = 0;
+    findLargestPkg(root, 0, pkg, sizeof pkg, &pkgSize);
+    if (!pkg[0]) { snprintf(why, whyLen, "Torrent concluído, mas sem arquivo .pkg (salvo em %s)", root); return 2; }
+
+    char cid[40] = ""; uint64_t hdrSize = 0;
+    if (!readPkgHeader(pkg, cid, &hdrSize)) { snprintf(why, whyLen, "O .pkg do torrent não é um PKG válido (%s)", pkg); return 2; }
+
+    const char* base = strrchr(pkg, '/'); base = base ? base + 1 : pkg;
+    char dest[400]; snprintf(dest, sizeof dest, "%s/%s", pkgDir, base);
+    if (strcmp(pkg, dest) != 0) {
+        if (fileExists(dest)) unlink(dest);
+        if (rename(pkg, dest) != 0) { snprintf(why, whyLen, "Não consegui mover o PKG para %s (erro %d)", pkgDir, errno); return 2; }
+    }
+    SDL_LockMutex(dlMtx);
+    snprintf(d->file, sizeof d->file, "%s", base);
+    if (cid[0]) snprintf(d->contentId, sizeof d->contentId, "%s", cid);
+    d->got = d->total = pkgSize; d->changed = true; dlDirty = 1;
+    SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+
+static int dlWorker(void*) {
+    for (;;) {
+        Dl* next = nullptr;
+        SDL_LockMutex(dlMtx); // instalações ficam com instWorker e ROMs com romWorker; aqui só downloads de PKG
+        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && !isRomDl(dls[i])) next = &dls[i];
+        if (next) {
+            next->state = LUME_DL_DOWNLOADING;
+            // Preserva a indicação do .part ao reabrir após uma atualização.
+            // O cliente TLS usa esse mesmo arquivo para enviar Range e retomar.
+            char resumePath[256]; existingLocalPath(*next, resumePath, sizeof resumePath);
+            long long partial = partBytesOf(resumePath);
+            next->got = partial > 0 ? partial : 0; next->total = 0;
+            // 2.4.3: com parcial, o total vem do cabeçalho do próprio .part, para a
+            // barra continuar na porcentagem certa enquanto o servidor responde
+            // (antes ficava em 0% até a resposta, e parecia ter voltado ao começo).
+            if (partial > 0) {
+                char partPath[300], pcid[40] = ""; uint64_t psz = 0;
+                snprintf(partPath, sizeof partPath, "%s.part", resumePath);
+                if (readPkgHeader(partPath, pcid, &psz) && psz > 0) next->total = (long long)psz;
+            }
+            next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0;
+            snprintf(next->note, sizeof next->note, partial > 0 ? "Retomando parcial" : "Conectando...");
+            next->changed = true; dlDirty = 1;
+        }
+        SDL_UnlockMutex(dlMtx);
+        if (!next) { SDL_Delay(400); continue; }
+
+        int result = 3; char path[256]; existingLocalPath(*next, path, sizeof path);
+        char why1[140] = "", why2[140] = "";
+        const char* torrentSrc = next->url[0] ? next->url : lume_game_pkg_url(next->game);
+        if (isTorrentSource(torrentSrc)) {
+            // 2.4.1: magnet/.torrent → backend BitTorrent (sem relay, sem pkg-zone, sem Range HTTP).
+            result = httpInit() ? downloadTorrent(torrentSrc, next, why1, sizeof why1) : 2;
+            if (result == 2 && !why1[0]) snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
+        } else if (httpInit()) {
+            // Retentativa contínua por PKG. Depois da primeira queda, o .part
+            // é preservado e cada tentativa usa Range para continuar. O usuário
+            // ainda pode cancelar ou pausar; uma falha de permissão/arquivo
+            // inexistente encerra normalmente e libera a fila.
+            unsigned long attempt = 0;
+            // Keep one source for the whole task. A retry must not switch an
+            // existing .part between the Archive relay and the original URL.
+            bool forceDirect = false;
+            for (;;) {
+                if (next->cancel || next->pause) break;
+                if (attempt > 0) {
+                    SDL_LockMutex(dlMtx);
+                    unsigned long retryNo = attempt + 1;
+                    snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", retryNo);
+                    next->changed = true;
+                    SDL_UnlockMutex(dlMtx);
+                    bool speedRetry = strstr(why1, "Velocidade baixa") || strstr(why2, "Velocidade baixa");
+                    Uint32 delayMs = speedRetry ? 250u : ((attempt < 8) ? (Uint32)(2000u * attempt) : 15000u);
+                    SDL_Delay(delayMs);
+                }
+                why1[0] = why2[0] = 0;
+                const long long gotBefore = next->got;
+                const char* listed = next->url[0] ? next->url : lume_game_pkg_url(next->game);
+            char relayUrl[1600] = "", relayHeaders[1400] = "";
+            bool relay = !forceDirect && lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
+            int relayStatus = 0;
+            // Sessões do Archive passam pelo relay HTTPS autenticado; fontes
+            // públicas continuam usando o caminho SCE HTTP original.
+            const bool hasPart = partBytesOf(path) > 0;
+            // Todos os downloads usam o cliente TLS por conexão. Além de aceitar
+            // os hosts do Archive, isso evita o buffer HTTP compartilhado quando
+            // três PKGs rodam em paralelo e mantém o mesmo caminho de retomada.
+            // Os links Fast são o CDN oficial da PlayStation. O cliente SCE
+            // conhece a cadeia/ciphers desse CDN; usar BearSSL aqui causava
+            // handshake 10/hostname 56 e deixava a fila em retentativa. O
+            // downloader nativo agora também preserva .part e usa Range.
+            bool fast = !relay && isFastPkgUrl(listed);
+            result = fast ? downloadPkg(listed, path, next, why1, sizeof why1)
+                          : downloadPkgTls(relay ? relayUrl : listed, path, next, why1, sizeof why1,
+                                           relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+            // Alguns aliases do CDN oficial da PlayStation publicam um
+            // certificado cujo nome não coincide com o host gs2.*. O cliente
+            // nativo tenta HTTPS primeiro; se a conexão cair antes de terminar,
+            // tente o mesmo objeto em HTTP, preservando o .part e o Range.
+            // O conteúdo ainda é aceito somente depois da validação do cabeçalho
+            // PKG e a assinatura do pacote é verificada pelo Package Installer.
+            if (fast && result == 3 && !next->cancel && !next->pause) {
+                char httpUrl[1100] = "";
+                if (fastHttpFallbackUrl(listed, httpUrl, sizeof httpUrl)) {
+                    SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Fast HTTPS falhou; tentando HTTP com retomada…"); next->changed = true; SDL_UnlockMutex(dlMtx);
+                    char whyHttp[140] = "";
+                    result = downloadPkg(httpUrl, path, next, whyHttp, sizeof whyHttp);
+                    if (whyHttp[0]) snprintf(why1, sizeof why1, "%s", whyHttp);
+                }
+            }
+            // 409 = sessão do Archive não sincronizada; 503 = relay sem chave.
+            // Nesses casos o item ainda pode ser público: tenta o link original
+            // sem enviar o token/cookies para o Archive.
+            if (relay && (relayStatus == 409 || relayStatus == 503)) {
+                SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
+                relay = false;
+                forceDirect = true;
+                result = downloadPkgTls(listed, path, next, why1, sizeof why1);
+            }
+            const char* id = lume_game_title_id(next->game);
+            // 3) fallback para o pkg-zone quando há Title ID. Quando a fonte
+            // original passou pelo relay autenticado, não trocar de servidor:
+            // o .part pertence ao arquivo do Archive e deve ser retomado pelo
+            // mesmo relay, sem ser sobrescrito por um Range incompatível.
+            // Só troque de origem se ainda não existe parcial. Com bytes
+            // salvos, trocar Archive/pkg-zone misturaria arquivos e poderia
+            // parecer um reinício; mantemos a mesma fonte e retomamos por Range.
+            if ((result == 2 || result == 3) && id[0] && !next->cancel && !relay && !isFastPkgUrl(listed) && partBytesOf(path) <= 0) {
+                char alt[160]; snprintf(alt, sizeof alt, "https://pkg-zone.com/download/ps4/%s/latest", id);
+                printf("[lume] tentando o pkg-zone: %s\n", alt);
+                SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando outro servidor (pkg-zone)\xE2\x80\xA6"); next->changed = true; SDL_UnlockMutex(dlMtx);
+                result = downloadPkgTls(alt, path, next, why2, sizeof why2); // BearSSL: o pkg-zone exige ECDSA
+            }
+            if (result == 0 || result == 1 || result == 5 || next->cancel || next->pause) break;
+            // Falhas de rede/TLS e HTTP transitório continuam indefinidamente;
+            // 401/403/404 e resposta HTML seguem para o próximo item.
+            const char* reason = why2[0] ? why2 : why1;
+            if (result != 3 && !transientDownloadReason(reason)) break;
+                // 2.4.3: o relay (Railway) corta cada conexão em 15 min. Se esta
+                // tentativa avançou, a queda não é falha de verdade: volta para a
+                // primeira espera (2 s) em vez de crescer até 15 s.
+                attempt = (next->got > gotBefore + (1 << 20)) ? 1 : attempt + 1;
+            }
+        } else snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
+        // 2.4.2: cancelado pelo usuário → apaga o .part (o arquivo já foi fechado).
+        if (result == 1 || next->cancel) removeCancelledPart(next);
+        SDL_LockMutex(dlMtx);
+        if (result == 1 || next->cancel) { next->removed = true; }
+        else if (result == 5 || next->pause) { next->state = LUME_DL_PAUSED; next->speed = 0; snprintf(next->note, sizeof next->note, "Pausado. O arquivo parcial foi mantido."); }
+        else if (result == 0) { next->state = LUME_DL_DONE; next->onDisk = true; char sp[256]; systemPath(*next, sp, sizeof sp); snprintf(next->note, sizeof next->note, "%s", sp); }
+        else {
+            next->state = LUME_DL_FAILED;
+            if (why2[0]) snprintf(next->note, sizeof next->note, "1) %s  2) %s", why1, why2);
+            else snprintf(next->note, sizeof next->note, "%s", why1[0] ? why1 : "Falha desconhecida");
+        }
+        printf("[lume] download %s: resultado %d\n", next->file, result);
+        next->changed = true; dlDirty = 1;
+        SDL_UnlockMutex(dlMtx);
+    }
+    return 0;
+}
+
+// ------------------------------------------------------------------ atualizacao do proprio Lume
+// Atualização online (1.9.9): ao abrir, o app pergunta ao servidor do Lume (/release/latest) qual é a
+// versão mais nova publicada (tools/release/publicar-ps4.mjs cria a release no GitHub). Se for maior que
+// esta, ele confere a ASSINATURA do manifesto (lume_update.cpp, chave pública em lume_update_key.h),
+// baixa o PKG em segundo plano para /user/data/pkg (com .part e Range, retomando se cair), confere
+// Content ID, tamanho e SHA-256 e só então mostra "Instalar agora". A instalação nunca começa sozinha:
+// a pessoa confirma, e o PS4 instala pelo serviço do sistema (Bgft), como o Remote PKG Installer.
+struct UpdateState {
+    volatile int checking, downloading, ready, failed, notified, done, installing, installed, prompted, current;
+    char version[32], url[700], note[220], path[300], notes[620];
+    long long size;
+    int isPatch; // 1 quando o PKG é atualização; 0 quando é pacote completo
+    int task; uint32_t lastPoll; int installPct;
+};
+static UpdateState updateState;
+static Dl updateDl;                  // progresso do download da atualização (lido pela tela)
+static SDL_Thread* updateThread = nullptr;
+static volatile int updateManual = 0;
+
+static bool updateJsonString(const char* json, const char* key, char* out, int outLen) {
+    if (!json || !key || !out || outLen < 2) return false;
+    char needle[80]; snprintf(needle, sizeof needle, "\"%s\"", key);
+    const char* p = strstr(json, needle); if (!p) return false;
+    p = strchr(p + strlen(needle), ':'); if (!p) return false; p++;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != '"') return false; p++;
+    int n = 0;
+    while (*p && *p != '"' && n < outLen - 1) {
+        if (*p == '\\' && p[1]) { p++; if (*p == 'n' || *p == 'r' || *p == 't') { out[n++] = ' '; p++; continue; } }
+        out[n++] = *p++;
+    }
+    out[n] = 0;
+    return *p == '"';
+}
+
+static long long updateJsonNumber(const char* json, const char* key) {
+    if (!json || !key) return 0;
+    char needle[80]; snprintf(needle, sizeof needle, "\"%s\"", key);
+    const char* p = strstr(json, needle); if (!p) return 0;
+    p = strchr(p + strlen(needle), ':'); if (!p) return 0; p++;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    return atoll(p);
+}
+
+static int updateVersionPart(const char*& p) {
+    while (*p && (*p < '0' || *p > '9')) p++;
+    int v = 0;
+    while (*p >= '0' && *p <= '9') { if (v < 9999) v = v * 10 + (*p++ - '0'); else p++; }
+    return v;
+}
+
+static int updateVersionCompare(const char* a, const char* b) {
+    const char *pa = a ? a : "", *pb = b ? b : "";
+    for (int i = 0; i < 4; i++) { int va = updateVersionPart(pa), vb = updateVersionPart(pb); if (va != vb) return va > vb ? 1 : -1; }
+    return 0;
+}
+
+static bool sha256File(const char* path, char out[65], long long* sizeOut) {
+    FILE* f = fopen(path, "rb"); if (!f) return false;
+    br_sha256_context ctx; br_sha256_init(&ctx); static char buf[256 * 1024]; long long total = 0;
+    for (;;) { size_t n = fread(buf, 1, sizeof buf, f); if (!n) break; br_sha256_update(&ctx, buf, n); total += (long long)n; }
+    bool ok = !ferror(f); fclose(f); if (!ok) return false;
+    unsigned char hash[32]; br_sha256_out(&ctx, hash); static const char* hex = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) { out[i * 2] = hex[hash[i] >> 4]; out[i * 2 + 1] = hex[hash[i] & 15]; }
+    out[64] = 0; if (sizeOut) *sizeOut = total; return true;
+}
+
+static void updateSetNote(const char* note) {
+    SDL_LockMutex(dlMtx);
+    snprintf(updateState.note, sizeof updateState.note, "%s", note ? note : "");
+    SDL_UnlockMutex(dlMtx);
+}
+
+static void updateRun() {
+    if (!updateManual) SDL_Delay(2500); // deixa a primeira tela e a rede aparecerem antes da consulta
+    updateState.checking = 1; updateSetNote("Procurando atualização…");
+    if (!httpInit()) { updateState.failed = 1; updateState.checking = 0; updateSetNote("Não foi possível consultar o canal de atualizações"); return; }
+    int len = 0; uint8_t* raw = nullptr;
+    for (int tries = 0; tries < 3 && !raw; tries++) { if (tries) SDL_Delay(3000); raw = httpGet(UPDATE_MANIFEST_URL, &len, 64 * 1024); if (!raw) len = 0; }
+    if (!raw || len <= 0) { free(raw); updateState.checking = 0; updateState.failed = 1; updateSetNote("Servidor de atualizações indisponível agora"); return; }
+    char version[32] = "", url[700] = "", cid[64] = "", sha[65] = "", sig[160] = "", notes[620] = "";
+    bool hasVersion = updateJsonString((const char*)raw, "version", version, sizeof version);
+    bool hasUrl = updateJsonString((const char*)raw, "url", url, sizeof url) || updateJsonString((const char*)raw, "pkg_url", url, sizeof url);
+    updateJsonString((const char*)raw, "content_id", cid, sizeof cid);
+    updateJsonString((const char*)raw, "sha256", sha, sizeof sha);
+    updateJsonString((const char*)raw, "sig", sig, sizeof sig);
+    updateJsonString((const char*)raw, "notes", notes, sizeof notes);
+    long long expectedSize = updateJsonNumber((const char*)raw, "size");
+    free(raw); updateState.checking = 0;
+    if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, VERSION) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
+    if (strncmp(url, "https://", 8) != 0) { updateState.failed = 1; updateSetNote("A atualização não usa HTTPS"); return; }
+    if (strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.failed = 1; updateSetNote("O PKG publicado não pertence ao Lume Games"); return; }
+    // Só aceita o que foi publicado com a chave do Lume (o PC de quem publica). Um servidor ou rede
+    // adulterados não conseguem trocar o pacote: versão, tamanho, SHA-256 e link estão assinados.
+    if (!lume_update_verify(version, cid, expectedSize, sha, url, sig)) { updateState.failed = 1; updateSetNote("A atualização publicada não tem a assinatura do Lume; foi ignorada"); return; }
+
+    SDL_LockMutex(dlMtx);
+    snprintf(updateState.version, sizeof updateState.version, "%s", version);
+    snprintf(updateState.url, sizeof updateState.url, "%s", url);
+    snprintf(updateState.notes, sizeof updateState.notes, "%s", notes);
+    SDL_UnlockMutex(dlMtx);
+    // O PKG fica na pasta que o Package Installer do GoldHEN lista (plano B se a instalação pelo app
+    // falhar). O download vai para .part e só ganha o nome final depois do cabeçalho conferido.
+    snprintf(updateState.path, sizeof updateState.path, "%s/Lume-Games-PS4-update-%s.pkg", pkgDir, version);
+    for (int attempt = 0; ; attempt++) {
+        if (fileExists(updateState.path)) {
+            char got[65] = ""; long long gotSize = 0; char gotCid[40] = ""; uint64_t headerSize = 0;
+            updateSetNote("Conferindo a atualização…");
+            bool valid = sha256File(updateState.path, got, &gotSize) && readPkgHeader(updateState.path, gotCid, &headerSize) && !strcmp(gotCid, UPDATE_CONTENT_ID) && gotSize == expectedSize && !strcasecmp(got, sha);
+            if (valid) { updateState.size = gotSize; updateState.isPatch = pkgContentType(updateState.path) == 0x1E; updateState.ready = 1; updateSetNote("Atualização baixada e conferida"); return; }
+            remove(updateState.path);
+            if (attempt >= 2) { updateState.failed = 1; updateSetNote("A atualização baixada não passou na conferência (SHA-256)"); return; }
+        }
+        memset(&updateDl, 0, sizeof updateDl); updateDl.game = -1; updateDl.state = LUME_DL_DOWNLOADING;
+        snprintf(updateDl.file, sizeof updateDl.file, "Lume-Games-PS4-update-%s.pkg", version); snprintf(updateDl.url, sizeof updateDl.url, "%s", url);
+        updateDl.total = expectedSize;
+        char why[220] = ""; updateState.downloading = 1; updateSetNote("Baixando a atualização…");
+        int result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why);
+        // queda de rede (3): o .part fica e a próxima tentativa continua de onde parou (Range)
+        for (int k = 0; result == 3 && k < 20; k++) { SDL_Delay(2000u * (uint32_t)(k < 7 ? k + 1 : 7)); why[0] = 0; result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why); }
+        updateState.downloading = 0;
+        if (result != 0) { updateState.failed = 1; updateSetNote(why[0] ? why : "Falha ao baixar a atualização"); return; }
+        updateState.isPatch = pkgContentType(updateState.path) == 0x1E;
+    }
+}
+static int updateMain(void*) { updateRun(); updateState.done = 1; return 0; }
+
+// manual = a pessoa pediu em Configurações (sem a espera inicial). false se já há uma consulta rodando.
+static bool startUpdateThread(bool manual = false) {
+    if (updateThread) {
+        if (!updateState.done) return false;
+        SDL_WaitThread(updateThread, nullptr); updateThread = nullptr;
+    }
+    memset(&updateState, 0, sizeof updateState); updateState.task = -1;
+    updateManual = manual ? 1 : 0;
+    updateThread = SDL_CreateThread(updateMain, "lume-update", nullptr);
+    if (!updateThread) { updateState.failed = 1; updateState.done = 1; }
+    return updateThread != nullptr;
+}
+
+static bool updateViaAiu = false, updateSawBusy = false; static uint32_t updateSince = 0;
+// Instala o PKG da atualização já baixado e conferido (a pessoa confirmou em "Instalar agora").
+static void updateInstall() {
+    if (!updateState.ready) { lume_toast("A atualização ainda não foi baixada"); return; }
+    if (updateState.installing) { lume_toast("A atualização já está sendo instalada"); return; }
+    char cid[40] = ""; uint64_t size = 0;
+    if (!readPkgHeader(updateState.path, cid, &size) || strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.ready = 0; updateState.failed = 1; updateSetNote("O arquivo da atualização sumiu ou está danificado"); lume_toast("O arquivo da atualização sumiu. Abra Configurações > Atualizações para baixar de novo."); return; }
+    const char* name = strrchr(updateState.path, '/'); name = name ? name + 1 : updateState.path;
+    char manual[300]; snprintf(manual, sizeof manual, "Instale pelo Package Installer do GoldHEN: " PKG_DIR_SYSTEM "/%s", name);
+    char sp[300], url[300]; snprintf(sp, sizeof sp, PKG_DIR_SYSTEM "/%s", name);
+    // 2.3.1: a atualização online é um PKG de atualização (patch, 0x1E): o PS4 instala por cima do app,
+    // sem precisar apagar o Lume. Um PKG completo (0x1A) só instala se o app não existir.
+    uint32_t ctype = pkgContentType(updateState.path); bool isPatch = ctype == 0x1E;
+    printf("[lume] atualizacao: tipo do PKG 0x%02X (%s)\n", (unsigned)ctype, isPatch ? "patch" : "aplicativo completo");
+    { // 2.2.2: AppInstUtil primeiro (arquivo, depois servidor local)
+        char title0[64]; snprintf(title0, sizeof title0, "Lume Games %s", updateState.version);
+        char url0[300] = ""; if (ensureServer()) snprintf(url0, sizeof url0, "http://127.0.0.1:%d/%s", srvPort, name);
+        const char* aTries[2] = {sp, url0[0] ? url0 : nullptr};
+        for (int i = 0; i < 2 && aTries[i]; i++) if (aiuInstall(aTries[i], title0) == 0 || (printf("[lume] atualizacao: AppInstUtil recusou %s\n", aTries[i]), false)) {
+            updateViaAiu = true; updateSawBusy = false; updateSince = SDL_GetTicks();
+            updateState.installing = 1; updateState.installPct = 0; updateState.lastPoll = SDL_GetTicks();
+            updateSetNote("O PS4 está instalando a atualização (veja as notificações)");
+            lume_toast("Instalando a atualização. Quando terminar, feche o Lume e abra de novo.");
+            return;
+        }
+    }
+    if (!bgftInit()) { char m[420]; snprintf(m, sizeof m, "Instalação pelo app indisponível (%s). %s", bgftWhy, manual); lume_toast(m); return; }
+    const char* tries[2] = {sp, nullptr}; int codes[2] = {0, 0};
+    if (ensureServer()) { snprintf(url, sizeof url, "http://127.0.0.1:%d/%s", srvPort, name); tries[1] = url; }
+    char title[64]; snprintf(title, sizeof title, "Lume Games %s", updateState.version);
+    for (int i = 0; i < 2 && tries[i]; i++) {
+        OrbisBgftDownloadParamEx p; memset(&p, 0, sizeof p);
+        p.params.userId = userId; p.params.entitlementType = 5;
+        p.params.id = cid; p.params.contentUrl = tries[i]; p.params.contentExUrl = "";
+        p.params.contentName = title; p.params.iconPath = ""; p.params.skuId = "";
+        p.params.option = ORBIS_BGFT_TASK_OPT_DISABLE_CDN_QUERY_PARAM; p.params.playgoScenarioId = "0"; p.params.releaseDate = "";
+        p.params.packageType = isPatch ? "PS4GP" : "PS4GD"; p.params.packageSubType = ""; p.params.packageSize = (uint32_t)size;
+        p.slot = 0;
+        OrbisBgftTaskId task = -1;
+        int r = sceBgftServiceIntDownloadRegisterTaskByStorageEx(&p, &task);
+        printf("[lume] atualizacao: instalar via %s = 0x%08X tarefa %d\n", tries[i], r, (int)task);
+        codes[i] = r; if (r < 0) continue;
+        int s = sceBgftServiceDownloadStartTask(task);
+        if (s < 0) { codes[i] = s; continue; }
+        updateState.task = task; updateState.installing = 1; updateState.installPct = 0; updateState.lastPoll = SDL_GetTicks();
+        updateSetNote(i == 0 ? "O PS4 está instalando a atualização" : "O PS4 está instalando; mantenha o Lume aberto até terminar");
+        lume_toast("Instalando a atualização. Quando terminar, feche o Lume e abra de novo.");
+        return;
+    }
+    char m[480]; snprintf(m, sizeof m, "O PS4 recusou a instalação (0x%08X / 0x%08X). %s", (unsigned)codes[0], (unsigned)codes[1], manual);
+    updateSetNote(m); lume_toast(m);
+}
+
+// Acompanha a instalação (chamado no laço principal).
+static void updatePollInstall() {
+    if (!updateState.installing || SDL_GetTicks() - updateState.lastPoll < 700) return;
+    updateState.lastPoll = SDL_GetTicks();
+    if (updateViaAiu) {
+        int pct = 0, st = aiuPoll(UPDATE_CONTENT_ID, updateSince, &updateSawBusy, &pct);
+        if (st == 1) { updateState.installing = 0; updateState.installed = 1; updateViaAiu = false; updateSetNote("Atualização instalada"); lume_toast("Atualização instalada. Feche o Lume e abra de novo para usar a versão nova."); }
+        else if (st < 0) { updateState.installing = 0; updateViaAiu = false; updateSetNote("A instalação não começou. Use o Package Installer do GoldHEN com o arquivo em " PKG_DIR_SYSTEM "."); }
+        else updateState.installPct = pct;
+        return;
+    }
+    OrbisBgftTaskProgress pr; memset(&pr, 0, sizeof pr);
+    int r = sceBgftServiceDownloadGetProgress(updateState.task, &pr);
+    if (r < 0 || (pr.length > 0 && pr.transferred >= pr.length)) {   // a tarefa terminou (some da lista ao concluir)
+        updateState.installing = 0; updateState.installed = 1; updateState.task = -1;
+        updateSetNote("Atualização instalada"); lume_toast("Atualização instalada. Feche o Lume e abra de novo para usar a versão nova.");
+        return;
+    }
+    if (pr.errorResult != 0) {
+        updateState.installing = 0; updateState.task = -1;
+        char m[300]; snprintf(m, sizeof m, "A instalação falhou (0x%08X). Use o Package Installer do GoldHEN com o arquivo em " PKG_DIR_SYSTEM ".", (unsigned)pr.errorResult);
+        updateSetNote(m); lume_toast(m); return;
+    }
+    if (pr.length > 0) updateState.installPct = (int)(pr.transferred * 100 / pr.length);
+}
+
+// Texto da linha "Atualizações do Lume" em Configurações.
+static void updateRowText(char* out, int n) {
+    UpdateState& u = updateState;
+    if (u.installed) snprintf(out, n, "Instalada: feche e abra o Lume");
+    else if (u.installing) snprintf(out, n, "Instalando %s: %d%%", u.version, u.installPct);
+    else if (u.ready) snprintf(out, n, "%s pronta: Cruz instala", u.version);
+    else if (u.downloading) {
+        long long got, total; SDL_LockMutex(dlMtx); got = updateDl.got; total = updateDl.total; SDL_UnlockMutex(dlMtx);
+        if (total > 0) snprintf(out, n, "Baixando %s: %d%%", u.version, (int)(got * 100 / total)); else snprintf(out, n, "Baixando %s…", u.version);
+    }
+    else if (u.checking || (!u.done && !u.failed && !u.current)) snprintf(out, n, "Procurando…");
+    else if (u.failed) snprintf(out, n, "Não deu certo: Cruz tenta de novo");
+    else if (u.current) snprintf(out, n, "Em dia (%s)", VERSION);
+    else snprintf(out, n, "Cruz procura agora");
+}
+
+// ------------------------------------------------------------------ fila de ROMs (listas de ROMs)
+// Separada da fila de PKG: thread própria (romWorker) e destino /data/lume/roms/<console>/<arquivo>.
+// Download pela BearSSL (aceita qualquer servidor HTTPS, RSA ou ECDSA, e HTTP), em <arquivo>.part, que
+// continua de onde parou (Range) se a conexão cair ou o app fechar. Depois, .zip é extraído quando o
+// emulador do console não abre .zip (configuração "zip_rom"), e a biblioteca é relida.
+#define ROMS_ROOT      "/data/lume/roms"
+#define ROM_LISTS_TXT  DATA_DIR "/listas-roms.txt"   // um link de lista (JSON) por linha
+#define ROM_LISTS_DIR  DATA_DIR "/listas"            // listas .json copiadas por FTP
+static volatile int romLibDirty = 0;   // uma ROM ficou pronta: a thread principal relê a biblioteca
+static char romReadyMsg[300] = "";
+
+static void romDest(int game, char* out, int n) {
+    snprintf(out, n, ROMS_ROOT "/%s/%s", lume_retro_sys_folder(lume_game_sys(game)), lume_game_file(game));
+}
+static long long fileSize(const char* p) { struct stat st; return stat(p, &st) == 0 ? (long long)st.st_size : -1; }
+static void mkdirsTo(const char* dir) { // cria as pastas do caminho
+    char t[400]; snprintf(t, sizeof t, "%s", dir);
+    for (char* p = t + 1; *p; p++) if (*p == '/') { *p = 0; sceKernelMkdir(t, 0777); *p = '/'; }
+    sceKernelMkdir(t, 0777);
+}
+static void removeTree(const char* dir) {
+    DIR* d = opendir(dir); if (!d) { remove(dir); return; }
+    struct dirent* e;
+    while ((e = readdir(d)) != nullptr) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char p[600]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        struct stat st; if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) removeTree(p); else remove(p);
+    }
+    closedir(d); rmdir(dir);
+}
+// Exclusão explícita remove somente arquivos concluídos. Parciais são dados de
+// retomada e sobrevivem a excluir o item ou trocar a versão do aplicativo.
+static void removeTreeKeepParts(const char* dir) {
+    DIR* d = opendir(dir); if (!d) { if (!strstr(dir, ".part")) remove(dir); return; }
+    struct dirent* e;
+    while ((e = readdir(d)) != nullptr) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char p[600]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        struct stat st; if (stat(p, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) removeTreeKeepParts(p);
+        else if (!strstr(e->d_name, ".part")) remove(p);
+    }
+    closedir(d);
+    rmdir(dir); // só remove se ficou vazio; um .part mantém a pasta
+}
+
+// As versões anteriores do Lume guardavam as mesmas capas em /data/lume/covers.
+// O app retro passou a usar /data/lume-retro/covers para separar seus dados, mas
+// os arquivos são compatíveis: copiar os que ainda não existem evita baixar
+// novamente centenas de capas depois de uma atualização do PKG.
+static int migrateLegacyCovers() {
+    DIR* d = opendir(LEGACY_COVER_DIR); if (!d) return 0;
+    int copied = 0; struct dirent* e;
+    while ((e = readdir(d)) != nullptr) {
+        if (!e->d_name[0] || !strncmp(e->d_name, ".", 1)) continue;
+        char from[512], to[512];
+        snprintf(from, sizeof from, "%s/%s", LEGACY_COVER_DIR, e->d_name);
+        struct stat st; if (stat(from, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        snprintf(to, sizeof to, "%s/%s", COVER_DIR, e->d_name);
+        if (fileExists(to)) continue;
+        int len = 0; char* data = readFile(from, &len);
+        if (data && len > 8 && writeFileAtomic(to, data, len)) copied++;
+        free(data);
+    }
+    closedir(d);
+    // Se o cache antigo já estava completo, não force a tela de primeira
+    // sincronização; itens novos ainda serão adicionados em segundo plano.
+    if (copied > 0 && !fileExists(SYNC_MARK) && fileExists(LEGACY_SYNC_MARK)) {
+        const char mark[] = COVER_CACHE_FORMAT "\n";
+        writeFileAtomic(SYNC_MARK, mark, (int)sizeof(mark) - 1);
+    }
+    return copied;
+}
+
+struct RomCtx { Dl* d; FILE* f; const char* part; long long base, got, lastGot, discard, expected; uint32_t lastT, lowSince; float peakSpeed; bool first, html, writeErr, slowAbort; };
+static int romHeaders(void* u, int status, long long clen) {
+    RomCtx* c = (RomCtx*)u;
+    // 200 com Range ignorado: preserve o .part e descarte o prefixo da
+    // resposta completa antes de anexar o restante.
+    c->discard = status == 200 && c->base > 0 ? c->base : 0;
+    c->expected = clen > 0 ? (status == 206 ? c->base + clen : clen) : 0;
+    SDL_LockMutex(dlMtx); c->d->total = clen > 0 ? (status == 206 ? c->base + clen : clen) : 0; c->d->got = c->base; SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+static int romData(void* u, const unsigned char* b, size_t n) {
+    RomCtx* c = (RomCtx*)u;
+    if (c->d->cancel || c->d->pause) return 1;
+    if (c->first) {
+        c->first = false;
+        if (c->base == 0) { // uma página (HTML) no lugar do arquivo: link vencido, login, aviso de vírus...
+            size_t i = 0; while (i < n && i < 64 && (b[i] == ' ' || b[i] == '\r' || b[i] == '\n' || b[i] == '\t')) i++;
+            if (i < n && b[i] == '<') { c->html = true; return 1; }
+        }
+    }
+    if (c->discard > 0) {
+        long long skip = c->discard < (long long)n ? c->discard : (long long)n;
+        c->discard -= skip; b += (size_t)skip; n -= (size_t)skip;
+        if (!n) return 0;
+    }
+    if (fwrite(b, 1, n, c->f) != n) { c->writeErr = true; return 1; }
+    c->got += (long long)n;
+    uint32_t now = SDL_GetTicks();
+    if (now - c->lastT >= 500) {
+        float sp = (c->got - c->lastGot) / 1048576.f / ((now - c->lastT) / 1000.f);
+        if (sp > c->peakSpeed) c->peakSpeed = sp;
+        // Para ROMs vale a mesma regra dos PKGs: não interromper uma conexão
+        // viva por queda de velocidade. Só uma falha real de rede aciona a
+        // retomada por Range; o .part nunca é descartado.
+        c->lowSince = 0;
+        SDL_LockMutex(dlMtx);
+        Dl* d = c->d; d->got = c->base + c->got; d->speed = d->speed > 0 ? d->speed * .6f + sp * .4f : sp;
+        d->eta = (d->total > 0 && d->speed > .05f) ? (int)((d->total - d->got) / 1048576.f / d->speed) : 0;
+        d->changed = true;
+        SDL_UnlockMutex(dlMtx);
+        c->lastGot = c->got; c->lastT = now;
+    }
+    return 0;
+}
+// 0 ok, 1 cancelado, 2 erro definitivo (HTTP 4xx, página no lugar do arquivo), 3 rede (dá para continuar),
+// 4 gravação, 5 pausa/Range incompatível (o .part continua preservado).
+static int downloadRom(const char* url, const char* path, Dl* d, char* why, int whyLen, const char* extraHeaders = nullptr, int* statusOut = nullptr) {
+    char part[420]; snprintf(part, sizeof part, "%s.part", path); why[0] = 0;
+    RomCtx c; memset(&c, 0, sizeof c); c.d = d; c.part = part; c.first = true; c.lastT = SDL_GetTicks();
+    long long have = fileSize(part); c.base = have > 0 ? have : 0;
+    c.f = fopen(part, c.base ? "ab" : "wb");
+    if (!c.f) { snprintf(why, whyLen, "Não consegui gravar em %s (erro %d)", path, errno); return 4; }
+    char range[64] = ""; if (c.base) snprintf(range, sizeof range, "Range: bytes=%lld-\r\n", c.base);
+    if (c.base) printf("[lume] rom: continuando de %lld bytes\n", c.base);
+    LumeNet net; memset(&net, 0, sizeof net);
+    net.user = &c; net.connect = ps4Connect; net.read = ps4Read; net.write = ps4Write; net.close = ps4Close;
+    net.entropy = ps4Entropy; net.now = ps4Now; net.onHeaders = romHeaders; net.onData = romData;
+    char hdr[1800] = "";
+    if (extraHeaders) snprintf(hdr, sizeof hdr, "%s%s", extraHeaders, range);
+    else snprintf(hdr, sizeof hdr, "%s", range);
+    net.extraHeaders = hdr[0] ? hdr : nullptr;
+    SDL_LockMutex(dlMtx); d->got = c.base; SDL_UnlockMutex(dlMtx);
+    int r = lume_https_get(url, &net, why, whyLen);
+    if (statusOut) *statusOut = r;
+    if (c.f) fclose(c.f);
+    long long total = c.base + c.got;
+    char host[96]; hostOf(url, host, sizeof host);
+    int result;
+    if (d->cancel) { result = 1; }
+    else if (d->pause) { result = 5; }
+    else if (c.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 15 s; reconectando do ponto atual"); result = 3; }
+    else if (c.html) { snprintf(why, whyLen, "%s entregou uma página, não o arquivo (link vencido ou pede login?); parcial preservado", host); result = 2; }
+    else if (c.writeErr) { snprintf(why, whyLen, "Erro ao gravar em %s (erro %d; falta espaço?)", path, errno); result = 4; }
+    else if (r == 416 && c.base > 0) { snprintf(why, whyLen, "%s recusou a retomada (HTTP 416); parcial preservado", host); result = 2; }
+    else if (r >= 200 && r < 300 && total > 0) {
+        if (d->total > 0 && total < d->total) { snprintf(why, whyLen, "%s: conexão caiu em %lld de %lld MB", host, total / 1048576, d->total / 1048576); result = 3; }
+        else if (c.discard > 0) { snprintf(why, whyLen, "%s: resposta terminou antes do ponto parcial; parcial preservado", host); result = 3; }
+        else if (c.expected > 0 && total >= c.expected) { remove(path); result = rename(part, path) == 0 ? 0 : 4; if (result) snprintf(why, whyLen, "Não consegui renomear o arquivo (erro %d)", errno); }
+        else { snprintf(why, whyLen, "%s: conexão terminou antes do fim; parcial preservado", host); result = 3; }
+    }
+    else if (r >= 400) {
+        snprintf(why, whyLen, "%s: HTTP %d%s; parcial preservado", host, r, r == 403 ? " (bloqueado pelo servidor)" : (r == 404 ? " (não encontrado)" : ""));
+        result = transientHttpStatus(r) ? 3 : 2;
+    }
+    else { if (!why[0]) snprintf(why, whyLen, "%s: falha na conexão (%d)", host, r); result = 3; }
+    SDL_LockMutex(dlMtx); d->got = total; SDL_UnlockMutex(dlMtx);
+    if (result != 0 && result != 1 && result != 5) printf("[lume] rom: %s\n", why);
+    return result;
+}
+
+static int romAcceptsCb(const char* name, void* u) { return lume_retro_sys_accepts(*(int*)u, name); }
+static bool extIs(const char* p, const char* e) { const char* d = strrchr(p, '.'); return d && !strcasecmp(d + 1, e); }
+// Depois de baixar: extrai o .zip quando precisa (ou sempre / nunca, pela configuração). Atualiza d->file
+// com o arquivo principal (o que a biblioteca mostra) e escreve o resultado em note.
+static void romFinish(Dl* d, int sys, char* note, int noteLen) {
+    char path[400]; snprintf(path, sizeof path, "%s", d->file);
+    int policy = lume_setting("zip_rom"); // 0 só quando precisar, 1 sempre, 2 nunca
+    bool zip = extIs(path, "zip"), arcade = lume_retro_sys_is_arcade(sys) != 0;
+    if (zip && !arcade && policy != 2 && (policy == 1 || !lume_retro_sys_accepts(sys, path))) {
+        SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o .zip\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
+        char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - 4] = 0; // pasta com o nome do .zip
+        char mainF[700] = "", why[300] = "";
+        int n = lume_unzip_all(path, dir, romAcceptsCb, &sys, mainF, sizeof mainF, why, sizeof why, &d->cancel);
+        if (n > 0) {
+            remove(path);
+            SDL_LockMutex(dlMtx); snprintf(d->file, sizeof d->file, "%s", mainF[0] ? mainF : dir); SDL_UnlockMutex(dlMtx);
+            if (mainF[0]) snprintf(note, noteLen, "Pronto: %s", mainF);
+            else snprintf(note, noteLen, "Extraído em %s, mas nenhum arquivo que este emulador abre", dir);
+            printf("[lume] rom: %d arquivos extraidos em %s\n", n, dir);
+        } else {
+            // Falha na extração não pode destruir um parcial existente dentro
+            // da pasta de destino; preserve qualquer .part para retomada.
+            removeTreeKeepParts(dir);
+            snprintf(note, noteLen, "Baixado, mas não extraiu: %s. O .zip ficou em %s", why, path);
+        }
+        return;
+    }
+    if (extIs(path, "7z") && !lume_retro_sys_accepts(sys, path)) { snprintf(note, noteLen, "Baixado em %s. Este emulador não abre .7z: extraia no PC.", path); return; }
+    snprintf(note, noteLen, "Pronto: %s", path);
+}
+
+static int romWorker(void*) {
+    for (;;) {
+        Dl* next = nullptr;
+        SDL_LockMutex(dlMtx);
+        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i])) next = &dls[i];
+        if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
+        SDL_UnlockMutex(dlMtx);
+        if (!next) { SDL_Delay(400); continue; }
+
+        int game = next->game, sys = lume_game_sys(game);
+        char path[400]; snprintf(path, sizeof path, "%s", next->file);
+        char dir[400]; snprintf(dir, sizeof dir, "%s", path); { char* s = strrchr(dir, '/'); if (s) *s = 0; } mkdirsTo(dir);
+        char part[420]; snprintf(part, sizeof part, "%s.part", path);
+        int result = 3; char why[300] = "";
+        if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] rom ja estava no PS4: %s\n", path); }
+        else if (!httpInit()) snprintf(why, sizeof why, "A rede do PS4 não iniciou (veja o log)");
+        else {
+            const char* listed = next->url[0] ? next->url : lume_game_pkg_url(game);
+            char relayUrl[1600] = "", relayHeaders[1400] = "";
+            bool relay = lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
+            const char* source = relay ? relayUrl : listed;
+            // Retentativa contínua; cada queda preserva o .part e continua por
+            // Range. Cancelar/pausar continua disponível na tela.
+            unsigned long attempt = 0;
+            for (;;) {
+                if (next->cancel || next->pause) break;
+                if (attempt) { SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); next->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
+                int relayStatus = 0;
+                result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+                if (relay && (relayStatus == 409 || relayStatus == 503)) {
+                    SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
+                    relay = false; source = listed;
+                    result = downloadRom(source, path, next, why, sizeof why);
+                }
+                if (result == 5) {
+                    if (next->pause || next->cancel) break;
+                    snprintf(why, sizeof why, "A retomada foi recusada; o parcial foi preservado para nova tentativa");
+                    result = 2;
+                    break;
+                }
+                if (result != 3 || next->cancel || next->pause) break;
+                attempt++;
+            }
+        }
+        char note[300] = "";
+        if (result == 0 && !next->cancel) romFinish(next, sys, note, sizeof note);
+        if (result == 1 || next->cancel) remove(part);   // 2.4.2: cancelar apaga o parcial
+        SDL_LockMutex(dlMtx);
+        if (result == 1 || next->cancel) next->removed = true;
+        else if (result == 5 || next->pause) { next->state = LUME_DL_PAUSED; next->speed = 0; snprintf(next->note, sizeof next->note, "Pausado. O arquivo parcial foi mantido."); }
+        else if (result == 0) {
+            next->state = LUME_DL_DONE; next->onDisk = true; next->speed = 0;
+            snprintf(next->note, sizeof next->note, "%s", note);
+            snprintf(romReadyMsg, sizeof romReadyMsg, "%s está pronto para jogar em %s", lume_game_title(game), lume_sys_name(sys));
+            romLibDirty = 1;
+        } else {
+            next->state = LUME_DL_FAILED;
+            snprintf(next->note, sizeof next->note, "%s%s", why[0] ? why : "Falha desconhecida", result == 3 ? " (Tentar de novo continua de onde parou)" : "");
+        }
+        printf("[lume] rom %s: resultado %d\n", path, result);
+        next->changed = true; dlDirty = 1;
+        SDL_UnlockMutex(dlMtx);
+    }
+    return 0;
+}
+
+// Jogo da biblioteca que corresponde a uma ROM baixada (-1 = ainda não está na biblioteca).
+static int libGameForRomDl(int game) {
+    char p[400] = "";
+    SDL_LockMutex(dlMtx); Dl* d = dlFind(game); if (d) localPath(*d, p, sizeof p); SDL_UnlockMutex(dlMtx);
+    if (!p[0]) return -1;
+    for (int i = 0, n = lume_game_count(); i < n; i++) if (lume_game_is_rom(i) && !strcmp(lume_game_path(i), p)) return i;
+    return -1;
+}
+
+// ---- listas de ROMs: links em listas-roms.txt (baixados em segundo plano para lista-<hash>.json) e
+// arquivos .json em /data/lume-retro/listas (por FTP)
+static int romListUrls(char urls[][600], int max) {
+    int len = 0, n = 0; char* t = readFile(ROM_LISTS_TXT, &len); if (!t) return 0;
+    // sem strtok: esta função roda na thread de sincronização e na principal
+    char* p = t;
+    while (*p && n < max) {
+        char* end = p; while (*end && *end != '\n' && *end != '\r') end++;
+        char* next = *end ? end + 1 : end; *end = 0;
+        char* s = p; while (*s == ' ' || *s == '\t') s++;
+        char* e = s + strlen(s); while (e > s && (e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+        if (!strncmp(s, "http://", 7) || !strncmp(s, "https://", 8)) snprintf(urls[n++], 600, "%s", s);
+        p = next;
+    }
+    free(t); return n;
+}
+static void romListCache(const char* url, char* out, int n) {
+    uint32_t h = 2166136261u; for (const unsigned char* p = (const unsigned char*)url; *p; p++) { h ^= *p; h *= 16777619u; }
+    snprintf(out, n, DATA_DIR "/lista-%08x.json", (unsigned)h);
+}
+struct MemBuf { char* b; int n, cap, max; bool tooBig; };
+static int memData(void* u, const unsigned char* b, size_t n) {
+    MemBuf* m = (MemBuf*)u;
+    if (m->n + (int)n > m->max) { m->tooBig = true; return 1; }
+    if (m->n + (int)n + 1 > m->cap) { int nc = m->cap ? m->cap : 65536; while (nc < m->n + (int)n + 1) nc *= 2; char* nb = (char*)realloc(m->b, nc); if (!nb) { m->tooBig = true; return 1; } m->b = nb; m->cap = nc; }
+    memcpy(m->b + m->n, b, n); m->n += (int)n; m->b[m->n] = 0; return 0;
+}
+// Baixa uma lista pela BearSSL (qualquer servidor). Devolve o texto (malloc) ou nullptr.
+static char* fetchText(const char* url, int* outLen, char* why, int whyLen) {
+    MemBuf m; memset(&m, 0, sizeof m); m.max = 32 * 1024 * 1024;
+    LumeNet net; memset(&net, 0, sizeof net);
+    net.user = &m; net.connect = ps4Connect; net.read = ps4Read; net.write = ps4Write; net.close = ps4Close;
+    net.entropy = ps4Entropy; net.now = ps4Now; net.onData = memData;
+    why[0] = 0;
+    int r = lume_https_get(url, &net, why, whyLen);
+    if (r < 200 || r >= 300 || m.tooBig || !m.n) { if (!why[0]) snprintf(why, whyLen, m.tooBig ? "lista grande demais" : "HTTP %d", r); free(m.b); return nullptr; }
+    *outLen = m.n; return m.b;
+}
+// Lê as listas já baixadas e as da pasta (chamar entre lume_begin_catalog e lume_end_catalog).
+static int loadRomLists(int* outRoms) {
+    char path[700]; int lists = 0, roms = 0;
+    static char urls[64][600]; int nu = romListUrls(urls, 64);
+    for (int i = 0; i < nu; i++) {
+        romListCache(urls[i], path, sizeof path);
+        int len = 0; char* json = readFile(path, &len);
+        if (!json) { printf("[lume] lista de ROMs ainda nao baixada: %s\n", urls[i]); continue; }
+        int n = lume_add_feed(json, len, LUME_FEED_ROMS); free(json);
+        printf("[lume] lista de ROMs %s: %d itens, %d ignorados\n", urls[i], n, lume_feed_skipped());
+        lists++; roms += n;
+    }
+    const char* dirs[3] = {ROM_LISTS_DIR, "/mnt/usb0/lume/listas", "/mnt/usb1/lume/listas"};
+    for (int k = 0; k < 3; k++) {
+        DIR* d = opendir(dirs[k]); if (!d) continue; struct dirent* e;
+        while ((e = readdir(d)) != nullptr) {
+            const char* x = strrchr(e->d_name, '.'); if (!x || strcasecmp(x, ".json") != 0) continue;
+            snprintf(path, sizeof path, "%s/%s", dirs[k], e->d_name);
+            int len = 0; char* json = readFile(path, &len); if (!json) continue;
+            int n = lume_add_feed(json, len, LUME_FEED_ROMS); free(json);
+            printf("[lume] lista de ROMs %s: %d itens, %d ignorados\n", path, n, lume_feed_skipped());
+            lists++; roms += n;
+        }
+        closedir(d);
+    }
+    *outRoms = roms; return lists;
+}
+
+// Ações pedidas pela interface (main thread).
+static void handleAction(int act, int game) {
+    SDL_LockMutex(dlMtx);
+    Dl* d = dlFind(game);
+    char lp[400];
+    bool rom = lume_game_is_romdl(game) != 0;
+    switch (act) {
+        case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY:
+            if (!d && !rom) {
+                int waiting = 0;
+                for (int qi = 0; qi < nDl; qi++) {
+                    const Dl& qd = dls[qi];
+                    if (!qd.removed && !isRomDl(qd) && qd.state == LUME_DL_QUEUED) waiting++;
+                }
+                if (waiting >= MAX_PKG_WAITING) {
+                    SDL_UnlockMutex(dlMtx);
+                    lume_toast("A fila de PKG já tem 20 itens aguardando");
+                    return;
+                }
+            }
+            if (!d) { if (nDl >= 256) break; d = &dls[nDl++]; memset(d, 0, sizeof *d); d->game = game; d->task = -1; snprintf(d->url, sizeof d->url, "%s", lume_game_pkg_url(game)); if (!rom) makeFileName(game, d->file, sizeof d->file); }
+            else if (!d->url[0]) snprintf(d->url, sizeof d->url, "%s", lume_game_pkg_url(game));
+            if (rom) romDest(game, d->file, sizeof d->file); // de novo no Tentar de novo (a extração pode ter mudado o caminho)
+            d->state = LUME_DL_QUEUED; d->onDisk = false; d->cancel = 0; d->pause = 0; snprintf(d->note, sizeof d->note, rom ? "Aguardando na fila de ROMs" : "Aguardando na fila"); d->changed = true; break;
+        case LUME_ACT_RESUME:
+            if (!d || d->state != LUME_DL_PAUSED) break;
+            d->pause = 0; d->cancel = 0; d->state = LUME_DL_QUEUED; snprintf(d->note, sizeof d->note, rom ? "Retomando a fila de ROMs" : "Retomando a fila"); d->changed = true; break;
+        case LUME_ACT_PAUSE:
+            if (!d || d->state != LUME_DL_DOWNLOADING) break;
+            d->pause = 1; snprintf(d->note, sizeof d->note, "Pausando…"); d->changed = true; break;
+        case LUME_ACT_CANCEL:
+            if (!d) break;
+            // 2.4.2: cancelar remove o item da fila E apaga o parcial (.part, ou os
+            // arquivos do torrent). Se estiver baixando, o worker apaga depois de
+            // fechar o arquivo; parado (na fila/pausado), apaga aqui.
+            if (d->state == LUME_DL_DOWNLOADING) d->cancel = 1;
+            else { removeCancelledPart(d); cancelTorrentFiles(d); d->removed = true; }
+            d->changed = true; break;
+        case LUME_ACT_INSTALL:
+            if (d && !rom && (d->state == LUME_DL_DONE)) { d->state = LUME_DL_INSTALLING; d->task = -1; d->got = 0; d->total = 0; snprintf(d->note, sizeof d->note, "Preparando a instalação\xE2\x80\xA6"); d->changed = true; }
+            break;
+        case LUME_ACT_DELETE_PKG:
+            if (!d) break;
+            localPath(*d, lp, sizeof lp);
+            if (rom) {
+                // ROM extraída numa subpasta (/data/lume/roms/<console>/<jogo>/...): apaga a subpasta inteira
+                char parent[400]; snprintf(parent, sizeof parent, "%s", lp); char* s = strrchr(parent, '/'); if (s) *s = 0;
+                char consoleDir[400]; snprintf(consoleDir, sizeof consoleDir, ROMS_ROOT "/%s", lume_retro_sys_folder(lume_game_sys(game)));
+                size_t cl = strlen(consoleDir);
+                if (!strncmp(parent, consoleDir, cl) && parent[cl] == '/' && !strchr(parent + cl + 1, '/')) removeTreeKeepParts(parent); else remove(lp);
+                d->onDisk = false; d->state = LUME_DL_DELETED; snprintf(d->note, sizeof d->note, "Arquivo concluído excluído; parcial preservado");
+                romLibDirty = 1; romReadyMsg[0] = 0;
+                d->changed = true; break;
+            }
+            remove(lp); // Nunca remova lp.part: ele permite retomar em outra versão do app.
+            d->onDisk = false;
+            if (d->state == LUME_DL_INSTALLED) snprintf(d->note, sizeof d->note, "PKG concluído excluído; parcial preservado");
+            else { d->state = LUME_DL_DELETED; snprintf(d->note, sizeof d->note, "PKG concluído excluído; parcial preservado"); }
+            d->changed = true; break;
+        case LUME_ACT_FORGET:
+            if (d) { d->removed = true; d->changed = true; } break;
+    }
+    dlDirty = 1;
+    SDL_UnlockMutex(dlMtx);
+}
+
+// Copia o estado dos downloads para a interface.
+static void syncDownloadsToUi() {
+    SDL_LockMutex(dlMtx);
+    for (int i = 0; i < nDl; i++) {
+        Dl& d = dls[i]; if (!d.changed) continue;
+        d.changed = false;
+        if (d.removed) { lume_dl_remove(d.game); continue; }
+        float prog = d.total > 0 ? (float)((double)d.got / (double)d.total) : 0.f;
+        lume_dl_set(d.game, d.state, prog, d.speed, d.eta, d.onDisk ? 1 : 0, d.note);
+    }
+    // Itens removidos ficam marcados (sem mover a lista: a thread de download pode estar usando um deles).
+    SDL_UnlockMutex(dlMtx);
+}
+
+// ------------------------------------------------------------------ sincronização (thread)
+// game = -1: capa de item novo (para a próxima abertura) ou de um item que saiu da tela (modo emulador).
+// taken: a thread já pegou esta tarefa.
+struct Job { char url[512]; char path[256]; int game; bool taken; };
+static Job* jobs = nullptr; static int nJobs = 0, capJobs = 0;
+static SDL_mutex* mtx = nullptr;
+static int readyQ[8192]; static int nReady = 0;
+static volatile int wDone = 0, wFailed = 0, wTotal = 0, wFinished = 0, wNetFail = 0, wNewItems = 0;
+static volatile int coverPaused = 0;
+// coversOnly: a thread reiniciada só para capas da tela não baixa de novo as listas do catálogo.
+// emuActive: modo emulador: só as capas que estão na tela (game >= 0); as da Loja ficam para depois.
+static volatile int coversOnly = 0, emuActive = 0;
+static char wStatus[160] = "";
+static SDL_Thread* worker = nullptr;
+static void addJob(const char* url, const char* key, int game);
+
+static void setStatus(const char* s) { SDL_LockMutex(mtx); snprintf(wStatus, sizeof wStatus, "%s", s); SDL_UnlockMutex(mtx); }
+
+// 2.3.7: índice das tarefas por URL (tabela de espalhamento). Antes cada capa nova comparava a URL com
+// todas as tarefas já criadas; com milhares de itens no catálogo isso consumia o processador ao abrir.
+static int* jobHash = nullptr; static int capHash = 0;   // índice + 1 da tarefa (0 = vazio); capHash é potência de 2
+static uint32_t urlHash(const char* s) { uint32_t h = 2166136261u; for (; *s; s++) { h ^= (uint8_t)*s; h *= 16777619u; } return h; }
+static void jobHashPut(int idx) {
+    uint32_t m = (uint32_t)capHash - 1, p = urlHash(jobs[idx].url) & m;
+    while (jobHash[p]) p = (p + 1) & m;
+    jobHash[p] = idx + 1;
+}
+static int jobFind(const char* url) {
+    if (!jobHash) return -1;
+    uint32_t m = (uint32_t)capHash - 1, p = urlHash(url) & m;
+    for (; jobHash[p]; p = (p + 1) & m) if (strcmp(jobs[jobHash[p] - 1].url, url) == 0) return jobHash[p] - 1;
+    return -1;
+}
+static void jobHashClear() { free(jobHash); jobHash = nullptr; capHash = 0; }
+static void addJob(const char* url, const char* key, int game) {
+    if (!url || !*url || !key || !*key) return;
+    int found = jobFind(url);
+    if (found >= 0) { if (game >= 0) jobs[found].game = game; return; } // mesmo arquivo: atualiza o jogo (biblioteca atualizada)
+    if (nJobs == capJobs) { capJobs = capJobs ? capJobs * 2 : 256; jobs = (Job*)realloc(jobs, sizeof(Job) * capJobs); }
+    Job& j = jobs[nJobs++];
+    snprintf(j.url, sizeof j.url, "%s", url);
+    snprintf(j.path, sizeof j.path, COVER_DIR "/%s", key);
+    j.game = game; j.taken = false;
+    if (nJobs * 2 > capHash) { // cresce e refaz o índice
+        int c = capHash ? capHash : 512; while (c < nJobs * 4) c *= 2;
+        int* nh = (int*)calloc((size_t)c, sizeof(int));
+        if (nh) { free(jobHash); jobHash = nh; capHash = c; for (int i = 0; i < nJobs; i++) jobHashPut(i); return; }
+        jobHashClear(); return;   // sem memória para o índice: segue sem ele (no pior caso, uma capa repetida)
+    }
+    if (jobHash) jobHashPut(nJobs - 1);
+}
+// Itens que saíram do catálogo (jogos de um console fechado) ou da tela (Loja, ao entrar no modo emulador):
+// as tarefas deles continuam (o arquivo vai para o cache em disco), mas a capa não é decodificada.
+static void forgetCoverJobs(int fromGame) {
+    SDL_LockMutex(mtx);
+    for (int i = 0; i < nJobs; i++) if (jobs[i].game >= fromGame) jobs[i].game = -1;
+    int k = 0; for (int i = 0; i < nReady; i++) if (readyQ[i] < fromGame) readyQ[k++] = readyQ[i];
+    nReady = k;
+    SDL_UnlockMutex(mtx);
+}
+
+// ------------------------------------------------------------------ capas: decodificação em segundo plano (2.3.7)
+// Antes a capa era lida do disco e descomprimida (PNG/JPG) na mesma linha que lê o controle: cada fileira
+// nova da grade, cada troca de aba e cada volta do modo emulador travavam a navegação. Agora a thread
+// "lume-capas" lê e descomprime; o laço principal só entrega as imagens prontas (poucas por volta).
+// Na primeira vez que uma capa aparece, o pôster já reduzido (120x160, o mesmo que o card usa) é gravado em
+// covers-mini; das outras vezes ele volta do disco direto, sem descomprimir o PNG de novo. As capas originais
+// em covers/ continuam como estavam.
+#define COVER_MINI_DIR "/data/lume-retro/covers-mini"
+#define MINI_MAGIC 0x314D504Cu   // "LPM1"
+#define DEC_CAP 16384            // mesmo limite do catálogo (GAME_CAP)
+#define DEC_QCAP 192
+#define DEC_RCAP 12
+#define MINI_QCAP 24
+struct DecReq { int game; char key[24]; uint64_t bk[2]; };   // bk: chaves do capas.pak (0 = nenhuma)
+struct DecRes { int game; char key[24]; uint8_t* rgba; bool stb; uint32_t* poster; int w, h; bool missing; };
+struct MiniSave { char key[24]; uint32_t* px; int w, h; };
+static SDL_mutex* decMtx = nullptr; static SDL_cond* decCond = nullptr;
+static DecReq decQ[DEC_QCAP]; static int nDecQ = 0;          // pedidos (a mais recente sai primeiro)
+static DecRes decRes[DEC_RCAP]; static int nDecRes = 0;      // prontas para o laço principal
+static MiniSave miniQ[MINI_QCAP]; static int nMiniQ = 0;     // pôsteres a gravar em covers-mini
+static int decGen = 0;                                       // muda ao esvaziar: o que estava em curso é descartado
+static unsigned char decPending[DEC_CAP];                    // só o laço principal mexe
+static uint32_t decMissAt[DEC_CAP];                          // capa sem arquivo: não pergunta de novo por 4 s
+static int coverJobsAdded = 0;                               // capas que viraram tarefa de download
+
+static void freeDecRes(DecRes& r) {
+    if (r.rgba) { if (r.stb) lume_png_free(r.rgba); else free(r.rgba); }
+    free(r.poster); r.rgba = nullptr; r.poster = nullptr;
+}
+static void miniPath(const char* key, char* out, int n) { snprintf(out, n, COVER_MINI_DIR "/%s.p1", key); }
+static uint32_t* readMini(const char* key, int* w, int* h) {
+    char p[256]; miniPath(key, p, sizeof p);
+    FILE* f = fopen(p, "rb"); if (!f) return nullptr;
+    uint32_t hd[3]; uint32_t* px = nullptr;
+    if (fread(hd, 4, 3, f) == 3 && hd[0] == MINI_MAGIC && hd[1] == LUME_POSTER_W && hd[2] == LUME_POSTER_H) {
+        size_t n = (size_t)hd[1] * hd[2]; px = (uint32_t*)malloc(n * 4);
+        if (px && fread(px, 4, n, f) != n) { free(px); px = nullptr; }
+        if (px) { *w = (int)hd[1]; *h = (int)hd[2]; }
+    }
+    fclose(f);
+    if (!px) remove(p);   // incompleto ou de outro formato: refaz da capa original
+    return px;
+}
+static void writeMini(const MiniSave& m) {
+    char p[256]; miniPath(m.key, p, sizeof p);
+    size_t n = (size_t)m.w * m.h, len = 12 + n * 4;
+    uint8_t* buf = (uint8_t*)malloc(len); if (!buf) return;
+    uint32_t hd[3] = {MINI_MAGIC, (uint32_t)m.w, (uint32_t)m.h};
+    memcpy(buf, hd, 12); memcpy(buf + 12, m.px, n * 4);
+    writeFileAtomic(p, buf, (int)len);
+    free(buf);
+}
+// Reduz por média de área (uma capa original costuma ter 500x700 ou mais; o pôster tem 120x160).
+static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
+    uint8_t* d = (uint8_t*)malloc((size_t)dw * dh * 4); if (!d) return nullptr;
+    for (int y = 0; y < dh; y++) {
+        int y0 = (int)((long long)y * h / dh), y1 = (int)((long long)(y + 1) * h / dh); if (y1 <= y0) y1 = y0 + 1;
+        for (int x = 0; x < dw; x++) {
+            int x0 = (int)((long long)x * w / dw), x1 = (int)((long long)(x + 1) * w / dw); if (x1 <= x0) x1 = x0 + 1;
+            uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, n = 0;
+            for (int yy = y0; yy < y1; yy++) {
+                const uint8_t* p = s + ((size_t)yy * w + x0) * 4;
+                for (int xx = x0; xx < x1; xx++, p += 4) { a0 += p[0]; a1 += p[1]; a2 += p[2]; a3 += p[3]; n++; }
+            }
+            uint8_t* o = d + ((size_t)y * dw + x) * 4; o[0] = (uint8_t)(a0 / n); o[1] = (uint8_t)(a1 / n); o[2] = (uint8_t)(a2 / n); o[3] = (uint8_t)(a3 / n);
+        }
+    }
+    return d;
+}
+// ---- 2.4.1: pacote de capas embutido (assets/misc/capas.pak, gerado pelo modo dono do Lume desktop).
+// Formato LCP1 em lume_capas.h. As capas do pacote já vêm em 120x160, então entram como pôster, sem reduzir.
+#define CAPAS_PAK ASSETS "misc/capas.pak"
+static uint8_t* capasTab = nullptr; static uint32_t capasCount = 0;
+static void loadCapasIndex() {
+    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return;
+    uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
+    if (n > 0) {
+        capasTab = (uint8_t*)malloc((size_t)n * 16);
+        if (capasTab && fread(capasTab, 16, (size_t)n, f) == (size_t)n) capasCount = (uint32_t)n; else { free(capasTab); capasTab = nullptr; }
+    }
+    fclose(f);
+    printf("[lume] pacote de capas: %u capas\n", capasCount);
+}
+static bool capasLookup(uint64_t h, uint32_t* off, uint32_t* size) { return h && capasTab && lume_capas_find(capasTab, capasCount, h, off, size); }
+// Chaves do item (até duas: pelo título e pelo nome do arquivo). Roda no laço principal.
+static int capasKeys(int g, uint64_t out[2]) {
+    out[0] = out[1] = 0; if (!capasTab) return 0;
+    char key[256]; int n = 0;
+    if (lume_game_is_rom(g) || lume_game_is_romdl(g)) {
+        const char* con = lume_sys_folder(lume_game_sys(g)); if (!con || !*con) return 0;
+        if (lume_capas_make_key("rom", con, lume_game_title(g), key, sizeof key)) out[n++] = lume_capas_hash(key);
+        const char* file = lume_game_is_romdl(g) ? lume_game_file(g) : lume_game_path(g);
+        if (file && *file) {
+            const char* base = file; for (const char* p = file; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
+            char nm[200]; snprintf(nm, sizeof nm, "%s", base); char* dot = strrchr(nm, '.'); if (dot) *dot = 0;
+            if (lume_capas_make_key("rom", con, nm, key, sizeof key)) { uint64_t h = lume_capas_hash(key); if (h != out[0]) out[n++] = h; }
+        }
+    } else {
+        const char* tid = lume_game_title_id(g);
+        if (tid && *tid) {
+            char id[32]; int k = 0; for (; tid[k] && tid[k] != '_' && tid[k] != '-' && k < 31; k++) id[k] = tid[k]; id[k] = 0;
+            if (lume_capas_make_key("ps4", "", id, key, sizeof key)) out[n++] = lume_capas_hash(key);
+        }
+    }
+    return n;
+}
+static bool capasHas(int g) { uint64_t k[2]; capasKeys(g, k); uint32_t o, s; return capasLookup(k[0], &o, &s) || capasLookup(k[1], &o, &s); }
+static bool capasRead(const DecReq& r, DecRes& res) {
+    uint32_t off = 0, size = 0;
+    if (!capasLookup(r.bk[0], &off, &size) && !capasLookup(r.bk[1], &off, &size)) return false;
+    if (size < 16 || size > (4u << 20)) return false;
+    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return false;
+    uint8_t* blob = (uint8_t*)malloc(size); bool ok = blob && fseek(f, (long)off, SEEK_SET) == 0 && fread(blob, 1, size, f) == size;
+    fclose(f);
+    int w = 0, h = 0; uint8_t* px = ok ? lume_png_decode(blob, (int)size, &w, &h) : nullptr; free(blob);
+    if (!px || w <= 0 || h <= 0) { if (px) lume_png_free(px); return false; }
+    if (w == LUME_POSTER_W && h == LUME_POSTER_H) {   // direto como pôster (0xAARRGGBB)
+        uint32_t* po = (uint32_t*)malloc((size_t)w * h * 4);
+        if (po) {
+            for (int i = 0; i < w * h; i++) po[i] = ((uint32_t)px[i * 4 + 3] << 24) | ((uint32_t)px[i * 4] << 16) | ((uint32_t)px[i * 4 + 1] << 8) | px[i * 4 + 2];
+            lume_png_free(px); res.poster = po; res.w = w; res.h = h; return true;
+        }
+    }
+    res.rgba = px; res.w = w; res.h = h; res.stb = true; return true;   // outro tamanho: segue o caminho das capas grandes
+}
+static void decodeOne(const DecReq& r, DecRes& res) {
+    memset(&res, 0, sizeof res); res.game = r.game; memcpy(res.key, r.key, sizeof res.key);
+    res.poster = readMini(r.key, &res.w, &res.h);
+    if (res.poster) return;
+    if (capasRead(r, res)) return;   // o pacote vence o download: a capa já vem com o app
+    char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", r.key);
+    int len = 0; char* data = readFile(path, &len);
+    if (!data) { res.missing = true; return; }
+    int w = 0, h = 0; uint8_t* px = lume_png_decode((const uint8_t*)data, len, &w, &h);
+    free(data);
+    if (!px || w <= 0 || h <= 0) { // arquivo estragado: apaga para baixar de novo (como antes)
+        printf("[lume] imagem invalida %s: %s\n", path, lume_png_error());
+        if (px) lume_png_free(px);
+        remove(path); res.missing = true; return;
+    }
+    // o pôster precisa de no máximo o dobro de 120x160 para ficar nítido
+    float s = 240.f / w; if (320.f / h > s) s = 320.f / h;
+    if (s < 1.f) {
+        int dw = (int)(w * s + .5f), dh = (int)(h * s + .5f); if (dw < 1) dw = 1; if (dh < 1) dh = 1;
+        uint8_t* small = shrinkRGBA(px, w, h, dw, dh);
+        if (small) { lume_png_free(px); px = small; w = dw; h = dh; res.stb = false; }
+        else res.stb = true;
+    } else res.stb = true;
+    res.rgba = px; res.w = w; res.h = h;
+}
+static int decWorker(void*) {
+    for (;;) {
+        SDL_LockMutex(decMtx);
+        bool canDec = nDecQ > 0 && nDecRes < DEC_RCAP;
+        if (coverPaused || (!canDec && nMiniQ == 0)) { SDL_CondWaitTimeout(decCond, decMtx, 250); SDL_UnlockMutex(decMtx); continue; }
+        if (canDec) {
+            DecReq r = decQ[--nDecQ]; int gen = decGen;
+            SDL_UnlockMutex(decMtx);
+            DecRes res; decodeOne(r, res);
+            SDL_LockMutex(decMtx);
+            if (gen == decGen && !coverPaused && nDecRes < DEC_RCAP) decRes[nDecRes++] = res;
+            else freeDecRes(res);   // esvaziada no meio (jogo abrindo, capas liberadas)
+            SDL_UnlockMutex(decMtx);
+            continue;
+        }
+        MiniSave m = miniQ[--nMiniQ];
+        SDL_UnlockMutex(decMtx);
+        writeMini(m); free(m.px);
+    }
+    return 0;
+}
+static int decSync = 0;   // reserva, se a thread não abrir: decodifica no laço principal, uma por volta (como antes)
+static void startCoverDecoder() {
+    decMtx = SDL_CreateMutex(); decCond = SDL_CreateCond();
+    if (!decMtx || !decCond || !SDL_CreateThread(decWorker, "lume-capas", nullptr)) {
+        printf("[lume] thread das capas: %s (decodificando no laço principal)\n", SDL_GetError());
+        if (!decMtx) decMtx = SDL_CreateMutex();
+        decSync = 1;
+    }
+}
+// Esvazia pedidos e resultados (dropSaves: também os pôsteres a gravar, para liberar RAM antes de um jogo).
+static void decFlush(bool dropSaves) {
+    if (!decMtx) return;
+    SDL_LockMutex(decMtx);
+    decGen++; nDecQ = 0;
+    for (int i = 0; i < nDecRes; i++) freeDecRes(decRes[i]);
+    nDecRes = 0;
+    if (dropSaves) { for (int i = 0; i < nMiniQ; i++) free(miniQ[i].px); nMiniQ = 0; }
+    SDL_UnlockMutex(decMtx);
+    memset(decPending, 0, sizeof decPending);
+}
+// Jogos de um console que saíram do catálogo: tira os pedidos deles (os índices serão reaproveitados).
+static void decForgetFrom(int fromGame) {
+    if (!decMtx) return;
+    SDL_LockMutex(decMtx);
+    int k = 0; for (int i = 0; i < nDecQ; i++) if (decQ[i].game < fromGame) decQ[k++] = decQ[i];
+    nDecQ = k;
+    SDL_UnlockMutex(decMtx);
+    for (int i = fromGame < 0 ? 0 : fromGame; i < DEC_CAP; i++) { decPending[i] = 0; decMissAt[i] = 0; }
+}
+static void requestCover(int game) {
+    if (!decMtx || game < 0 || game >= DEC_CAP || game >= lume_game_count() || decPending[game] || lume_game_has_cover(game)) return;
+    const char* key = lume_cover_key(game); if (!key || !key[0]) return;
+    if (decMissAt[game] && SDL_GetTicks() - decMissAt[game] < 4000) return;
+    uint64_t bk[2]; capasKeys(game, bk);
+    SDL_LockMutex(decMtx);
+    if (nDecQ == DEC_QCAP) { decPending[decQ[0].game] = 0; memmove(decQ, decQ + 1, sizeof(DecReq) * (DEC_QCAP - 1)); nDecQ--; }
+    DecReq& r = decQ[nDecQ++]; r.game = game; snprintf(r.key, sizeof r.key, "%s", key); r.bk[0] = bk[0]; r.bk[1] = bk[1];
+    SDL_CondSignal(decCond);
+    SDL_UnlockMutex(decMtx);
+    decPending[game] = 1;
+}
+static void queueMini(const char* key, const uint32_t* px, int w, int h) {
+    if (!decMtx) return;
+    uint32_t* copy = (uint32_t*)malloc((size_t)w * h * 4); if (!copy) return;
+    memcpy(copy, px, (size_t)w * h * 4);
+    SDL_LockMutex(decMtx);
+    if (nMiniQ < MINI_QCAP) { MiniSave& m = miniQ[nMiniQ++]; snprintf(m.key, sizeof m.key, "%s", key); m.px = copy; m.w = w; m.h = h; copy = nullptr; SDL_CondSignal(decCond); }
+    SDL_UnlockMutex(decMtx);
+    free(copy);   // fila cheia: grava na próxima vez que a capa aparecer
+}
+// Entrega até maxApply capas prontas (cada uma custa ~1–3 ms aqui; o resto fica para a próxima volta).
+static void pumpCovers(int maxApply) {
+    if (!decMtx) return;
+    if (decSync) { // reserva (sem a thread): uma capa por volta
+        SDL_LockMutex(decMtx); bool has = nDecQ > 0 && nDecRes < DEC_RCAP; DecReq r; if (has) r = decQ[--nDecQ]; SDL_UnlockMutex(decMtx);
+        if (has) { DecRes res; decodeOne(r, res); SDL_LockMutex(decMtx); decRes[nDecRes++] = res; SDL_UnlockMutex(decMtx); }
+    }
+    DecRes got[DEC_RCAP]; int n = 0;
+    SDL_LockMutex(decMtx);
+    while (n < maxApply && n < nDecRes) { got[n] = decRes[n]; n++; }
+    if (n) { memmove(decRes, decRes + n, sizeof(DecRes) * (nDecRes - n)); nDecRes -= n; SDL_CondSignal(decCond); }
+    SDL_UnlockMutex(decMtx);
+    for (int i = 0; i < n; i++) {
+        DecRes& r = got[i]; int g = r.game;
+        if (g >= 0 && g < DEC_CAP) decPending[g] = 0;
+        if (g < 0 || g >= lume_game_count() || strcmp(lume_cover_key(g), r.key) != 0) { freeDecRes(r); continue; } // o item mudou
+        if (r.missing) {
+            if (g < DEC_CAP) decMissAt[g] = SDL_GetTicks() | 1;
+            const char* url = lume_cover_url(g);
+            if (url && url[0]) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
+            continue;
+        }
+        if (lume_game_has_cover(g) || !lume_cover_wanted(g)) { freeDecRes(r); continue; } // saiu da tela enquanto lia
+        if (r.poster) lume_set_cover_poster(g, r.poster, r.w, r.h);
+        else {
+            lume_set_cover(g, r.rgba, r.w, r.h);
+            const uint32_t* px = nullptr; int w = 0, h = 0;
+            if (lume_cover_poster(g, &px, &w, &h)) queueMini(r.key, px, w, h);
+        }
+        freeDecRes(r);
+    }
+}
+
+// Só agenda a janela que o usuário consegue ver agora (mais duas fileiras); a de cima primeiro.
+// A fila de downloads de capas permanece deduplicada por URL.
+static int queueVisibleCoverJobs() {
+    int ids[96]; int n = lume_cover_prefetch_indices(ids, 96);
+    for (int k = n - 1; k >= 0; k--) requestCover(ids[k]);   // o último pedido é o primeiro a sair
+    return 0;
+}
+// Abertura do app: a primeira janela decide se a tela "Preparando sua biblioteca" aparece (capas faltando
+// na primeira vez), então aqui o arquivo é conferido na hora; as que existem vão para a thread das capas.
+static void queueInitialCoverJobs() {
+    int ids[96]; int n = lume_cover_prefetch_indices(ids, 96);
+    for (int k = n - 1; k >= 0; k--) {
+        int i = ids[k]; const char* url = lume_cover_url(i); const char* key = lume_cover_key(i);
+        if (!url || !*url || !key || !*key) continue;
+        char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
+        if (fileExists(path) || capasHas(i)) requestCover(i);
+        else { SDL_LockMutex(mtx); addJob(url, key, i); SDL_UnlockMutex(mtx); }
+    }
+}
+
+// Confere o catálogo inteiro sem decodificar as imagens na RAM. O download
+// fica na thread de sincronização e só a janela visível é decodificada; assim
+// o Fast recebe a mesma verificação inicial do Archive sem estourar memória.
+static void queueAllMissingCoverJobs() {
+    int count = lume_game_count();
+    for (int i = 0; i < count; i++) {
+        const char* url = lume_cover_url(i); const char* key = lume_cover_key(i);
+        if (!url || !*url || !key || !*key) continue;
+        char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
+        if (fileExists(path) || capasHas(i)) continue;   // 2.4.1: capa embutida no pacote não baixa
+        SDL_LockMutex(mtx); addJob(url, key, -1); SDL_UnlockMutex(mtx);
+    }
+}
+
+// Capas dos itens da fila que estão na tela (aba Downloads ou o painel da fila nas grades).
+// 2.3.7: só os que aparecem; antes eram todos os itens da fila, decodificados a cada 180 ms.
+static int queueDownloadCoverJobs() {
+    // Ao executar um emulador, a prioridade é manter RAM contígua para o core;
+    // a fila volta a hidratar as miniaturas assim que retornamos à interface.
+    if (emuActive) return 0;
+    int ids[16]; int n = lume_queue_cover_indices(ids, 16);
+    for (int k = n - 1; k >= 0; k--) requestCover(ids[k]);
+    return 0;
+}
+
+static void scanNewCover(const char* url, const char* key, void*) {
+    char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
+    if (fileExists(path)) return;
+    SDL_LockMutex(mtx);
+    int before = nJobs; addJob(url, key, -1);
+    if (nJobs > before) { wNewItems++; wTotal++; }
+    SDL_UnlockMutex(mtx);
+}
+
+static bool looksLikeImage(const uint8_t* d, int n) {
+    if (n < 8) return false;
+    if (d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return true;
+    if (d[0] == 0xFF && d[1] == 0xD8) return true;
+    return false;
+}
+
+static int workerMain(void*) {
+    setStatus("Conectando à internet\xE2\x80\xA6");
+    if (!httpInit()) { wNetFail = 1; setStatus("Sem conexão com a internet"); wFinished = 1; return 0; }
+
+    // 1) listas atualizadas do catálogo padrão
+    // (thread reiniciada só para as capas da tela: as listas já foram atualizadas nesta abertura)
+    if (!coversOnly) setStatus("Atualizando o catálogo padrão\xE2\x80\xA6");
+    int feedsOk = coversOnly ? 1 : 0;
+    for (int f = 0; f < NFEEDS && !coversOnly; f++) {
+        while (coverPaused) SDL_Delay(100);   // jogo aberto: a rede e o processador ficam para o emulador
+        if (!FEEDS[f].url || !FEEDS[f].url[0]) continue; // fonte embutida no pacote
+        int len = 0; uint8_t* json = httpGet(FEEDS[f].url, &len, 8 * 1024 * 1024);
+        if (!json || json[0] != '{') { free(json); continue; }
+        feedsOk++;
+        char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", FEEDS[f].name);
+        int oldLen = 0; char* old = readFile(path, &oldLen);
+        if (!old || oldLen != len || memcmp(old, json, len) != 0) writeFileAtomic(path, json, len);
+        free(old);
+        lume_feed_scan((const char*)json, len, scanNewCover, nullptr); // capas de itens que ainda não estão na tela
+        free(json);
+    }
+    if (!feedsOk) printf("[lume] nenhum feed atualizado; usando a copia salva\n");
+    // 1b) listas de ROMs (links de listas-roms.txt): cópia nova para a próxima abertura
+    {
+        static char urls[64][600]; int nu = coversOnly ? 0 : romListUrls(urls, 64);
+        for (int i = 0; i < nu; i++) {
+            char st[120]; snprintf(st, sizeof st, "Atualizando as listas de ROMs (%d de %d)\xE2\x80\xA6", i + 1, nu); setStatus(st);
+            char why[200]; int len = 0; char* json = fetchText(urls[i], &len, why, sizeof why);
+            if (!json || json[0] != '{') { printf("[lume] lista de ROMs %s: %s\n", urls[i], json ? "nao e JSON" : why); free(json); continue; }
+            char cache[700]; romListCache(urls[i], cache, sizeof cache);
+            int oldLen = 0; char* old = readFile(cache, &oldLen);
+            if (!old || oldLen != len || memcmp(old, json, len) != 0) writeFileAtomic(cache, json, len);
+            free(old);
+            lume_feed_scan(json, len, scanNewCover, nullptr);
+            free(json);
+        }
+    }
+
+    // 2) capas que faltam
+    setStatus("Baixando capas\xE2\x80\xA6");
+    for (;;) {
+        while (coverPaused) SDL_Delay(100);
+        // primeiro as capas que estão na tela (game >= 0); no modo emulador, só elas (as da Loja e dos
+        // itens novos do catálogo ficam para quando a pessoa voltar para a Loja ou para a próxima abertura)
+        SDL_LockMutex(mtx); int i = -1;
+        for (int k = 0; k < nJobs && i < 0; k++) if (!jobs[k].taken && jobs[k].game >= 0) i = k;
+        if (!emuActive) for (int k = 0; k < nJobs && i < 0; k++) if (!jobs[k].taken) i = k;
+        Job j; if (i >= 0) { jobs[i].taken = true; j = jobs[i]; }
+        SDL_UnlockMutex(mtx);
+        if (i < 0) break;
+        if (fileExists(j.path)) { SDL_LockMutex(mtx); wDone++; SDL_UnlockMutex(mtx); continue; } // já baixada (nova tentativa)
+        int len = 0; uint8_t* img = httpGet(j.url, &len, 12 * 1024 * 1024);
+        // libretro-thumbnails: algumas capas são atalhos (symlink) e o GitHub devolve só o nome do
+        // arquivo de verdade ("Outro Nome (USA).png" ou "../Named_Boxarts/x.png"): segue o atalho
+        if (img && !looksLikeImage(img, len) && len > 4 && len < 400 && strstr(j.url, "libretro-thumbnails")) {
+            char target[400]; memcpy(target, img, len); target[len] = 0;
+            while (len && (target[len - 1] == '\n' || target[len - 1] == '\r')) target[--len] = 0;
+            char url2[1100]; snprintf(url2, sizeof url2, "%s", j.url);
+            char* slash = strrchr(url2, '/'); if (slash) slash[1] = 0;
+            const char* t = target;
+            while (strncmp(t, "../", 3) == 0) { t += 3; if (slash) { *slash = 0; slash = strrchr(url2, '/'); if (slash) slash[1] = 0; } }
+            size_t k = strlen(url2);
+            for (; *t && k < sizeof url2 - 4; t++) { unsigned char c = (unsigned char)*t;
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.~/", c)) url2[k++] = (char)c;
+                else { static const char* hx = "0123456789ABCDEF"; url2[k++] = '%'; url2[k++] = hx[c >> 4]; url2[k++] = hx[c & 15]; } }
+            url2[k] = 0;
+            free(img); img = httpGet(url2, &len, 12 * 1024 * 1024);
+        }
+        bool ok = img && looksLikeImage(img, len) && writeFileAtomic(j.path, img, len);
+        free(img);
+        SDL_LockMutex(mtx);
+        // jobs[i].game (não a cópia): o item pode ter saído do catálogo enquanto baixava (forgetCoverJobs)
+        if (ok) { wDone++; if (i < nJobs && jobs[i].game >= 0 && nReady < 8192) readyQ[nReady++] = jobs[i].game; }
+        else { wDone++; wFailed++; }
+        if (!ok && feedsOk == 0 && wFailed >= 3 && wFailed == wDone) wNetFail = 1;
+        SDL_UnlockMutex(mtx);
+    }
+    setStatus(wFailed ? "Algumas capas não baixaram; tento de novo na próxima abertura" : "Pronto");
+    printf("[lume] sincronizacao: %d de %d capas, %d falhas, %d itens novos\n", wDone - wFailed, wTotal, wFailed, wNewItems);
+    // As capas continuam no cache em disco. A lista de tarefas temporária não
+    // precisa permanecer alocada depois da sincronização terminar.
+    SDL_LockMutex(mtx);
+    free(jobs); jobs = nullptr; nJobs = 0; capJobs = 0; jobHashClear();
+    SDL_UnlockMutex(mtx);
+    wFinished = 1;
+    return 0;
+}
+
+static void startCoverThreadOnly() {
+    wDone = wFailed = wFinished = wNetFail = wNewItems = 0;
+    SDL_LockMutex(mtx); wTotal = nJobs; SDL_UnlockMutex(mtx);
+    coversOnly = 1;
+    worker = SDL_CreateThread(workerMain, "lume-covers", nullptr);
+}
+
+static void startWorker() {
+    wDone = wFailed = wFinished = wNetFail = 0; nReady = 0;
+    coversOnly = 0;
+    wTotal = nJobs;
+    worker = SDL_CreateThread(workerMain, "lume-sync", nullptr);
+    if (!worker) { printf("[lume] SDL_CreateThread: %s\n", SDL_GetError()); wNetFail = 1; wFinished = 1; }
+}
+
+// ------------------------------------------------------------------ controle (scePad, com SDL como reserva)
+static const int DIRS[4] = {LB_UP, LB_DOWN, LB_LEFT, LB_RIGHT};
+static int padHandle = -1, curDir = -1;
+static uint32_t prevButtons = 0;
+static SDL_Joystick* sdlPad = nullptr; static bool sdlHasHat = false;
+
+static void setDirection(int dir) {
+    if (dir == curDir) return;
+    if (curDir >= 0) lume_button(DIRS[curDir], 0);
+    if (dir >= 0) lume_button(DIRS[dir], 1);
+    curDir = dir;
+}
+
+static bool padInit() {
+    int r = scePadInit();
+    if (r != 0) { printf("[lume] scePadInit: 0x%08X\n", r); return false; }
+    OrbisUserServiceInitializeParams p; memset(&p, 0, sizeof p); p.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+    sceUserServiceInitialize(&p);
+    int32_t user = -1; sceUserServiceGetInitialUser(&user);
+    userId = user;
+    padHandle = scePadOpen(user, 0, 0, NULL);
+    printf("[lume] scePadOpen(user %d) = %d\n", (int)user, padHandle);
+    return padHandle >= 0;
+}
+
+static void padPoll() {
+    OrbisPadData d;
+    if (scePadReadState(padHandle, &d) != 0) return;
+    uint32_t b = d.buttons;
+    static const struct { uint32_t mask; int lb; } MAP[] = {
+        {ORBIS_PAD_BUTTON_CROSS, LB_CROSS}, {ORBIS_PAD_BUTTON_CIRCLE, LB_CIRCLE}, {ORBIS_PAD_BUTTON_SQUARE, LB_SQUARE},
+        {ORBIS_PAD_BUTTON_TRIANGLE, LB_TRIANGLE}, {ORBIS_PAD_BUTTON_L1, LB_L1}, {ORBIS_PAD_BUTTON_R1, LB_R1}, {ORBIS_PAD_BUTTON_OPTIONS, LB_OPTIONS},
+        {ORBIS_PAD_BUTTON_L2, LB_L2}, {ORBIS_PAD_BUTTON_R2, LB_R2}};
+    for (unsigned i = 0; i < sizeof(MAP) / sizeof(MAP[0]); i++)
+        if ((b ^ prevButtons) & MAP[i].mask) lume_button(MAP[i].lb, (b & MAP[i].mask) ? 1 : 0);
+    prevButtons = b;
+    // Uma direção por vez: o direcional manda; o analógico só vale com o direcional solto.
+    int dir = -1;
+    if (b & ORBIS_PAD_BUTTON_UP) dir = 0; else if (b & ORBIS_PAD_BUTTON_DOWN) dir = 1;
+    else if (b & ORBIS_PAD_BUTTON_LEFT) dir = 2; else if (b & ORBIS_PAD_BUTTON_RIGHT) dir = 3;
+    else {
+        int sx = (int)d.leftStick.x - 128, sy = (int)d.leftStick.y - 128;
+        int ax = sx < 0 ? -sx : sx, ay = sy < 0 ? -sy : sy, thr = curDir >= 0 ? 48 : 88;
+        if (ax > thr || ay > thr) dir = ay >= ax ? (sy < 0 ? 0 : 1) : (sx < 0 ? 2 : 3);
+    }
+    setDirection(dir);
+}
+
+static int sdlMapButton(int b) {
+    switch (b) {
+        case 0: return LB_CROSS; case 1: return LB_CIRCLE; case 2: return LB_SQUARE; case 3: return LB_TRIANGLE;
+        case 4: return LB_L1;    case 5: return LB_R1;     case 6: return LB_L2; case 7: return LB_R2; case 9: return LB_OPTIONS;
+    }
+    return -1;
+}
+
+static void sdlPadEvent(const SDL_Event& e) {
+    if (e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) {
+        int b = sdlMapButton(e.jbutton.button);
+        if (b >= 0) lume_button(b, e.type == SDL_JOYBUTTONDOWN);
+        else if (!sdlHasHat && e.jbutton.button >= 11 && e.jbutton.button <= 14) {
+            // sem hat: usa os botões 11..14 como direcional, um por vez
+            int dir = e.jbutton.button - 11;
+            if (e.type == SDL_JOYBUTTONDOWN) setDirection(dir); else if (curDir == dir) setDirection(-1);
+        }
+    } else if (e.type == SDL_JOYHATMOTION) {
+        Uint8 v = e.jhat.value; int dir = -1;
+        if (v & SDL_HAT_UP) dir = 0; else if (v & SDL_HAT_DOWN) dir = 1; else if (v & SDL_HAT_LEFT) dir = 2; else if (v & SDL_HAT_RIGHT) dir = 3;
+        setDirection(dir);
+    }
+}
+
+// ------------------------------------------------------------------ tela
+static SDL_Window* window = nullptr;
+static SDL_Surface* frame = nullptr;
+// Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
+static void presentRaw() {
+    SDL_Surface* ws = SDL_GetWindowSurface(window);
+    if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
+}
+static void present() { lume_render(); presentRaw(); }
+
+// Configurações > Conta Lume e nuvem de saves (row: 0 conta, 1 sincronizar, 2 copiar para o pendrive).
+#define ACCT_SKIP "/data/lume-retro/conta-nao-perguntar.txt"   // existe = não mostrar o convite ao abrir
+static bool pairing = false;
+// 2.4.0: perfil da conta. Ordem igual à de lume_core.cpp (AV_NAME) e do Lume desktop (app/avatars.js).
+static const char* const LUME_AVATAR_IDS[LUME_AVATAR_MAX] = {"controle", "arcade", "estrela", "robo", "gato", "raposa", "fantasma", "alien",
+    "foguete", "planeta", "lua", "raio", "coroa", "polvo", "panda", "cacto"};
+static char profPending[40] = "";      // avatar escolhido no PS4, ainda não enviado ("lume-gato")
+static uint32_t profNextAt = 0;         // próxima leitura do perfil (logo ao abrir, depois a cada 10 min)
+static void cloudAction(int row) {
+    static uint32_t unlinkAsk = 0;
+    if (row == 4) {
+        FILE* f = fopen(ACCT_SKIP, "wb"); if (f) { fputs("1\n", f); fclose(f); }
+        lume_toast("Tudo bem. Para entrar depois: Configurações \xE2\x86\x92 Conta Lume");
+        return;
+    }
+    if (row == 0) {
+        if (!lume_cloud_linked()) { if (lume_cloud_pair_start()) { pairing = true; lume_pair_show("", "", nullptr, 0, "Pedindo um código\xE2\x80\xA6"); } return; }
+        if (SDL_GetTicks() - unlinkAsk < 4000) { lume_cloud_unlink(); unlinkAsk = 0; lume_account_prompt(1); lume_toast("Conta Lume desconectada. Entre novamente para baixar."); }
+        else { unlinkAsk = SDL_GetTicks(); lume_toast("Conta Lume conectada  \xE2\x80\xA2  aperte Cruz de novo para desconectar"); }   // 2.4.0: sem e-mail na tela
+    } else if (row == 1) {
+        if (!lume_cloud_linked()) lume_account_prompt(1);   // convite: entrar ou criar conta
+        else if (lume_cloud_sync_start(0)) lume_toast("Sincronizando os saves\xE2\x80\xA6");
+        else lume_toast("A sincronização já está em andamento");
+    } else if (row == 2) {
+        lume_toast("Copiando os saves para o pendrive\xE2\x80\xA6"); present();
+        char m[300]; lume_cloud_export_usb(m, sizeof m); lume_toast(m);
+    }
+}
+
+// Roda um jogo da biblioteca. Ao voltar, solta todos os botões na interface para nenhum aperto
+// feito durante o jogo "vazar" para o menu.
+static void playGame(int game) {
+    printf("[lume] jogar: %s\n", lume_game_title(game));
+    coverPaused = 1;
+    decFlush(true);   // nenhuma capa decodificada esperando na RAM durante o jogo
+    lume_prepare_for_game();
+    SDL_Delay(150);
+    // a nuvem pode estar trazendo o save deste jogo: espera terminar (no máximo 15 s)
+    for (uint32_t t0 = SDL_GetTicks(); lume_cloud_busy() && SDL_GetTicks() - t0 < 15000;) {
+        lume_draw_loading(lume_game_title(game), "Sincronizando os saves com a nuvem\xE2\x80\xA6"); presentRaw(); SDL_Delay(50);
+    }
+    const char* err = lume_retro_play(game);
+    coverPaused = 0;
+    // a interface continua na grade do console; as capas da janela visível voltam do cache em disco pelo
+    // queueVisibleCoverJobs do laço principal (só as deste console: os outros não estão carregados)
+    lume_cloud_sync_start(1); // leva o save novo para a nuvem
+    for (int b = 0; b < LB_COUNT; b++) lume_button(b, 0);
+    curDir = -1;
+    prevButtons = lume_retro_last_buttons();
+    if (err) lume_toast(err);
+    lume_invalidate();
+}
+
+
+// ------------------------------------------------------------------ modo emulador: biblioteca sob demanda
+// Na abertura só a contagem de jogos por console (cards "N jogos"). Os jogos de um console (itens, base
+// assets/retrodb/<pasta>.tsv e capas da janela visível) entram só quando a pessoa abre aquele console e
+// saem quando ela volta para os cards ou sai do modo emulador. Os jogos ficam sempre no fim do catálogo,
+// então os índices da Loja e da fila de downloads não mudam.
+static int emuSys = -1;   // console com os jogos no catálogo agora (-1 = nenhum)
+static int libFirstRom() { int k = lume_game_count(); while (k > 0 && lume_game_is_rom(k - 1)) k--; return k; }
+static int recountLibrary() {
+    static int counts[LUME_SYS_MAX];
+    int total = lume_retro_count_library(counts);
+    for (int s = 0; s < LUME_SYS_MAX; s++) lume_set_system_count(s, counts[s]);
+    return total;
+}
+static void unloadConsoleRoms() {
+    int first = libFirstRom();
+    if (first < lume_game_count()) { forgetCoverJobs(first); decForgetFrom(first); lume_remove_roms(); }
+    if (emuSys >= 0) printf("[lume] modo emulador: jogos de %s fora da memória\n", lume_sys_name(emuSys));
+    emuSys = -1;
+}
+static int loadConsoleRoms(int sys, bool showLoading) {
+    unloadConsoleRoms();
+    if (showLoading) { lume_draw_loading(lume_sys_name(sys), "Lendo os jogos deste console\xE2\x80\xA6"); presentRaw(); }
+    uint32_t t0 = SDL_GetTicks();
+    int n = lume_retro_scan_system(sys);
+    emuSys = sys;
+    lume_set_system_count(sys, n);
+    lume_console_loaded(sys);   // a grade aparece; as capas entram pela janela visível (queueVisibleCoverJobs)
+    printf("[lume] modo emulador: %s com %d jogos (%u ms)\n", lume_sys_name(sys), n, (unsigned)(SDL_GetTicks() - t0));
+    return n;
+}
+
+// ------------------------------------------------------------------ busca (teclado do PS4) e abrir apps
+// O teclado do sistema (sceImeDialog) trabalha com texto UTF-16 (2 bytes por caractere): aqui o wchar_t
+// do compilador tem 4 bytes, então os buffers são uint16_t.
+static int utf8ToUtf16(const char* s, uint16_t* out, int max) {
+    int n = 0; const unsigned char* p = (const unsigned char*)s;
+    while (p && *p && n < max - 1) {
+        uint32_t c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && *p) c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+        else if (c >= 0xE0 && c < 0xF0 && p[0] && p[1]) { c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F); p += 2; }
+        else if (c >= 0xF0) { c = '?'; while (*p && (*p & 0xC0) == 0x80) p++; }
+        out[n++] = (uint16_t)c;
+    }
+    out[n] = 0; return n;
+}
+static void utf16ToUtf8(const uint16_t* s, char* out, int max) {
+    int n = 0;
+    for (; *s && n < max - 4; s++) {
+        uint32_t c = *s;
+        if (c < 0x80) out[n++] = (char)c;
+        else if (c < 0x800) { out[n++] = (char)(0xC0 | (c >> 6)); out[n++] = (char)(0x80 | (c & 0x3F)); }
+        else { out[n++] = (char)(0xE0 | (c >> 12)); out[n++] = (char)(0x80 | ((c >> 6) & 0x3F)); out[n++] = (char)(0x80 | (c & 0x3F)); }
+    }
+    out[n] = 0;
+}
+static void present();
+static void releaseUiButtons() { // depois de um diálogo do sistema: nenhum aperto "vaza" para a interface
+    for (int b = 0; b < LB_COUNT; b++) lume_button(b, 0);
+    curDir = -1;
+    OrbisPadData d; if (padHandle >= 0 && scePadReadState(padHandle, &d) == 0) prevButtons = d.buttons;
+}
+// Espera o teclado do sistema terminar. Antes o laço saía em qualquer estado diferente de "rodando" e o
+// sceImeDialogTerm fechava o teclado logo depois da primeira letra. Agora só sai quando o PS4 diz que
+// terminou (2) ou quando o diálogo sumiu de vez (0 por meio segundo); o texto só vale se o resultado for OK.
+static bool waitImeDialog() {
+    int lastSt = -100, noneFrames = 0;
+    for (int guard = 0; guard < 60 * 60 * 10; guard++) {
+        int st = (int)sceImeDialogGetStatus();
+        if (st != lastSt) { printf("[lume] teclado: estado %d\n", st); lastSt = st; }
+        if (st == 2) break;
+        if (st == 0) { if (++noneFrames > 30) break; } else noneFrames = 0;
+        lume_invalidate(); present(); SDL_Delay(16);
+    }
+    OrbisDialogResult res; memset(&res, 0, sizeof res); res.endstatus = ORBIS_DIALOG_CANCEL;
+    int gr = sceImeDialogGetResult(&res);
+    printf("[lume] teclado: resultado 0x%08X fim %d\n", (unsigned)gr, (int)res.endstatus);
+    return gr == 0 && res.endstatus == ORBIS_DIALOG_OK;
+}
+static void openSearchKeyboard() {
+    static bool ready = false;
+    if (!ready) {
+        sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_COMMON_DIALOG);
+        sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
+        int r = sceCommonDialogInitialize();
+        printf("[lume] teclado: sceCommonDialogInitialize 0x%08X\n", (unsigned)r);
+        ready = true;
+    }
+    static uint16_t buf[130]; utf8ToUtf16(lume_search_text(), buf, 128);
+    static uint16_t title[40], hint[40]; utf8ToUtf16("Buscar por nome", title, 40); utf8ToUtf16("Nome do jogo ou app", hint, 40);
+    OrbisImeDialogSetting p; memset(&p, 0, sizeof p);
+    p.userId = (uint32_t)userId; p.type = ORBIS_TYPE_DEFAULT; p.enterLabel = ORBIS_BUTTON_LABEL_SEARCH;
+    p.maxTextLength = 120; p.inputTextBuffer = (wchar_t*)buf;
+    p.posx = 960; p.posy = 540; p.horizontalAlignment = ORBIS_H_CENTER; p.verticalAlignment = ORBIS_V_CENTER;
+    p.title = (const wchar_t*)title; p.placeholder = (const wchar_t*)hint;
+    // Libera o X que abriu a busca; se ele ainda estiver pressionado, o IME
+    // interpreta o mesmo evento como confirmar e fecha imediatamente.
+    releaseUiButtons();
+    SDL_Delay(120);
+    int r = sceImeDialogInit(&p, nullptr);
+    if (r < 0) { printf("[lume] teclado: sceImeDialogInit 0x%08X\n", (unsigned)r); lume_toast("Não deu para abrir o teclado do PS4"); return; }
+    // o teclado aparece por cima do app; a tela continua sendo desenhada enquanto ele está aberto
+    if (waitImeDialog()) { char u8[400]; utf16ToUtf8(buf, u8, sizeof u8); lume_set_search(u8); }
+    sceImeDialogTerm();
+    releaseUiButtons();
+}
+// Configurações > Listas de ROMs: o teclado do PS4 pede o link de uma lista (JSON). O link vai para
+// listas-roms.txt e a lista é baixada na hora (aparece na próxima abertura, junto com o catálogo).
+static void openListKeyboard() {
+    static bool ready = false; // mesmo preparo do teclado da busca (chamar de novo não faz mal)
+    if (!ready) { sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_COMMON_DIALOG); sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG); sceCommonDialogInitialize(); ready = true; }
+    static uint16_t buf[1030]; buf[0] = 0;
+    static uint16_t title[48], hint[48]; utf8ToUtf16("Link da lista de ROMs (JSON)", title, 48); utf8ToUtf16("https://...", hint, 48);
+    OrbisImeDialogSetting p; memset(&p, 0, sizeof p);
+    p.userId = (uint32_t)userId; p.type = ORBIS_TYPE_TYPE_URL; p.enterLabel = ORBIS_BUTTON_LABEL_GO;
+    p.maxTextLength = 1000; p.inputTextBuffer = (wchar_t*)buf;
+    p.posx = 960; p.posy = 540; p.horizontalAlignment = ORBIS_H_CENTER; p.verticalAlignment = ORBIS_V_CENTER;
+    p.title = (const wchar_t*)title; p.placeholder = (const wchar_t*)hint;
+    releaseUiButtons();
+    SDL_Delay(120);
+    int r = sceImeDialogInit(&p, nullptr);
+    if (r < 0) { printf("[lume] teclado: sceImeDialogInit 0x%08X\n", (unsigned)r); lume_toast("Não deu para abrir o teclado do PS4"); return; }
+    char url[1100] = ""; if (waitImeDialog()) utf16ToUtf8(buf, url, sizeof url);
+    sceImeDialogTerm();
+    releaseUiButtons();
+    char* u = url; while (*u == ' ') u++; char* e = u + strlen(u); while (e > u && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
+    if (!*u) return;
+    if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8)) { lume_toast("O link precisa começar com http:// ou https://"); return; }
+    static char urls[64][600]; int nu = romListUrls(urls, 64);
+    for (int i = 0; i < nu; i++) if (!strcmp(urls[i], u)) { lume_toast("Essa lista já está salva"); return; }
+    FILE* f = fopen(ROM_LISTS_TXT, "ab"); if (!f) { lume_toast("Não consegui gravar /data/lume-retro/listas-roms.txt"); return; }
+    fprintf(f, "%s\n", u); fclose(f);
+    lume_draw_loading("Lista de ROMs", "Baixando a lista\xE2\x80\xA6"); presentRaw();
+    char why[200] = "", msg[300]; int len = 0; char* json = httpInit() ? fetchText(u, &len, why, sizeof why) : nullptr;
+    if (json && json[0] == '{') {
+        char cache[700]; romListCache(u, cache, sizeof cache); writeFileAtomic(cache, json, len);
+        snprintf(msg, sizeof msg, "Lista salva. Ela aparece quando você abrir o Lume de novo.");
+    } else snprintf(msg, sizeof msg, "Link salvo, mas a lista não baixou agora (%s). O Lume tenta de novo ao abrir.", json ? "não é um JSON" : (why[0] ? why : "sem rede"));
+    free(json);
+    lume_toast(msg); lume_invalidate();
+}
+static void launchApp(int game) {
+    const char* id = lume_game_title_id(game);
+    if (!id || !id[0]) { lume_toast("Este item não tem um app para abrir"); return; }
+    LncAppParam p; memset(&p, 0, sizeof p);
+    p.size = sizeof p; p.user_id = (uint32_t)userId; p.app_opt = 0; p.crash_report = 0; p.LaunchAppCheck_flag = LaunchApp_None;
+    int r = sceLncUtilLaunchApp(id, nullptr, &p);
+    printf("[lume] abrir %s: 0x%08X\n", id, (unsigned)r);
+    if (r < 0) { char m[120]; snprintf(m, sizeof m, "Não deu para abrir %s (0x%08X)", id, (unsigned)r); lume_toast(m); }
+}
+
+int main(int, char**) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
+    window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
+    if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
+    mtx = SDL_CreateMutex();
+
+    lume_init(FRAME_WIDTH, FRAME_HEIGHT);
+    frame = SDL_CreateRGBSurfaceFrom(lume_render(), FRAME_WIDTH, FRAME_HEIGHT, 32, FRAME_WIDTH * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
+    SDL_SetSurfaceBlendMode(frame, SDL_BLENDMODE_NONE);
+
+    char path[512];
+    for (int id = 0; id < LF_COUNT; id++) {
+        int w = 0, h = 0, len = 0;
+        snprintf(path, sizeof path, ASSETS "fonts/%s.png", lume_font_name(id));
+        uint8_t* atlas = loadImageFile(path, &w, &h);
+        snprintf(path, sizeof path, ASSETS "fonts/%s.fnt", lume_font_name(id));
+        char* meta = readFile(path, &len);
+        if (atlas && meta) lume_add_font(id, atlas, w, h, meta, len); else printf("[lume] fonte ausente: %s\n", lume_font_name(id));
+        lume_png_free(atlas); free(meta);
+    }
+    { int w = 0, h = 0; uint8_t* p = loadImageFile(ASSETS "images/logo.png", &w, &h); if (p) { lume_set_logo(p, w, h); lume_png_free(p); } }
+    // 2.4.0: avatares do perfil (os mesmos desenhos do Lume desktop, em assets/images/avatar-*.png)
+    for (int i = 0; i < LUME_AVATAR_MAX; i++) { char f[160]; snprintf(f, sizeof f, ASSETS "images/avatar-%s.png", LUME_AVATAR_IDS[i]); int w = 0, h = 0; uint8_t* p = loadImageFile(f, &w, &h); if (p) { lume_set_avatar_art(i, p, w, h); lume_png_free(p); } }
+
+    // Primeira imagem o quanto antes (só precisa das fontes e do logo); o resto carrega com ela na tela.
+    lume_draw_loading("Lume Games", "Abrindo a sua biblioteca\xE2\x80\xA6");
+    presentRaw();
+    printf("[lume] %u ms: primeira imagem na tela\n", (unsigned)SDL_GetTicks());
+
+    // Pastas de dados (o pacote em /app0 é só leitura)
+    sceKernelMkdir(DATA_DIR, 0777);
+    sceKernelMkdir(COVER_DIR, 0777);
+    int migratedCovers = migrateLegacyCovers();
+    if (migratedCovers > 0) printf("[lume] %d capas migradas do cache antigo\n", migratedCovers);
+    // Não apague capas por causa de uma mudança de versão/formato. Os .img
+    // continuam compatíveis e preservar o cache é essencial em atualizações.
+    // Capas inválidas são removidas individualmente pela thread das capas (decodeOne).
+    sceKernelMkdir(COVER_MINI_DIR, 0777);   // 2.3.7: pôsteres 120x160 já reduzidos (abrem sem decodificar o PNG)
+    {
+        int ml = 0; char* mv = readFile(SYNC_MARK, &ml);
+        if (mv && (ml <= 0 || strncmp(mv, COVER_CACHE_FORMAT, strlen(COVER_CACHE_FORMAT)) != 0))
+            printf("[lume] marcador antigo de capas preservado; reutilizando arquivos existentes\n");
+        free(mv);
+    }
+
+    // Catálogo: cópia baixada da última vez, ou a que vem no pacote
+    // O resolver dos consoles precisa existir antes de ler o archive-roms.json.
+    // Sem isso, todas as ROMs embutidas eram descartadas como "console desconhecido".
+    lume_retro_register();
+    lume_set_rom_resolver(lume_retro_sys_for);
+    { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
+    lume_begin_catalog();
+    for (int f = 0; f < NFEEDS; f++) {
+        int len = 0; char* json = nullptr;
+        snprintf(path, sizeof path, DATA_DIR "/%s", FEEDS[f].name); json = readFile(path, &len);
+        if (!json) { snprintf(path, sizeof path, ASSETS "misc/%s", FEEDS[f].name); json = readFile(path, &len); }
+        if (json) { int n = lume_add_feed(json, len, FEEDS[f].kind); printf("[lume] %s: %d itens (%s)\n", FEEDS[f].name, n, path); free(json); }
+    }
+    // Listas de ROMs ficam fora desta build temporária.
+#if !LUME_CLEAN_BUILD
+    sceKernelMkdir(ROM_LISTS_DIR, 0777);
+    { int nr = 0, nl = loadRomLists(&nr); char li[160];
+      if (nl) snprintf(li, sizeof li, "%d %s  \xE2\x80\xA2  %d ROMs", nl, nl == 1 ? "lista" : "listas", nr); else snprintf(li, sizeof li, "Cruz adiciona um link");
+      lume_lists_info(li); }
+#else
+    lume_lists_info("Desativado nesta build de manutenção");
+#endif
+    printf("[lume] %u ms: catalogo lido\n", (unsigned)SDL_GetTicks());
+    // seus backups em /data/lume/roms/<console> (e pendrive): só a contagem por console. Os jogos de cada
+    // console entram quando ele é aberto no modo emulador (loadConsoleRoms).
+    int roms = recountLibrary();
+    printf("[lume] %u ms: biblioteca: %d jogos (contagem; carregados por console)\n", (unsigned)SDL_GetTicks(), roms);
+    int count = lume_end_catalog();
+
+    // Capas já salvas: entram aos poucos depois que a tela aparece (decodificar todas de uma vez é o
+    // que mais atrasava a abertura); as que faltam viram tarefas de download.
+    loadCapasIndex();   // 2.4.1: pacote de capas embutido (assets/misc/capas.pak), se vier no app
+    int cached = 0;
+    for (int i = 0; i < count; i++) {
+        const char* key = lume_cover_key(i); if (!key[0]) continue;
+        snprintf(path, sizeof path, COVER_DIR "/%s", key);
+        if (fileExists(path) || capasHas(i)) { cached++; continue; }
+    }
+    // Não agenda o catálogo inteiro: a primeira janela é suficiente para a
+    // tela inicial; as demais entram quando o usuário rolar a grade.
+    startCoverDecoder();
+    queueInitialCoverJobs();
+    queueAllMissingCoverJobs();
+    // Tela cheia de "Preparando sua biblioteca" só na primeira abertura de verdade (não a cada versão).
+    int markLen = 0; char* mark = readFile(SYNC_MARK, &markLen);
+    bool firstRun = !mark;
+    free(mark);
+    printf("[lume] catalogo %d itens, %d capas em cache, %d para baixar, primeira vez: %d\n", count, cached, nJobs, firstRun ? 1 : 0);
+
+    int mode = (firstRun && nJobs > 0) ? 1 : 2;
+    lume_sync_state(mode, 0, nJobs, 0, "Lendo o catálogo\xE2\x80\xA6");
+    present();
+    printf("[lume] %u ms: interface na tela\n", (unsigned)SDL_GetTicks());
+    startWorker();
+
+    if (!padInit()) {
+        printf("[lume] usando o controle pelo SDL\n");
+        if (userId < 0) sceUserServiceGetInitialUser(&userId);
+        SDL_InitSubSystem(SDL_INIT_JOYSTICK);
+        if (SDL_NumJoysticks() > 0) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
+    }
+    lume_retro_setup(padHandle, userId, presentRaw);
+    lume_retro_set_window(window);
+    { // jogos na rede (/data/lume-retro/rede.txt): mesmo cliente HTTPS dos downloads, com tempo limite
+        LumeNet nb; memset(&nb, 0, sizeof nb);
+        nb.connect = ps4ConnectTO; nb.read = ps4Read; nb.write = ps4Write; nb.close = ps4Close; nb.entropy = ps4Entropy; nb.now = ps4Now;
+        lume_retro_set_net(&nb, httpInit);
+#if !LUME_CLEAN_BUILD
+        if (lume_retro_net_start()) printf("[lume] jogos na rede: buscando a lista no servidor\n");
+#endif
+        // nuvem de saves (conta Lume): sincroniza ao abrir, em segundo plano
+        lume_cloud_setup(&nb, httpInit);
+        lume_cloud_sync_start(1);
+    }
+
+    // Downloads: pasta do Package Installer, histórico salvo e a thread que baixa/instala
+    dlMtx = SDL_CreateMutex();
+    torrentMtx = SDL_CreateMutex();
+    choosePkgDir();
+    loadHistory();
+    syncDownloadsToUi();
+    // Três slots de PKG: cada worker reserva um item da fila sob dlMtx.
+    // A fila pode acumular até MAX_PKG_WAITING itens aguardando; ao terminar
+    // um worker, o próximo item sobe automaticamente.
+    if (!SDL_CreateThread(dlWorker, "lume-dl-1", nullptr)) printf("[lume] thread de download 1: %s\n", SDL_GetError());
+    if (!SDL_CreateThread(dlWorker, "lume-dl-2", nullptr)) printf("[lume] thread de download 2: %s\n", SDL_GetError());
+    if (!SDL_CreateThread(dlWorker, "lume-dl-3", nullptr)) printf("[lume] thread de download 3: %s\n", SDL_GetError());
+    if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
+#if !LUME_CLEAN_BUILD
+    if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
+#endif
+    // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
+    // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
+    startUpdateThread();
+    uint32_t lastSave = SDL_GetTicks();
+
+    uint32_t last = SDL_GetTicks();
+    bool workerReported = false;
+    // Atualizar biblioteca (Quadrado em Emuladores, ROM baixada, lista do servidor): conta de novo as pastas
+    // (cards) e, se um console está aberto, relê só os jogos dele. As capas vêm pela janela visível.
+    auto refreshLibrary = [&](bool announce) -> int {
+        int total = recountLibrary();
+        int shown = emuSys >= 0 ? loadConsoleRoms(emuSys, false) : total;
+        lume_library_updated();
+        char msg[160];
+        if (emuSys >= 0) snprintf(msg, sizeof msg, "%s: %d %s", lume_sys_name(emuSys), shown, shown == 1 ? "jogo" : "jogos");
+        else snprintf(msg, sizeof msg, "Biblioteca atualizada: %d %s", total, total == 1 ? "jogo" : "jogos");
+        if (announce) lume_toast(msg);
+        printf("[lume] biblioteca atualizada: %d jogos no total\n", total);
+        return total;
+    };
+    for (;;) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_JOYDEVICEADDED && padHandle < 0 && !sdlPad) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
+            if (padHandle < 0) sdlPadEvent(e);
+        }
+        if (padHandle >= 0) padPoll();
+
+        // capas que acabaram de chegar
+        int ready[64]; int nr = 0; char status[160];
+        SDL_LockMutex(mtx);
+        while (nReady > 0 && nr < 64) ready[nr++] = readyQ[--nReady];
+        int done = wDone, total = wTotal, failed = wFailed, finished = wFinished, netFail = wNetFail, newItems = wNewItems;
+        snprintf(status, sizeof status, "%s", wStatus);
+        SDL_UnlockMutex(mtx);
+        // 2.3.7: a capa que acabou de baixar vai para a thread das capas; aqui só entram as já decodificadas
+        for (int i = 0; i < nr; i++) { if (ready[i] >= 0 && ready[i] < DEC_CAP) decMissAt[ready[i]] = 0; if (lume_cover_wanted(ready[i])) requestCover(ready[i]); }
+        pumpCovers(3);
+        int req = lume_sync_request();
+        if (mode == 1 && req == 1) mode = 2;                       // pular: segue em segundo plano
+        if (mode == 3 && req == 2) { if (worker) SDL_WaitThread(worker, nullptr); worker = nullptr; mode = 1; workerReported = false; startWorker(); continue; }
+        else if (mode == 3 && req == 1) mode = 0;                  // continuar sem capas (tenta de novo na próxima)
+
+        if (finished && !workerReported && (mode == 1 || mode == 2)) {
+            workerReported = true;
+            bool gotSomething = (done - failed) > 0 || nJobs == 0;
+            if (mode == 1 && netFail && !gotSomething) mode = 3;
+            else {
+                if (!netFail) { FILE* m = fopen(SYNC_MARK, "wb"); if (m) { fputs(COVER_CACHE_FORMAT "\n", m); fclose(m); } }
+                if (mode == 2 && newItems > 0) {
+                    char msg[120]; snprintf(msg, sizeof msg, "%d %s no catálogo; aparecem na próxima abertura", newItems, newItems == 1 ? "item novo" : "itens novos");
+                    lume_toast(msg);
+                }
+                mode = 0;
+            }
+        }
+        lume_sync_state(mode, done, total, failed, status);
+
+        // pedidos da interface (baixar, cancelar, instalar, excluir PKG...) e estado dos downloads
+        int game = -1, act;
+        bool played = false;
+        while ((act = lume_take_action(&game)) != LUME_ACT_NONE) {
+            if (act == LUME_ACT_PLAY && !lume_game_is_rom(game) && lume_game_is_romdl(game)) { // ROM baixada pela fila
+                int g2 = libGameForRomDl(game);
+                // biblioteca sob demanda: o console da ROM pode não estar carregado; carrega só ele
+                if (g2 < 0 && lume_game_sys(game) >= 0) { loadConsoleRoms(lume_game_sys(game), true); g2 = libGameForRomDl(game); }
+                if (g2 >= 0) { playGame(g2); played = true; }
+                else lume_toast("O jogo ainda não apareceu na biblioteca. Veja o arquivo em Downloads.");
+            }
+            else if (act == LUME_ACT_PLAY) { if (lume_game_is_rom(game)) { playGame(game); played = true; } }
+            // modo emulador (aba Emuladores em tela cheia)
+            else if (act == LUME_ACT_EMU_ENTER) {   // as capas da Loja saem da memória (o cache em disco fica)
+                unloadConsoleRoms(); forgetCoverJobs(0); decFlush(false); lume_release_covers(); emuActive = 1;
+                printf("[lume] modo emulador: capas da Loja liberadas\n");
+            }
+            else if (act == LUME_ACT_EMU_LEAVE) {   // os jogos do console saem; a Loja recarrega a janela visível
+                unloadConsoleRoms(); decFlush(false); lume_release_covers(); emuActive = 0;
+                printf("[lume] modo emulador: saiu (a Loja recarrega as capas da tela)\n");
+            }
+            else if (act == LUME_ACT_CONSOLE_OPEN) { loadConsoleRoms(game, true); played = true; }
+            else if (act == LUME_ACT_CONSOLE_CLOSE) { unloadConsoleRoms(); decFlush(false); lume_release_covers(); lume_library_updated(); }
+            else if (act == LUME_ACT_REFRESH_LIB) {
+                refreshLibrary(true);
+#if !LUME_CLEAN_BUILD
+                lume_retro_net_start();   // e relê o servidor em segundo plano
+#endif
+            }
+            else if (act == LUME_ACT_SEARCH) { openSearchKeyboard(); played = true; }
+            else if (act == LUME_ACT_LAUNCH) launchApp(game);
+#if !LUME_CLEAN_BUILD
+            else if (act == LUME_ACT_CLOUD && game == 3) { openListKeyboard(); played = true; } // Listas de ROMs
+#endif
+            else if ((act == LUME_ACT_DOWNLOAD || act == LUME_ACT_RETRY) && !lume_cloud_linked()) {
+                // A conta Lume é obrigatória para que o usuário saiba como autorizar
+                // o relay do Archive antes de iniciar uma fila de downloads.
+                lume_account_prompt(1);
+                lume_toast("Conecte ou crie sua conta Lume para baixar");
+            }
+            else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
+            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
+                if (updateState.installed) lume_toast("A versão nova já foi instalada. Feche o Lume e abra de novo.");
+                else if (updateState.ready && !updateState.installing) lume_update_prompt(updateState.version, updateState.notes);
+                else if (updateState.installing || updateState.downloading || updateState.checking || !updateState.done) { char m[260]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", updateState.note[0] ? updateState.note : "Procurando atualização…"); SDL_UnlockMutex(dlMtx); lume_toast(m); }
+                else { if (updateState.failed && updateState.note[0]) printf("[lume] atualizacao anterior: %s\n", updateState.note); startUpdateThread(true); lume_toast("Procurando atualização…"); }
+            }
+            else if (act == LUME_ACT_PROFILE && game >= 0 && game < LUME_AVATAR_MAX) { snprintf(profPending, sizeof profPending, "lume-%s", LUME_AVATAR_IDS[game]); profNextAt = 0; }
+            else if (act == LUME_ACT_CLOUD) cloudAction(game);
+            else if (act == LUME_ACT_PAIR_CANCEL) { lume_cloud_pair_cancel(); pairing = false; }
+            else handleAction(act, game);
+        }
+        if (played) last = SDL_GetTicks();
+        // Rolagem/filtro pode revelar capas que ainda não estavam na janela
+        // inicial. Agenda essas capas e reinicia apenas a thread de sincronização
+        // (sem reconstruir o catálogo nem bloquear a interface).
+        {
+            static uint32_t lastPrefetch = 0;
+            // 2.3.7: pedir capas ficou barato (a leitura é na thread das capas), então pede com mais frequência
+            if (SDL_GetTicks() - lastPrefetch > 100) {
+                lastPrefetch = SDL_GetTicks();
+                queueVisibleCoverJobs();
+                queueDownloadCoverJobs();
+                int added = coverJobsAdded; coverJobsAdded = 0;   // capas sem arquivo que viraram tarefa (pumpCovers)
+                if (added > 0 && wFinished) {
+                    if (worker) SDL_WaitThread(worker, nullptr);
+                    worker = nullptr; workerReported = false; mode = 2; startCoverThreadOnly();
+                }
+            }
+        }
+        // nuvem: tela do código, fim de sincronização e o texto em Configurações
+        if (pairing) {
+            static char code[16], url[200], st[200]; static uint8_t qr[177 * 177]; int qn = 0;
+            int ps = lume_cloud_pair_state(code, sizeof code, url, sizeof url, qr, &qn, st, sizeof st);
+            if (ps == 2) { pairing = false; lume_pair_hide(); lume_toast("Conta Lume conectada"); lume_cloud_sync_start(0); profNextAt = 0; }
+            else if (ps < 0) { pairing = false; lume_pair_hide(); lume_account_prompt(1); lume_toast(st[0] ? st : "Não foi possível iniciar o login. Tente novamente."); }
+            else lume_pair_show(code, url, qr, qn, st);
+        }
+        { char m[260]; if (lume_cloud_poll(m, sizeof m) && m[0]) lume_toast(m); }
+        { static uint32_t lastInfo = 0; if (SDL_GetTicks() - lastInfo > 1000) { lastInfo = SDL_GetTicks(); char sst[160]; lume_cloud_status(sst, sizeof sst);
+            // 2.4.0: perfil (apelido e avatar) da conta; o e-mail não aparece mais na tela
+            bool linked = lume_cloud_linked() != 0;
+            // no modo emulador nada de rede extra: o perfil espera a volta para a Loja (o avatar escolhido fica guardado)
+            if (linked && !emuActive && !lume_cloud_profile_busy() && (profPending[0] || SDL_GetTicks() >= profNextAt)) {
+                if (lume_cloud_profile_refresh(profPending[0] ? profPending : nullptr)) { profPending[0] = 0; profNextAt = SDL_GetTicks() + 10 * 60 * 1000; }
+            }
+            char nick[64], av[40]; lume_cloud_profile_get(nick, sizeof nick, av, sizeof av);
+            int avi = -1; for (int i = 0; i < LUME_AVATAR_MAX; i++) { char id[48]; snprintf(id, sizeof id, "lume-%s", LUME_AVATAR_IDS[i]); if (!strcmp(av, id)) avi = i; }
+            if (!profPending[0] && !lume_cloud_profile_busy()) lume_profile_info(linked, nick, avi);
+            lume_cloud_info(linked ? (nick[0] ? nick : "Conectada") : "Entrar ou criar conta", sst); } }
+        // Convite da conta Lume: uma vez por abertura, com a interface já na tela, se não houver conta
+        // (e a pessoa não tiver escolhido "não perguntar de novo").
+        { static bool asked = false; static uint32_t readyAt = 0;
+          if (!asked && mode != 1 && mode != 3 && !pairing) {
+              if (!readyAt) readyAt = SDL_GetTicks();
+              else if (SDL_GetTicks() - readyAt > 2500) { asked = true; if (!lume_cloud_linked()) lume_account_prompt(1); }
+          } }
+        { char nm[200]; if (lume_retro_net_poll(nm, sizeof nm)) {
+            refreshLibrary(false);
+            char msg[260]; int nn = lume_retro_net_count();
+            if (nn) snprintf(msg, sizeof msg, "Servidor: %d jogos na rede", nn); else snprintf(msg, sizeof msg, "Servidor: %s", nm[0] ? nm : "nenhum jogo encontrado");
+            lume_toast(msg);
+        } }
+        if (romLibDirty) { // fila de ROMs: um jogo ficou pronto (ou foi excluído): relê as pastas
+            romLibDirty = 0; char m[300]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", romReadyMsg); romReadyMsg[0] = 0; SDL_UnlockMutex(dlMtx);
+            refreshLibrary(false);
+            if (m[0]) lume_toast(m);
+        }
+        syncDownloadsToUi();
+        // Atualização online: a janela "Instalar agora" aparece uma vez, quando o PKG já está baixado e
+        // conferido e não há outra janela aberta (login da conta). Depois fica em Configurações.
+        if (updateState.ready && !updateState.prompted && !updateState.installing && !pairing && !lume_account_prompt_open()) {
+            updateState.prompted = 1; updateState.notified = 1;
+            lume_update_prompt(updateState.version, updateState.notes);
+        } else if (updateState.failed && !updateState.notified && updateManual) {
+            updateState.notified = 1;   // só avisa a falha quando a pessoa pediu; ao abrir, falha é silenciosa
+            char m[260]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", updateState.note); SDL_UnlockMutex(dlMtx);
+            lume_toast(m[0] ? m : "Não foi possível procurar a atualização agora");
+        } else if (updateState.current && !updateState.notified && updateManual) {
+            updateState.notified = 1; lume_toast("Você já está na versão mais recente do Lume Games");
+        }
+        updatePollInstall();
+        { char row[120]; updateRowText(row, sizeof row); lume_update_info(row); }
+        if (dlDirty && SDL_GetTicks() - lastSave > 1000) { dlDirty = 0; saveHistory(); lastSave = SDL_GetTicks(); }
+        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n); }
+
+        uint32_t now = SDL_GetTicks();
+        int dt = (int)(now - last); last = now;
+        if (lume_tick(dt)) present();
+        else SDL_Delay(8);
+    }
+    return 0;
+}
