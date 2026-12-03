@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#07101f">
+  <meta name="description" content="Seu catálogo de homebrew e emuladores para PS4.">
+  <title>Lume Homebrew</title>
+  <link rel="icon" href="lume.png">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="density.css">
+    <link rel="stylesheet" href="shell.css">
+</head>
+<body class="gate-on">
+  <section id="loginGate" class="login-gate" aria-labelledby="gateTitle">
+    <div class="gate-card">
+      <img class="gate-logo" src="lume.png" alt="" width="72" height="72">
+      <span class="dialog-kicker">LUME HOMEBREW</span>
+      <h1 id="gateTitle">Entre na sua conta Lume</h1>
+      <p class="dialog-intro" id="gateIntro">É a mesma conta do PS4. Você entra uma vez neste PC e seus saves ficam guardados na nuvem.</p>
+      <div id="gateLoading" class="gate-loading" role="status">Carregando…</div>
+      <div id="gateBody" hidden>
+        <div class="invite-tabs" role="tablist" aria-label="Conta Lume">
+          <button type="button" role="tab" class="invite-tab focusable active" data-gate-tab="login" aria-selected="true">Entrar</button>
+          <button type="button" role="tab" class="invite-tab focusable" data-gate-tab="register" aria-selected="false">Criar conta</button>
+        </div>
+        <form id="gateForm" class="cloud-form" novalidate>
+          <label class="settings-field"><span>E-mail</span><input id="gateEmail" class="focusable cloud-input" type="email" autocomplete="username" required></label>
+          <label class="settings-field"><span>Senha (8 caracteres ou mais)</span><input id="gatePassword" class="focusable cloud-input" type="password" autocomplete="current-password" minlength="8" required></label>
+          <label class="settings-field" id="gateConfirmField" hidden><span>Repita a senha</span><input id="gatePassword2" class="focusable cloud-input" type="password" autocomplete="new-password" minlength="8"></label>
+          <button id="gateSubmit" class="primary-button wide focusable" type="submit">Entrar</button>
+        </form>
+        <div id="gateMessage" class="status-message cloud-message" role="status"></div>
+        <small>A senha não fica guardada no PC. No controle, Cruz/A abre o teclado na tela.</small>
+      </div>
+    </div>
+  </section>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <header class="topbar">
+    <a class="brand" tabindex="-1" href="#inicio" aria-label="Lume Homebrew — início">
+      <img class="lume-mark" src="lume.png" alt="" width="38" height="38">
+      <span><b>LUME</b> HOMEBREW</span>
+    </a>
+    <nav class="nav" aria-label="Navegação principal">
+      <span class="shoulder" aria-hidden="true" title="L1 no controle · Ctrl+Shift+Tab no teclado">L1</span>
+      <button class="nav-link active" type="button" data-view="loja" tabindex="-1">Loja</button>
+      <button id="openContent" class="nav-link" type="button" data-view="games" tabindex="-1">Games</button>
+      <button id="openRoms" class="nav-link" type="button" data-view="roms" tabindex="-1">ROMs</button>
+      <button id="openDownloads" class="nav-link" type="button" data-view="downloads" tabindex="-1" aria-pressed="false">Downloads <span id="downloadIndicator" hidden aria-label="Transferência em andamento">●</span></button>
+      <button id="openRetro" class="nav-link" type="button" data-view="emuladores" tabindex="-1">Emuladores</button>
+      <button id="openCommunity" class="nav-link" type="button" data-view="comunidade" tabindex="-1">Comunidade <span id="communityBadge" class="nav-badge" hidden></span></button>
+      <button id="openSettings" class="nav-link" type="button" data-view="configuracoes" tabindex="-1">Configurações</button>
+      <span class="shoulder" aria-hidden="true" title="R1 no controle · Ctrl+Tab no teclado">R1</span>
+    </nav>
+    <div class="top-actions">
+      <button id="bigPictureBtn" class="bp-button" type="button" tabindex="-1" title="Modo Big Picture: tela cheia para usar com controle (Options/Start ou F11)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg><em>Big Picture</em></button>
+      <button id="updatePill" class="update-pill" type="button" tabindex="-1" hidden></button>
+      <button id="openFtp" class="ftp-button" tabindex="-1" title="FTP do PS4"><span class="connection-dot"></span><em class="label-long">FTP do PS4</em><em class="label-short">FTP</em></button>
+      <button id="openChiaki" class="ftp-button" tabindex="-1" title="Tela do PS4 (Remote Play) dentro do Lume"><span class="connection-dot"></span><em class="label-long">Conectar PS4</em><em class="label-short">PS4</em></button>
+      <button id="searchToggle" class="icon-button" tabindex="-1" aria-label="Pesquisar (Quadrado no controle · Ctrl+F)" title="Pesquisar (Quadrado no controle · Ctrl+F)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+      </button>
+      <!-- 2.5.0: sem "+ Adicionar"; a conta vira um avatar redondo (sem e-mail) que abre o perfil -->
+      <button id="accountChip" class="account-chip avatar-chip" type="button" tabindex="-1" title="Seu perfil" aria-label="Seu perfil"><span id="accountAvatar" class="avatar-round"></span><span class="account-dot" aria-hidden="true"></span><em id="accountChipText" hidden></em></button>
+    </div>
+  </header>
+
+  <main id="inicio">
+    <section id="hero" class="hero" aria-live="polite">
+      <div class="hero-copy">
+        <span class="eyebrow">SUA COLEÇÃO, DO SEU JEITO</span>
+        <h1>Homebrew e emuladores.<br><span>Sempre por perto.</span></h1>
+        <p>As listas de homebrew e emuladores para PS4 já vêm prontas. Baixe no PC ou envie direto ao PS4 por FTP.</p>
+        <div class="hero-actions">
+          <button id="learnMore" class="ghost-button focusable">Como funciona</button>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="console-shape"><span></span><span></span><span></span><span></span></div>
+        <div class="disc"></div>
+      </div>
+    </section>
+
+    <section id="library" class="library-section">
+      <div class="section-heading">
+        <div><span id="catalogKicker" class="kicker">LOJA</span><h2 id="catalogHeading">Loja</h2><p class="item-count tab-hint">L2/R2 (ou Page Up/Page Down) pulam de letra · Quadrado (ou Ctrl+F) busca</p></div>
+        <div class="library-tools">
+          <label id="searchBox" class="search-box open">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+            <input id="searchInput" class="focusable" type="search" aria-label="Buscar por nome" placeholder="Buscar por nome" autocomplete="off">
+          </label>
+          <span id="itemCount" class="item-count">0 itens</span>
+          <label class="density-control" title="Ajustar tamanho dos cards">
+            <span>Cards</span>
+            <input id="cardSize" type="range" min="160" max="300" step="10" value="205" aria-label="Tamanho dos cards">
+            <output id="cardSizeValue" for="cardSize">205px</output>
+          </label>
+        </div>
+      </div>
+      <div class="tab-toolbar" id="lojaToolbar">
+        <div id="lojaSections" class="filter-chips section-chips" role="toolbar" aria-label="Seções da Loja"></div>
+        <label class="sort-pill">Ordenar <select id="lojaSort" class="focusable" aria-label="Ordenar"></select></label>
+        <button id="toggleFilters" type="button" class="ghost-button focusable" aria-expanded="false">Mais filtros</button>
+      </div>
+      <p id="catalogSummary" class="catalog-summary" aria-live="polite">0 itens</p>
+      <div class="catalog-options" id="catalogOptions" hidden>
+        <label>Console <select id="catalogPlatform"><option value="all">Todos</option></select></label>
+        <label id="contentFilterLabel">Conteúdo <select id="catalogContent"><option value="all">Todos</option></select></label>
+        <label id="emulatorFilterLabel" hidden>Sistema emulado <select id="catalogTarget"><option value="all">Todos</option></select></label>
+        <label hidden>Categoria <select id="catalogCategory"><option value="loja">Loja</option><option value="filmes">Filmes</option></select></label>
+        <label>Ordenar <select id="catalogOrder"><option value="recent">Mais recentes</option><option value="az">Título A–Z</option><option value="za">Título Z–A</option><option value="size">Maior tamanho</option></select></label>
+        <label><input id="multipartOnly" type="checkbox"> Somente multipartes</label>
+        <span class="bulk-download-tools" role="toolbar" aria-label="Selecionar downloads">
+          <button id="selectVisible" type="button" class="ghost-button focusable">Selecionar visíveis</button>
+          <button id="clearSelection" type="button" class="ghost-button focusable">Limpar seleção</button>
+          <button id="queueSelected" type="button" class="primary-button focusable">Baixar selecionados</button>
+          <span id="selectionCount" class="item-count">0 selecionados</span>
+        </span>
+      </div>
+      <p id="noResults" class="empty-state" hidden>Nenhum item corresponde à busca e aos filtros.</p>
+      <div id="emptyState" class="empty-state">
+        <div class="empty-icon"><span></span><span></span><span></span></div>
+        <h3>Sua estante está pronta</h3>
+        <p>Cole uma URL ou identificador do Internet Archive para começar.</p>
+      </div>
+      <div id="grid" class="media-grid" aria-live="polite"></div>
+      <nav id="catalogPages" class="catalog-pages" aria-label="Páginas do catálogo" hidden>
+        <button id="catalogPrevious" type="button" class="ghost-button focusable">Anterior</button>
+        <span id="catalogPageLabel" class="item-count" aria-live="polite"></span>
+        <button id="catalogNext" type="button" class="ghost-button focusable">Próxima</button>
+      </nav>
+    </section>
+  </main>
+
+  <section id="retroPage" class="library-section retro-page" aria-labelledby="retroHeading" hidden>
+    <div class="emu-topbar">
+      <button id="emuExit" type="button" class="ghost-button focusable">‹ Sair do modo emulação</button>
+      <span class="emu-mode-label">MODO EMULAÇÃO</span>
+      <span class="emu-mode-help">Bola/B ou Esc volta · L1/R1 trocam de aba</span>
+    </div>
+    <div class="section-heading">
+      <div><span id="emuKicker" class="kicker">EMULADORES</span><h2 id="retroHeading">Emuladores</h2><p id="emuIntro" class="item-count retro-intro">Escolha um console para ver e jogar os seus backups aqui mesmo no PC. O Lume não baixa jogos: coloque os arquivos na pasta de cada console.</p></div>
+      <div class="library-tools">
+        <span id="retroCount" class="item-count">0 jogos</span>
+      </div>
+    </div>
+    <div class="catalog-options retro-options">
+      <button id="retroScan" type="button" class="primary-button focusable">Escanear pasta ou disco</button>
+      <button id="retroSources" type="button" class="ghost-button focusable">Pastas escaneadas</button>
+      <button id="retroRefresh" type="button" class="ghost-button focusable">Atualizar biblioteca</button>
+      <button id="retroOpenFolder" type="button" class="ghost-button focusable">Abrir pasta das ROMs</button>
+      <button id="retroPickRoot" type="button" class="ghost-button focusable">Trocar pasta</button>
+      <button id="retroCredits" type="button" class="ghost-button focusable">Créditos das fotos</button>
+      <span id="retroRoot" class="item-count retro-root"></span>
+    </div>
+    <div class="retro-cloud" id="cloudBar">
+      <span class="cloud-dot" id="cloudDot" aria-hidden="true"></span>
+      <div class="cloud-text"><strong id="cloudTitle">Saves na nuvem</strong><span id="cloudStatusText" class="item-count">Entre na conta Lume (a mesma do PS4) para levar seus saves entre o PS4 e o PC.</span></div>
+      <button id="cloudSyncNow" type="button" class="ghost-button focusable" hidden>Sincronizar agora</button>
+      <button id="cloudOpen" type="button" class="ghost-button focusable">Conta Lume</button>
+    </div>
+    <div id="retroEmpty" class="empty-state" hidden>
+      <div class="empty-icon"><span></span><span></span><span></span></div>
+      <h3>Nenhum jogo encontrado</h3>
+      <p>Copie seus backups para a pasta de cada console (nes, snes, n64, gba, megadrive, ps1, ps2, gamecube...) e clique em Atualizar biblioteca.</p>
+      <button class="primary-button focusable" data-retro-open>Abrir pasta das ROMs</button>
+    </div>
+    <div id="emuFilters" class="filter-chips" role="toolbar" aria-label="Mostrar consoles"></div>
+    <div id="emuConsoles" class="console-grid" aria-label="Consoles"></div>
+    <div id="emuConsoleView" hidden>
+      <div class="console-bar">
+        <button id="emuBack" type="button" class="ghost-button focusable">‹ Consoles</button>
+        <span id="emuConsoleInfo" class="item-count console-bar-title"></span>
+        <label class="search-box open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg><input id="retroSearch" class="focusable" type="search" aria-label="Buscar jogo" placeholder="Buscar jogo" autocomplete="off"></label>
+        <button id="emuConsoleFolder" type="button" class="ghost-button focusable">Abrir pasta</button>
+      </div>
+      <div id="emuConsoleNote" class="console-note" hidden></div>
+      <p id="emuConsoleEmpty" class="empty-state" hidden></p>
+      <div id="retroGrid" class="media-grid" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="contentPage" class="library-section content-page" aria-labelledby="contentHeading" hidden>
+    <div class="section-heading">
+      <div><span id="contentKicker" class="kicker">GAMES</span><h2 id="contentHeading">Games</h2><p id="contentIntro" class="item-count retro-intro">O que você já baixou da Loja.</p></div>
+      <div class="library-tools">
+        <label class="search-box open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg><input id="contentSearch" class="focusable" type="search" aria-label="Buscar nos seus conteúdos" placeholder="Buscar" autocomplete="off"></label>
+        <span id="contentCount" class="item-count">0 itens</span>
+      </div>
+    </div>
+    <div class="tab-toolbar">
+      <div id="contentFilters" class="filter-chips" role="toolbar" aria-label="Seções"></div>
+      <label class="sort-pill">Ordenar <select id="contentSort" class="focusable" aria-label="Ordenar"><option value="az">A–Z</option><option value="za">Z–A</option><option value="size">Maior tamanho</option></select></label>
+    </div>
+    <div id="contentEmpty" class="empty-state" hidden>
+      <div class="empty-icon"><span></span><span></span><span></span></div>
+      <h3>Nada aqui ainda</h3>
+      <p>Coloque seus jogos na pasta de cada console (aba Emuladores) ou baixe homebrew na Loja: tudo o que você tem aparece aqui.</p>
+    </div>
+    <div id="contentGrid" class="media-grid" aria-live="polite"></div>
+  </section>
+
+  <section id="favoritesPage" class="library-section favorites-page" aria-labelledby="favoritesHeading" hidden>
+    <div class="section-heading">
+      <div><span class="kicker">SUA COLEÇÃO</span><h2 id="favoritesHeading">Favoritos</h2><p class="item-count retro-intro">Seus jogos salvos, separados por plataforma e emulador.</p></div>
+      <div class="library-tools"><span id="favoritesTotal" class="item-count">0 itens</span></div>
+    </div>
+    <div id="favoritesEmpty" class="empty-state" hidden>
+      <div class="empty-icon"><span></span><span></span><span></span></div>
+      <h3>Nenhum favorito ainda</h3>
+      <p>Use a estrela nos cards para guardar jogos, ROMs e homebrew nesta lista.</p>
+    </div>
+    <div id="favoritesGroups" class="favorites-groups" aria-live="polite"></div>
+  </section>
+
+  <section id="ftpPage" class="library-section ftp-page" aria-labelledby="ftpHeading" hidden>
+    <div class="section-heading">
+      <div><span class="kicker">PS4 · FTP</span><h2 id="ftpHeading">FTP do PS4</h2><p class="item-count retro-intro">Arraste arquivos entre o PC e o PS4, como no FileZilla. Ative o servidor FTP no PS4 (GoldHEN, etaHEN ou outro) e informe o IP mostrado na tela.</p></div>
+    </div>
+    <form id="ftpConnectForm" class="ftp-connect">
+      <label>IP do PS4<input id="ftpmHost" class="focusable" placeholder="192.168.0.120" autocomplete="off" required></label>
+      <label class="small">Porta<input id="ftpmPort" class="focusable" inputmode="numeric" value="2121"></label>
+      <label>Usuário<input id="ftpmUser" class="focusable" value="anonymous"></label>
+      <label>Senha<input id="ftpmPassword" class="focusable" type="password"></label>
+      <button id="ftpmConnect" class="primary-button focusable" type="submit">Conectar</button>
+      <span id="ftpmStatus" class="ftp-status"><i></i><em>Desconectado</em></span>
+    </form>
+    <div class="ftp-panes">
+      <section class="ftp-pane" data-side="local" aria-label="Este PC">
+        <header><strong>Este PC</strong><div class="ftp-places" id="ftpLocalPlaces"></div></header>
+        <form class="ftp-path" data-path-form="local"><button type="button" class="ghost-button" data-up="local" title="Pasta acima">↑</button><input id="ftpLocalPath" aria-label="Pasta do PC"><button type="button" class="ghost-button" data-refresh="local" title="Atualizar">⟳</button></form>
+        <div class="ftp-table" id="ftpLocalTable" tabindex="0"></div>
+        <footer class="ftp-tools">
+          <button type="button" class="primary-button" data-do="upload">Enviar ao PS4 →</button>
+          <button type="button" class="ghost-button" data-do="local-mkdir">Nova pasta</button>
+          <button type="button" class="ghost-button" data-do="local-rename">Renomear</button>
+          <button type="button" class="ghost-button" data-do="local-trash">Excluir</button>
+          <button type="button" class="ghost-button" data-do="local-open">Abrir no Explorer</button>
+          <span class="ftp-info" id="ftpLocalInfo"></span>
+        </footer>
+      </section>
+      <section class="ftp-pane" data-side="remote" aria-label="PS4">
+        <header><strong>PS4</strong><div class="ftp-places" id="ftpRemotePlaces"></div></header>
+        <form class="ftp-path" data-path-form="remote"><button type="button" class="ghost-button" data-up="remote" title="Pasta acima">↑</button><input id="ftpRemotePath" aria-label="Pasta do PS4" value="/data/pkg"><button type="button" class="ghost-button" data-refresh="remote" title="Atualizar">⟳</button></form>
+        <div class="ftp-table" id="ftpRemoteTable" tabindex="0"></div>
+        <footer class="ftp-tools">
+          <button type="button" class="primary-button" data-do="download">← Baixar no PC</button>
+          <button type="button" class="ghost-button" data-do="remote-mkdir">Nova pasta</button>
+          <button type="button" class="ghost-button" data-do="remote-rename">Renomear</button>
+          <button type="button" class="ghost-button" data-do="remote-delete">Excluir</button>
+          <span class="ftp-info" id="ftpRemoteInfo"></span>
+        </footer>
+      </section>
+    </div>
+    <section class="ftp-queue" aria-label="Fila de transferências">
+      <header><strong>Fila de transferências</strong><label class="ftp-overwrite"><input type="checkbox" id="ftpOverwrite"> Substituir se já existir</label><span id="ftpQueueSummary" class="item-count"></span><button type="button" class="ghost-button" id="ftpCancelAll">Cancelar tudo</button><button type="button" class="ghost-button" id="ftpClearDone">Limpar concluídas</button></header>
+      <div id="ftpQueueList" class="ftp-queue-list"><p class="item-count">Nada na fila. Selecione arquivos e use "Enviar ao PS4 →" ou "← Baixar no PC" (ou arraste de um lado para o outro).</p></div>
+    </section>
+  </section>
+
+  <!-- 2.2.0: Remote Play dentro do Lume (motor chiaki-ng, AGPL-3.0) -->
+  <!-- 2.5.0: Comunidade (usuários do Lume) e mensagens -->
+  <section id="communityPage" class="library-section community-page" aria-labelledby="communityHeading" hidden>
+    <div class="section-heading">
+      <div><span class="kicker">LUME · COMUNIDADE</span><h2 id="communityHeading">Comunidade</h2><p class="item-count">Salas de bate-papo da galera do Lume. Entre numa sala e converse; clique em alguém para falar no privado.</p></div>
+      <div class="community-tools">
+        <button type="button" id="communityRulesOpen" class="ghost-button focusable">Regras</button>
+        <button type="button" id="communityMod" class="primary-button focusable" hidden>Moderação <span id="modBadge" class="nav-badge" hidden></span></button>
+        <button type="button" id="communityProfile" class="ghost-button focusable">Meu perfil</button>
+      </div>
+    </div>
+    <div id="communityNotice" class="community-notice" hidden></div>
+    <!-- 2.6.0: regras da Comunidade (aceitar uma vez antes de participar) -->
+    <section id="communityRules" class="community-rules" hidden aria-labelledby="rulesHeading">
+      <span class="kicker">ANTES DE ENTRAR</span><h3 id="rulesHeading">Regras da Comunidade</h3>
+      <ol id="rulesList"></ol>
+      <p class="item-count">A moderação do Lume pode apagar mensagens, silenciar ou banir quem não seguir as regras.</p>
+      <div class="dialog-button-row"><button type="button" id="rulesAccept" class="primary-button focusable">Li e aceito as regras</button></div>
+    </section>
+    <div class="community-layout irc">
+      <aside class="community-side" aria-label="Salas e conversas">
+        <h3>Salas oficiais</h3>
+        <div id="roomsOfficial" class="room-list"></div>
+        <h3>Salas da galera <button type="button" id="roomCreateOpen" class="link-button" title="Criar uma sala">+ Criar sala</button></h3>
+        <form id="roomCreateForm" class="room-create" hidden><input id="roomCreateName" class="focusable" maxlength="32" placeholder="Nome da sala" autocomplete="off"><input id="roomCreateTopic" class="focusable" maxlength="120" placeholder="Tema (opcional)" autocomplete="off"><div><button type="submit" class="primary-button focusable">Criar</button><button type="button" id="roomCreateCancel" class="ghost-button focusable">Cancelar</button></div></form>
+        <div id="roomsUser" class="room-list"><p class="item-count">Nenhuma sala criada ainda.</p></div>
+        <h3>Conversas privadas <span id="communityUnread" class="nav-badge" hidden></span></h3>
+        <div id="communityConvList" class="conv-list"><p class="item-count">Nenhuma conversa ainda.</p></div>
+      </aside>
+      <div class="community-main">
+        <section id="roomPanel" class="chat-panel room-panel" aria-label="Sala">
+          <header class="chat-head"><span class="room-hash">#</span><div class="chat-who"><strong id="roomName">Geral</strong><small id="roomTopic"></small></div><span class="rp-spacer"></span><button type="button" id="roomDelete" class="danger-button focusable" hidden>Apagar sala</button></header>
+          <div id="roomMessages" class="chat-messages room-messages" role="log" aria-live="polite"></div>
+          <form id="roomForm" class="chat-form"><button type="button" class="emoji-open ghost-button focusable" data-emoji-for="roomInput" title="Emojis">😀</button><textarea id="roomInput" class="focusable" rows="2" maxlength="500" placeholder="Mensagem para a sala… (Enter envia, Shift+Enter pula linha)"></textarea><button type="submit" class="primary-button focusable">Enviar</button></form>
+        </section>
+        <section id="chatPanel" class="chat-panel" hidden aria-label="Conversa privada">
+          <header class="chat-head"><button type="button" id="chatBack" class="ghost-button focusable" title="Voltar para a sala">‹</button><span id="chatAvatar" class="avatar-round big"></span><div class="chat-who"><strong id="chatName"></strong><small id="chatMeta"></small></div><span class="rp-spacer"></span><button type="button" id="chatReport" class="ghost-button focusable">Denunciar</button><button type="button" id="chatBlock" class="danger-button focusable">Bloquear</button></header>
+          <div id="chatMessages" class="chat-messages" role="log" aria-live="polite"></div>
+          <form id="chatForm" class="chat-form"><button type="button" class="emoji-open ghost-button focusable" data-emoji-for="chatInput" title="Emojis">😀</button><textarea id="chatInput" class="focusable" rows="2" maxlength="1000" placeholder="Escreva uma mensagem… (Enter envia, Shift+Enter pula linha)"></textarea><button type="submit" class="primary-button focusable">Enviar</button></form>
+        </section>
+        <div id="emojiPicker" class="emoji-picker" hidden role="dialog" aria-label="Emojis"></div>
+      </div>
+      <aside class="community-here" aria-label="Na sala agora">
+        <h3>Na sala agora <span id="roomHereCount" class="item-count"></span></h3>
+        <div id="roomHere" class="here-list"></div>
+        <h3 class="here-all">Todo mundo <span id="usersCount" class="item-count"></span></h3>
+        <div id="communityUsers" class="here-list" aria-live="polite"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="rpPage" class="library-section rp-page" aria-labelledby="rpHeading" hidden>
+    <div class="section-heading rp-heading">
+      <div><span class="kicker">PS4 · REMOTE PLAY</span><h2 id="rpHeading">Conectar PS4</h2><p class="item-count retro-intro">A tela do PS4 aqui dentro do Lume. Use o controle do PS4 por USB/Bluetooth ou o teclado. PC e PS4 precisam estar na mesma rede.</p></div>
+    </div>
+    <form id="rpBar" class="rp-bar">
+      <label>IP do PS4<input id="rpHost" class="focusable" placeholder="192.168.0.120" autocomplete="off"></label>
+      <button id="rpSearch" class="primary-button focusable" type="submit">Procurar PS4</button>
+      <span id="rpStatus" class="ftp-status"><i></i><em>Procure o PS4 na rede.</em></span>
+    </form>
+    <div id="rpConsoles" class="rp-consoles" aria-live="polite"></div>
+    <div id="rpSession" class="rp-session" hidden>
+      <div class="rp-toolbar"><strong id="rpSessionTitle">PS4</strong><span id="rpSessionState" class="item-count"></span><span class="rp-spacer"></span><button type="button" id="rpFocus" class="ghost-button" title="Devolve o teclado e o controle para a tela do PS4">Teclado no PS4</button><button type="button" id="rpFull" class="ghost-button">Tela cheia</button><button type="button" id="rpStop" class="danger-button">Encerrar</button></div>
+      <div id="rpStage" class="rp-stage"><div class="rp-stage-msg"><span class="ftp-spinner"></span><span id="rpStageText">Abrindo…</span></div></div>
+    </div>
+    <p class="rp-legal">Imagem e controle pelo motor do <strong>chiaki-ng 1.10.1</strong> (software livre, licença GNU AGPL-3.0), incluído sem alterações. <button type="button" id="rpLicense" class="link-button">Licença e código-fonte</button></p>
+  </section>
+
+  <section id="settingsPage" class="library-section settings-page" aria-labelledby="settingsHeading" hidden>
+    <div class="section-heading">
+      <div><span class="kicker">CONFIGURAÇÕES</span><h2 id="settingsHeading">Configurações</h2><p class="item-count">Direcional ou setas: cima/baixo anda na coluna, esquerda/direita troca de coluna.</p></div>
+    </div>
+    <div id="settingsColumns" class="settings-columns">
+      <div class="settings-col" id="settingsColLeft">
+      <section class="source-settings" aria-labelledby="bpHeading" id="bigPictureSettings">
+        <h3 id="bpHeading">Modo Big Picture</h3>
+        <p class="item-count">Tela cheia com tudo maior, para jogar no sofá com controle, como um console. Entra e sai com Options/Start no controle ou F11.</p>
+        <div class="dialog-button-row"><button type="button" id="bpToggle" class="primary-button focusable">Entrar no Big Picture</button></div>
+        <label class="settings-check"><input id="bpAlways" type="checkbox"> Abrir o Lume sempre em Big Picture</label>
+        <label class="settings-check"><input id="bpOnPad" type="checkbox"> Entrar sozinho quando eu ligar um controle</label>
+      </section>
+      <section class="source-settings" aria-labelledby="updateHeading" id="updateSettings">
+        <h3 id="updateHeading">Atualizações</h3>
+        <p class="item-count">Versão instalada: <strong id="updateCurrent">—</strong> <span id="updateMode"></span></p>
+        <p id="updateStatus" class="item-count" role="status">O Lume procura atualizações sozinho ao abrir.</p>
+        <div class="progress-track" id="updateTrack" hidden><div id="updateBar"></div></div>
+        <div class="dialog-button-row"><button type="button" id="updateCheckNow" class="ghost-button focusable">Procurar agora</button><button type="button" id="updateInstallNow" class="primary-button focusable" hidden>Reiniciar e atualizar</button></div>
+      </section>
+      </div>
+      <div class="settings-col" id="settingsColRight">
+      <!-- 2.3.0: emuladores e núcleos (o que já existia espalhado pela aba Emuladores, reunido aqui) -->
+      <section class="source-settings" aria-labelledby="emuSettingsHeading" id="emuSettings">
+        <h3 id="emuSettingsHeading">Emuladores</h3>
+        <p class="item-count">Como você joga e qual motor cada console usa. Os emuladores de PC abrem a própria tela de configuração (vídeo, controles, pastas).</p>
+        <p class="settings-label">Jogar com</p>
+        <div class="filter-chips" id="emuSetControls"></div>
+        <p class="item-count" id="emuSetPad"></p>
+        <p class="settings-label">Pasta das ROMs</p>
+        <p class="item-count settings-path" id="emuSetRoot">—</p>
+        <div class="dialog-button-row"><button type="button" class="ghost-button focusable" data-emuset="open-root">Abrir pasta</button><button type="button" class="ghost-button focusable" data-emuset="pick-root">Trocar pasta</button></div>
+        <details class="emu-set-list" id="emuSetExternal" open><summary>Emuladores de PC <span class="item-count" id="emuSetExternalCount"></span></summary><div class="emu-set-rows" id="emuSetExternalRows"></div></details>
+        <details class="emu-set-list" id="emuSetCores"><summary>Núcleos dentro do Lume <span class="item-count" id="emuSetCoresCount"></span></summary><div class="emu-set-rows" id="emuSetCoresRows"></div></details>
+      </section>
+      <section class="source-settings" aria-labelledby="controlsHeading">
+        <h3 id="controlsHeading">Controle e teclado</h3>
+        <ul class="controls-help">
+          <li><b>L1 / R1</b> (Ctrl+Shift+Tab / Ctrl+Tab): trocar de aba</li>
+          <li><b>L2 / R2</b> (Page Up / Page Down): pular de letra</li>
+          <li><b>Quadrado / X</b> (Ctrl+F): buscar</li>
+          <li><b>Cruz / A</b> (Enter): abrir · <b>Bola / B</b> (Esc): voltar</li>
+          <li><b>Direcional</b> (setas): andar pelos itens. O cabeçalho só muda com L1/R1.</li>
+        </ul>
+      </section>
+      </div>
+    </div>
+  </section>
+
+  <section id="downloadsPage" class="library-section downloads-page" aria-labelledby="downloadsHeading" hidden>
+    <div class="section-heading">
+      <div><h2 id="downloadsHeading">Downloads</h2><p class="item-count">Acompanhe a transferência enquanto navega pelo catálogo.</p></div>
+      <button id="backToCatalog" type="button" class="ghost-button focusable" hidden>Voltar ao catálogo</button>
+    </div>
+    <nav class="downloads-tabs" aria-label="Área de downloads">
+      <button type="button" class="ghost-button focusable" data-download-tab="progress" aria-pressed="true">Em andamento</button>
+      <button type="button" class="ghost-button focusable" data-download-tab="library" aria-pressed="false">Minha Biblioteca</button>
+      <button type="button" class="ghost-button focusable" data-download-tab="history" aria-pressed="false">Histórico</button>
+    </nav>
+    <div id="downloadProgressPanel">
+    <section id="torrentQueueSection" class="torrent-queue-section" aria-labelledby="torrentQueueHeading">
+      <div class="queue-section-heading"><div><h3 id="torrentQueueHeading">Fila de torrents</h3><p class="item-count">Torrents ativos, pausados e concluídos nesta sessão.</p></div><button id="refreshTorrentQueue" type="button" class="ghost-button focusable">Atualizar</button></div>
+      <p id="torrentQueueEmpty" class="empty-state">Nenhum torrent na fila.</p>
+      <div id="torrentQueueCards" class="torrent-queue" aria-live="polite"></div>
+    </section>
+    <p id="downloadsEmpty" class="empty-state">Seus downloads e envios ao PS4 aparecem aqui.</p>
+    <section id="desktopQueueCards" class="desktop-queue" aria-live="polite"></section>
+    <article id="transferCard" class="transfer-card" hidden>
+      <h3 id="transferTitle"></h3>
+      <p id="transferSource" class="transfer-source" hidden></p>
+      <p id="transferPhase" role="status"></p>
+      <div id="transferTrack" class="progress-track" role="progressbar" aria-label="Progresso da etapa"><div id="transferBar"></div></div>
+      <div class="transfer-metrics"><strong id="transferPercent"></strong><span id="transferBytes"></span><span id="transferSpeed"></span><span id="transferEta"></span></div>
+      <div class="dialog-button-row settings-field"><button type="button" id="pauseDownload" class="ghost-button">Pausar</button><button type="button" id="cancelDownload" class="danger-button">Cancelar download</button></div>
+      <div id="downloadRecovery" class="dialog-button-row settings-field" hidden></div>
+      <div class="dialog-button-row settings-field" id="extractedActions" hidden>
+        <button type="button" id="sendExtracted" class="ps4-button focusable">Enviar extraídos ao PS4</button>
+      </div>
+    </article>
+    </div>
+    <section id="downloadLibraryPanel" hidden>
+      <p id="downloadLibraryStatus" role="status" class="item-count"></p>
+      <ul id="downloadLibrary" class="download-history"></ul>
+    </section>
+    <section id="downloadHistoryPanel" hidden>
+    <p id="downloadHistoryEmpty" class="empty-state">Nenhuma transferência concluída ou interrompida.</p>
+    <div id="downloadHistorySection" hidden>
+      <h3>Histórico</h3>
+      <ul id="downloadHistory" class="download-history"></ul>
+    </div>
+    </section>
+  </section>
+
+  <footer>
+    <span><b>LUME HOMEBREW</b> · homebrew e emuladores</span>
+    <span>Use apenas conteúdo próprio ou autorizado.</span>
+  </footer>
+
+  <dialog id="importDialog" class="dialog import-dialog">
+    <form method="dialog" class="dialog-shell" id="importForm">
+      <button class="dialog-close focusable" value="cancel" aria-label="Fechar">×</button>
+      <span class="dialog-kicker">ADICIONAR AO ACERVO</span>
+      <h2>De onde vamos importar?</h2>
+      <p class="dialog-intro">Cole um item do Internet Archive ou o link de um catálogo JSON público no GitHub.</p>
+      <label class="url-field">
+        <span>URL ou identificador</span>
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"></path></svg><input id="archiveInput" class="focusable" autocomplete="off" placeholder="URL do Archive ou do JSON no GitHub" required></div>
+      </label>
+      <fieldset class="type-picker">
+        <legend>Categoria</legend>
+        <label><input type="radio" name="mediaType" value="auto" checked><span>Automática</span></label>
+        <label><input type="radio" name="mediaType" value="jogos"><span>Homebrew</span></label>
+        <label><input type="radio" name="mediaType" value="filmes"><span>Filme</span></label>
+      </fieldset>
+      <div id="importStatus" class="status-message" role="status"></div>
+      <button id="importButton" class="primary-button wide focusable" value="default"><span class="button-label">Ler metadados</span><span class="spinner"></span></button>
+      <small>O catálogo fica salvo neste computador e carrega automaticamente ao abrir.</small>
+    </form>
+  </dialog>
+
+  <dialog id="cloudDialog" class="dialog">
+    <div class="dialog-shell">
+      <button class="dialog-close focusable" data-cloud-close aria-label="Fechar">×</button>
+      <span class="dialog-kicker">CONTA LUME</span>
+      <h2>Saves na nuvem</h2>
+      <p class="dialog-intro">Use a mesma conta do PS4. O save de bateria (.srm) vai e volta entre o PS4 e o PC. Os estados salvos ficam separados por aparelho, porque o formato muda entre as versões dos emuladores.</p>
+      <form id="cloudLoginForm" class="cloud-form">
+        <label class="settings-field"><span>E-mail</span><input id="cloudEmail" class="focusable cloud-input" type="email" autocomplete="username" required></label>
+        <label class="settings-field"><span>Senha (8 caracteres ou mais)</span><input id="cloudPassword" class="focusable cloud-input" type="password" autocomplete="current-password" minlength="8" required></label>
+        <div class="dialog-button-row"><button id="cloudLogin" class="primary-button focusable" type="submit">Entrar</button><button id="cloudRegister" class="ghost-button focusable" type="button">Criar conta</button></div>
+      </form>
+      <div id="cloudConnected" hidden>
+        <p class="cloud-who">Conectado como <strong id="cloudWho"></strong></p>
+        <div class="dialog-button-row"><button id="cloudSyncDialog" class="primary-button focusable" type="button">Sincronizar agora</button><button id="cloudLogout" class="ghost-button focusable" type="button">Sair da conta</button></div>
+        <h3 class="cloud-subtitle">Conectar aparelho</h3>
+        <p class="dialog-intro">No PS4, abra a conta Lume e escolha conectar. Digite aqui o código de 6 letras que aparece na tela.</p>
+        <form id="cloudApproveForm" class="cloud-approve"><input id="cloudCode" class="focusable cloud-input cloud-code" maxlength="7" autocomplete="off" spellcheck="false" placeholder="ABC123" aria-label="Código do aparelho" required><button class="primary-button focusable" type="submit">Conectar</button></form>
+      </div>
+      <div id="cloudMessage" class="status-message cloud-message" role="status"></div>
+      <small>Nada sobe para a nuvem sem a conta conectada. A senha não fica guardada no PC.</small>
+    </div>
+  </dialog>
+
+  <dialog id="scanDialog" class="dialog">
+    <div class="dialog-shell scan-shell">
+      <button class="dialog-close focusable" data-scan-close aria-label="Fechar">×</button>
+      <span class="dialog-kicker">ESCANEAR</span>
+      <h2>Pastas e discos com jogos</h2>
+      <p class="dialog-intro">Escolha uma pasta ou um disco, inclusive um HD externo. O Lume procura em todas as subpastas e coloca cada jogo no console certo, pelo nome da pasta (snes, PS2, Nintendo 64...), pela extensão ou pelo conteúdo do disco. Os arquivos ficam onde estão: o Lume não copia, não move e não apaga nada.</p>
+      <button id="scanChoose" type="button" class="primary-button focusable">Escolher pasta ou disco e escanear</button>
+      <div id="scanProgress" class="scan-progress" hidden>
+        <div class="scan-bar"><span></span></div>
+        <p id="scanProgressText" role="status"></p>
+        <button id="scanCancel" type="button" class="ghost-button focusable">Cancelar</button>
+      </div>
+      <div id="scanResult" class="scan-result" hidden></div>
+      <h3 class="scan-subtitle">Já escaneados</h3>
+      <p class="item-count">Com o HD desligado, os jogos dele somem da biblioteca e voltam quando você liga de novo e clica em Atualizar biblioteca. Em outro computador, escaneie o HD lá também.</p>
+      <ul id="scanSourceList" class="scan-sources"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="creditsDialog" class="dialog">
+    <div class="dialog-shell credits-shell">
+      <button class="dialog-close focusable" data-credits-close aria-label="Fechar">×</button>
+      <span class="dialog-kicker">CRÉDITOS</span>
+      <h2>Fotos dos consoles</h2>
+      <p class="dialog-intro">Fotos do Wikimedia Commons, com licença livre. O Lume só removeu o fundo e reduziu o tamanho; as versões recortadas seguem a mesma licença do original.</p>
+      <ul id="creditsList" class="credits-list"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="retroDialog" class="dialog details-dialog">
+    <div id="retroDetails" class="details-shell"></div>
+  </dialog>
+  <dialog id="detailsDialog" class="dialog details-dialog">
+    <div id="detailsContent" class="details-shell"></div>
+  </dialog>
+
+  <dialog id="helpDialog" class="dialog help-dialog">
+    <div class="dialog-shell">
+      <button class="dialog-close focusable" data-close-help aria-label="Fechar">×</button>
+      <span class="dialog-kicker">COMO FUNCIONA</span>
+      <h2>Do Archive para sua estante</h2>
+      <ol class="steps">
+        <li><b>1</b><span><strong>Cole o link</strong>Use uma página <code>/details/</code> ou o identificador do seu item.</span></li>
+        <li><b>2</b><span><strong>Confira os dados</strong>O app encontra título, capa, descrição, formatos e arquivos.</span></li>
+        <li><b>3</b><span><strong>Abra ou baixe</strong>Você sempre acessa a página original e os arquivos hospedados no Archive.</span></li>
+      </ol>
+      <button class="primary-button wide focusable" data-help-add>Adicionar meu primeiro item</button>
+    </div>
+  </dialog>
+
+  <dialog id="ftpDialog" class="dialog ftp-dialog">
+    <form method="dialog" class="dialog-shell" id="ftpForm">
+      <button class="dialog-close focusable" value="cancel" aria-label="Fechar">×</button>
+      <span class="dialog-kicker">CONEXÃO DIRETA</span>
+      <h2>FTP do PlayStation 4</h2>
+      <p class="dialog-intro">Ative o servidor FTP no PS4 e informe o endereço exibido na tela.</p>
+      <div class="ftp-grid">
+        <label class="compact-field wide-field"><span>IP do PS4</span><input id="ftpHost" class="focusable" placeholder="192.168.0.120" required></label>
+        <label class="compact-field"><span>Porta</span><input id="ftpPort" class="focusable" inputmode="numeric" value="2121"></label>
+        <label class="compact-field"><span>Usuário</span><input id="ftpUser" class="focusable" value="anonymous"></label>
+        <label class="compact-field"><span>Senha</span><input id="ftpPassword" class="focusable" type="password"></label>
+        <label class="compact-field wide-field"><span>Pasta de destino</span><input id="ftpPath" class="focusable" value="/data/pkg"></label>
+      </div>
+      <div id="ftpStatus" class="status-message" role="status"></div>
+      <div class="dialog-button-row">
+        <button id="testFtp" class="ghost-button focusable" value="default">Testar conexão</button>
+        <button id="saveFtp" class="primary-button focusable" value="default">Salvar configuração</button>
+      </div>
+      <button type="button" id="browseFtp" class="ps4-button focusable">Salvar e abrir Explorador</button>
+      <small>A senha fica armazenada somente neste computador.</small>
+    </form>
+  </dialog>
+  <dialog id="ftpExplorer" class="dialog explorer-dialog" aria-labelledby="ftpExplorerTitle">
+    <header class="explorer-heading">
+      <div><h2 id="ftpExplorerTitle">Explorador do PS4</h2><p id="explorerDefault" class="item-count"></p></div>
+      <div class="explorer-actions">
+        <button type="button" id="explorerSettings" class="ghost-button focusable">Configuração FTP</button>
+        <button type="button" id="explorerClose" class="ghost-button focusable">Fechar</button>
+      </div>
+    </header>
+    <div class="explorer-actions explorer-toolbar">
+      <button type="button" id="explorerUp" class="ghost-button focusable">Subir</button>
+      <button type="button" id="explorerRefresh" class="ghost-button focusable">Atualizar</button>
+      <button type="button" id="explorerDefaultJump" class="ghost-button focusable">Pasta padrão</button>
+      <form id="explorerAddressForm"><input id="explorerAddress" aria-label="Caminho do PS4" value="/"><button class="ghost-button focusable">Ir</button></form>
+    </div>
+    <div class="explorer-layout">
+      <aside aria-label="Árvore de pastas"><div id="explorerTree"></div></aside>
+      <section aria-label="Conteúdo da pasta">
+        <div class="explorer-actions">
+          <button type="button" id="explorerUpload" class="ps4-button focusable">Enviar arquivos do PC</button>
+          <button type="button" id="explorerDownload" class="ghost-button focusable">Baixar no PC</button>
+          <button type="button" id="explorerMkdir" class="ghost-button focusable">Nova pasta</button>
+          <button type="button" id="explorerRename" class="ghost-button focusable">Renomear</button>
+          <button type="button" id="explorerMove" class="ghost-button focusable">Mover</button>
+          <button type="button" id="explorerRemove" class="ghost-button focusable">Excluir</button>
+        </div>
+        <form id="explorerEditForm" class="explorer-actions" hidden>
+          <label id="explorerEditLabel" for="explorerEditValue"></label>
+          <input id="explorerEditValue" required>
+          <button class="primary-button focusable">Confirmar</button>
+          <button type="button" id="explorerEditCancel" class="ghost-button focusable">Cancelar</button>
+        </form>
+        <p id="explorerStatus" class="item-count" role="status"></p>
+        <div id="explorerEntries" class="explorer-entries"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="accountInvite" class="dialog account-invite" aria-labelledby="inviteTitle">
+    <div class="dialog-shell">
+      <button class="dialog-close focusable" data-invite-close aria-label="Fechar">×</button>
+      <span class="dialog-kicker">CONTA LUME • GRÁTIS</span>
+      <h2 id="inviteTitle">Salve suas coisas na nuvem</h2>
+      <p class="dialog-intro">Faça login ou crie sua conta Lume. É a mesma conta do PS4: você entra uma vez e seus jogos ficam guardados.</p>
+      <ul class="invite-points">
+        <li>Saves e estados dos seus jogos guardados na nuvem</li>
+        <li>Continue no PS4 de onde parou</li>
+        <li>Trocou de PC ou formatou? Nada se perde</li>
+      </ul>
+      <div class="invite-tabs" role="tablist" aria-label="Conta Lume">
+        <button type="button" role="tab" class="invite-tab focusable active" data-invite-tab="login" aria-selected="true">Entrar</button>
+        <button type="button" role="tab" class="invite-tab focusable" data-invite-tab="register" aria-selected="false">Criar conta</button>
+      </div>
+      <form id="inviteForm" class="cloud-form invite-form" novalidate>
+        <label class="settings-field"><span>E-mail</span><input id="inviteEmail" class="focusable cloud-input" type="email" autocomplete="username" required></label>
+        <label class="settings-field"><span>Senha (8 caracteres ou mais)</span><input id="invitePassword" class="focusable cloud-input" type="password" autocomplete="current-password" minlength="8" required></label>
+        <label class="settings-field" id="inviteConfirmField" hidden><span>Repita a senha</span><input id="invitePassword2" class="focusable cloud-input" type="password" autocomplete="new-password" minlength="8"></label>
+        <div class="dialog-button-row"><button id="inviteSubmit" class="primary-button focusable" type="submit">Entrar</button><button id="inviteLater" class="ghost-button focusable" type="button">Agora não</button></div>
+      </form>
+      <label class="settings-check invite-never"><input id="inviteNever" type="checkbox"> Não perguntar de novo</label>
+      <div id="inviteMessage" class="status-message cloud-message" role="status"></div>
+      <small>Depois, é só ir em Configurações › Conta Lume. A senha não fica guardada no PC.</small>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+  <div id="bpHints" class="bp-hints" aria-hidden="true">
+    <span><b class="pb cross">✕</b> Abrir</span><span><b class="pb circle">○</b> Voltar</span><span><b class="pb square">□</b> Buscar</span>
+    <span><b class="pb">L1</b><b class="pb">R1</b> Abas</span><span><b class="pb">L2</b><b class="pb">R2</b> Letras</span><span><b class="pb wide">Options</b> Sair do Big Picture</span>
+  </div>
+  <!-- 2.6.0: denunciar mensagem ou perfil -->
+  <dialog id="reportDialog" class="dialog report-dialog" aria-labelledby="reportHeading">
+    <form method="dialog" class="dialog-shell" id="reportForm">
+      <button type="button" class="dialog-close focusable" data-close-report aria-label="Fechar">×</button>
+      <span class="dialog-kicker">DENUNCIAR</span><h2 id="reportHeading">O que aconteceu?</h2>
+      <p class="dialog-intro" id="reportWhat"></p>
+      <div id="reportReasons" class="report-reasons" role="radiogroup" aria-label="Motivo"></div>
+      <label class="compact-field"><span>Detalhes (opcional)</span><textarea id="reportNote" class="focusable" maxlength="300" rows="3" placeholder="Conte rapidinho o que houve"></textarea></label>
+      <p class="profile-privacy">A denúncia vai só para a moderação do Lume. A pessoa denunciada não fica sabendo quem denunciou.</p>
+      <p id="reportStatus" class="status-message" role="status"></p>
+      <div class="dialog-button-row"><button type="button" id="reportSend" class="primary-button focusable">Enviar denúncia</button><button type="button" class="ghost-button focusable" data-close-report>Cancelar</button></div>
+    </form>
+  </dialog>
+
+  <!-- 2.6.0: painel de moderação (só aparece para a conta de moderação; o servidor confere) -->
+  <dialog id="modDialog" class="dialog mod-dialog" aria-labelledby="modHeading">
+    <div class="dialog-shell mod-shell">
+      <button type="button" class="dialog-close focusable" data-close-mod aria-label="Fechar">×</button>
+      <span class="dialog-kicker">MODERAÇÃO</span><h2 id="modHeading">Painel de moderação</h2>
+      <div class="filter-chips" role="tablist"><button type="button" class="filter-chip focusable" data-mod-tab="reports" aria-pressed="true">Denúncias <span id="modOpenCount"></span></button><button type="button" class="filter-chip focusable" data-mod-tab="users" aria-pressed="false">Pessoas</button><label class="settings-check mod-all"><input type="checkbox" id="modShowAll"> Mostrar resolvidas</label></div>
+      <div id="modReports" class="mod-list"></div>
+      <div id="modUsersBox" hidden><label class="search-box open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg><input id="modUserSearch" class="focusable" type="search" placeholder="Buscar pelo apelido" autocomplete="off"></label><div id="modUsers" class="mod-list"></div></div>
+      <p id="modStatus" class="status-message" role="status"></p>
+    </div>
+  </dialog>
+
+  <!-- 2.5.0: perfil (fica salvo na conta Lume) -->
+  <dialog id="profileDialog" class="dialog profile-dialog" aria-labelledby="profileHeading">
+    <form method="dialog" class="dialog-shell profile-shell" id="profileForm">
+      <button type="button" class="dialog-close focusable" data-close-profile aria-label="Fechar">×</button>
+      <div class="profile-top"><span id="profilePreview" class="avatar-round huge"></span><div><span class="dialog-kicker">SEU PERFIL</span><h2 id="profileHeading">Como você aparece no Lume</h2><p class="dialog-intro" id="profileWho"></p></div></div>
+      <p class="settings-label">Escolha seu avatar</p>
+      <div id="avatarGallery" class="avatar-gallery" role="radiogroup" aria-label="Avatares"></div>
+      <div class="profile-grid">
+        <label class="compact-field"><span>Apelido</span><input id="profileNickname" class="focusable" maxlength="24" autocomplete="off" placeholder="Como quer ser chamado"></label>
+        <label class="compact-field"><span>Idade <small>(só você vê)</small></span><input id="profileAge" class="focusable" type="number" min="5" max="120" inputmode="numeric"></label>
+        <label class="compact-field"><span>Console favorito</span><select id="profileFavorite" class="focusable"></select></label>
+        <label class="compact-field"><span>Cidade <small>(opcional)</small></span><input id="profileCity" class="focusable" maxlength="40" autocomplete="off"></label>
+        <label class="compact-field wide-field"><span>Sobre você</span><textarea id="profileBio" class="focusable" maxlength="160" rows="2" placeholder="Uma frase sobre você, seus jogos preferidos…"></textarea><small id="profileBioCount" class="item-count">0/160</small></label>
+      </div>
+      <p class="settings-label">Cor do seu cartão</p>
+      <div id="profileColors" class="profile-colors" role="radiogroup" aria-label="Cor do cartão"></div>
+      <label class="settings-check profile-listed"><input id="profileListed" type="checkbox" checked> Aparecer na Comunidade (outras pessoas podem me ver e me mandar mensagem)</label>
+      <p class="profile-privacy">Seu e-mail e sua idade nunca aparecem para outras pessoas. O perfil fica guardado na sua conta Lume.</p>
+      <p class="profile-account-id">ID da conta: <code id="profileAccountId">—</code> <button type="button" id="profileCopyId" class="link-button">Copiar</button></p>
+      <p id="profileAdminNote" class="profile-privacy" hidden></p>
+      <p id="profileStatus" class="status-message" role="status"></p>
+      <div class="dialog-button-row"><button type="button" id="profileSave" class="primary-button focusable">Salvar perfil</button><button type="button" class="ghost-button focusable" data-close-profile>Cancelar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="settingsDialog" class="dialog">
+    <form method="dialog" class="dialog-shell">
+      <h2>Configurações</h2>
+      <section class="source-settings" aria-labelledby="sourceHeading">
+        <h3 id="sourceHeading">Fontes do catálogo <span id="sourceCount" class="item-count"></span></h3>
+        <div id="sourceList" class="source-list"></div>
+        <p id="sourceStatus" role="status"></p>
+        <button type="button" id="addSource" class="ghost-button focusable">Adicionar link</button>
+        <button type="button" id="syncDefaultSources" class="ghost-button focusable">Sincronizar fontes padrão</button>
+        <button type="button" id="exportPs4Catalog" class="ps4-button focusable">Exportar lista PKG do PS4</button>
+        <p class="item-count">A lista do PS4 inclui somente os arquivos .pkg das fontes do GitHub.</p>
+      </section>
+      <label class="settings-check"><input id="autoExtract" type="checkbox" checked> Extrair arquivos automaticamente após baixar no PC</label>
+      <section class="source-settings" aria-labelledby="downloadFolderHeading">
+        <h3 id="downloadFolderHeading">Downloads no computador</h3>
+        <p class="item-count">Escolha onde os PKG e arquivos extraídos serão salvos. A fila usa esta pasta mesmo após reiniciar o Lume Homebrew.</p>
+        <div class="dialog-button-row">
+          <button type="button" id="chooseDownloadFolder" class="ghost-button focusable">Escolher pasta</button>
+          <button type="button" id="clearDownloadFolder" class="ghost-button focusable">Usar Downloads do Windows</button>
+        </div>
+        <p id="downloadFolderPath" class="item-count settings-field" role="status"></p>
+      </section>
+      <label class="compact-field settings-field"><span>Chave do TheGamesDB (opcional)</span><input id="gamesKey" type="password" autocomplete="off"></label>
+      <section class="source-settings" aria-labelledby="archiveAuthHeading">
+        <h3 id="archiveAuthHeading">Internet Archive</h3>
+        <p class="item-count">Entre aqui no Archive depois de conectar a sua conta Lume. A sessão é mantida neste PC e usada pelo PS4 vinculado à mesma conta.</p>
+        <p id="archiveAuthStatus" class="item-count">Sessão não verificada.</p>
+        <div class="dialog-button-row"><button type="button" id="archiveLogin" class="ghost-button">Entrar no Archive</button><button type="button" id="archiveLogout" class="ghost-button">Sair</button></div>
+      </section>
+      <section class="source-settings" aria-labelledby="lumeAccountHeading" id="accountSettings">
+        <h3 id="lumeAccountHeading">Conta Lume</h3>
+        <div id="accountSignedOut">
+          <p class="item-count account-text">Nenhuma conta conectada neste PC. Com a conta Lume (grátis, a mesma do PS4), seus saves ficam guardados na nuvem.</p>
+          <button type="button" id="accountOpenInvite" class="primary-button focusable">Entrar ou criar conta</button>
+        </div>
+        <div id="accountSignedIn" hidden>
+          <p class="cloud-who">Conectado como <strong id="accountEmail"></strong></p>
+          <div class="dialog-button-row"><button type="button" id="accountLogout" class="ghost-button focusable">Sair da conta</button><button type="button" id="accountRefreshDevices" class="ghost-button focusable">Atualizar aparelhos</button></div>
+          <h4 class="account-devices-title">Aparelhos conectados</h4>
+          <p class="item-count account-text">Os PS4 conectados à sua conta pelo código. Se você vendeu, trocou ou perdeu um aparelho, desconecte aqui.</p>
+          <ul id="accountDevices" class="account-devices"></ul>
+        </div>
+        <p id="accountStatus" class="item-count account-text" role="status"></p>
+      </section>
+      <p class="dialog-intro">As capas vêm da <strong>PlayStation Store</strong>, pelo código do jogo (CUSA). Sem esse código, o Lume procura na Wikipédia (ou no TheGamesDB, se você colocar a chave acima). "Sincronizar todas as capas" confere a lista inteira e preenche só as capas que estão faltando.</p>
+      <p id="coverStats" class="cover-stats" aria-live="polite"></p>
+      <div class="progress-track cover-track" id="coverTrack" hidden><div id="coverBar"></div></div>
+      <div class="dialog-button-row">
+        <button type="button" id="bulkMetadata" class="primary-button">Sincronizar todas as capas</button>
+        <button type="button" id="stopCovers" class="ghost-button" hidden>Parar</button>
+        <button type="button" id="exportCatalog" class="ghost-button">Exportar catálogo</button>
+      </div>
+      <p id="settingsStatus" role="status"></p>
+      <button class="primary-button wide">Fechar</button>
+    </form>
+  </dialog>
+  <dialog id="metadataDialog" class="dialog">
+    <div class="dialog-shell">
+      <h2>Capas e metadados</h2>
+      <form id="metadataSearch" class="compact-field">
+        <label for="gameQuery">Nome do homebrew ou emulador</label>
+        <input id="gameQuery" required>
+        <button class="primary-button">Buscar</button>
+      </form>
+      <p id="metadataStatus" role="status"></p>
+      <div id="metadataResults" class="metadata-results"></div>
+      <button type="button" id="closeMetadata" class="ghost-button">Fechar</button>
+    </div>
+  </dialog>
+  <script src="archive-volumes.js"></script>
+  <script src="agrupamento-codigo.js"></script>
+  <script src="app.js"></script>
+  <script src="downloads.js"></script>
+  <script src="queue-selection.js"></script>
+  <script src="catalog-tools.js"></script>
+  <script src="catalog-json.js"></script>
+  <script src="catalog-platforms.js"></script>
+  <script src="default-sources.js"></script>
+  <script src="catalog-sources.js"></script>
+  <script src="ftp-ui.js"></script>
+  <script src="retro-ui.js"></script>
+  <script src="favorites.js"></script>
+  <script src="cloud-ui.js"></script>
+  <script src="ftp-page.js"></script>
+  <script src="rp-page.js"></script>
+  <script src="nav.js"></script>
+  <script src="settings-extra.js"></script>
+  <script src="avatars.js"></script>
+  <script src="profile-ui.js"></script>
+  <script src="moderation-ui.js"></script>
+  <script src="gamepad.js"></script>
+  <script src="shell.js"></script>
+  <script src="capas-chave.js"></script>
+  <script src="loja-extra.js"></script>
+  <script src="owner-capas.js"></script>
+</body>
+</html>

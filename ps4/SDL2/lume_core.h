@@ -1,0 +1,202 @@
+// Lume — núcleo da interface (renderização por software + lógica de telas).
+// Não depende de SDL nem de libc: o mesmo código roda no PS4 (main.cpp) e na
+// pré-visualização para PC (preview/, compilado em WebAssembly).
+#pragma once
+// Versão mostrada na interface (main.cpp usa a mesma).
+#define LUME_VERSION_STR "2.4.3"
+// Build completa sobre a base de emulação 2.2.2 do Cláudio.
+// Mantém a tela/núcleo de emulação e reativa Loja, Games, ROMs e Downloads.
+#define LUME_CLEAN_BUILD 0
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Fornecido pela plataforma (PS4: malloc/free).
+void* lume_alloc(size_t n);
+void  lume_free(void* p);
+
+enum {
+    LB_CROSS = 0, LB_CIRCLE, LB_SQUARE, LB_TRIANGLE, LB_L1, LB_R1, LB_OPTIONS,
+    LB_UP, LB_DOWN, LB_LEFT, LB_RIGHT, LB_L2, LB_R2, LB_COUNT
+};
+
+// Estados de um item na fila/histórico de downloads (informados pelo app com lume_dl_set).
+enum { LUME_DL_DOWNLOADING = 0, LUME_DL_QUEUED, LUME_DL_DONE, LUME_DL_INSTALLING, LUME_DL_INSTALLED, LUME_DL_FAILED, LUME_DL_DELETED, LUME_DL_PAUSED };
+// Ações pedidas pela interface ao app (lidas com lume_take_action).
+// LUME_ACT_SEARCH: abrir o teclado do PS4 e devolver o texto com lume_set_search.
+// LUME_ACT_LAUNCH: abrir o app instalado (title ID em lume_game_title_id).
+// LUME_ACT_CLOUD: linha da coluna direita de Configurações (game = 0 conta, 1 sincronizar, 2 copiar para o
+// pendrive, 3 adicionar lista de ROMs pelo teclado, 4 "não perguntar de novo" no convite da conta,
+// 5 linha "Atualizações do Lume" (procurar/instalar), 6 "Instalar agora" na janela da atualização).
+// LUME_ACT_PAIR_CANCEL: a pessoa fechou a tela do código de conexão.
+// Modo emulador (aba Emuladores em tela cheia; só com a biblioteca sob demanda, ver lume_set_system_count):
+// LUME_ACT_EMU_ENTER: entrou no modo emulador (o app libera as capas da Loja).
+// LUME_ACT_EMU_LEAVE: saiu do modo emulador (o app tira os jogos do console aberto; a Loja recarrega as capas).
+// LUME_ACT_CONSOLE_OPEN: game = console aberto: o app tira os jogos do console anterior, adiciona os deste
+//   (lume_add_rom) e chama lume_console_loaded(game).
+// LUME_ACT_CONSOLE_CLOSE: game = console fechado (voltou para os cards): o app tira os jogos dele (lume_remove_roms).
+enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, LUME_ACT_DELETE_PKG, LUME_ACT_FORGET, LUME_ACT_RETRY, LUME_ACT_PLAY, LUME_ACT_REFRESH_LIB,
+       LUME_ACT_SEARCH, LUME_ACT_LAUNCH, LUME_ACT_CLOUD, LUME_ACT_PAIR_CANCEL, LUME_ACT_PAUSE, LUME_ACT_RESUME,
+       LUME_ACT_EMU_ENTER, LUME_ACT_EMU_LEAVE, LUME_ACT_CONSOLE_OPEN, LUME_ACT_CONSOLE_CLOSE,
+       LUME_ACT_PROFILE };   // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
+
+// Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
+// vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
+// na ordem em que os cards aparecem. ids de 0 a LUME_SYS_MAX-1.
+#define LUME_SYS_MAX 64
+// name: "Super Nintendo"; label: "SUPER NINTENDO"; shortName: "SNES" (selo); rgb: 0xRRGGBB;
+// coreName: "Snes9x 2010" (nullptr = console desligado, sem card); folder: pasta mostrada ao usuário ("snes").
+void lume_register_system(int sys, const char* name, const char* label, const char* shortName, uint32_t rgb,
+                          const char* coreName, const char* folder);
+// Card do console na aba Emuladores: texto de baixo ("Nintendo · 1990") e a foto do aparelho (RGBA, sem fundo).
+void lume_system_info(int sys, const char* sub);
+void lume_set_system_art(int sys, const uint8_t* rgba, int w, int h);
+
+enum {
+    LF_B13, LF_B15, LF_B17, LF_B20, LF_B22, LF_B26, LF_B30, LF_B46,
+    LF_R13, LF_R15, LF_R17, LF_R20, LF_COUNT
+};
+
+void        lume_init(int width, int height);
+const char* lume_font_name(int id);                       // "b13" -> assets/fonts/b13.png + .fnt
+int         lume_add_font(int id, const uint8_t* rgba, int w, int h, const char* meta, int metaLen);
+void        lume_set_logo(const uint8_t* rgba, int w, int h);
+int         lume_load_catalog(const char* text, int len);  // formato texto (legado); retorna a quantidade
+const char* lume_cover_file(int index);
+void        lume_set_cover(int index, const uint8_t* rgba, int w, int h);
+void        lume_prepare_for_game(void);                    // libera imagens do catálogo antes do emulador
+void        lume_button(int button, int down);
+int         lume_tick(int dtMs);                           // 1 = precisa redesenhar
+uint32_t*   lume_render(void);                             // framebuffer 0xAARRGGBB
+
+// Catálogo a partir de feeds JSON no formato FPKGi ({"DATA": {"<url do pkg>": {...}}}).
+enum {
+    LUME_FEED_HOMEBREW = 0, LUME_FEED_EMULATORS = 1,
+    LUME_FEED_PS1 = 2, LUME_FEED_PS2 = 3, LUME_FEED_PSP = 4,
+    LUME_FEED_GAMES = 5, LUME_FEED_PS4 = 6,
+    LUME_FEED_ROMS = 7,  // lista de ROMs: cada item vai para a fila de ROMs (/data/lume/roms/<console>)
+    LUME_FEED_FAST = 8,  // catálogo rápido separado; itens continuam sendo PKG de PS4
+    LUME_FEED_DLC = 9,   // conteúdo adicional; aparece como DLC, sem misturar com jogos
+    LUME_FEED_PATCH = 10, // atualizações/patches; aparecem como Patch
+    LUME_FEED_THEMES = 11 // temas oficiais; aparecem no filtro Temas
+};
+// Listas de ROMs: descobre o console de um item (campo "console" e/ou nome do arquivo). -1 = ignorar o item.
+// Sem resolvedor, o núcleo compara "console" com a pasta, o nome e a sigla registrados.
+void        lume_set_rom_resolver(int (*fn)(const char* console, const char* file));
+int         lume_feed_skipped(void);                // itens da última lista de ROMs ignorados (console desconhecido)
+int         lume_game_is_romdl(int index);          // 1 = item de lista de ROMs (fila de ROMs, não de PKG)
+const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs)
+void        lume_lists_info(const char* text);      // texto da linha "Listas de ROMs" em Configurações
+void        lume_begin_catalog(void);
+int         lume_add_feed(const char* json, int len, int kind);   // retorna itens adicionados
+int         lume_end_catalog(void);                               // retorna o total
+int         lume_game_count(void);
+const char* lume_cover_url(int index);                            // "" se não houver capa
+const char* lume_cover_key(int index);                            // nome de arquivo estável no cache
+int         lume_game_has_cover(int index);                       // capa já decodificada na RAM
+// Índices de capas que devem ser pré-carregadas: a tela atual e duas fileiras à frente.
+// O app chama isto para manter a sincronização progressiva sem decodificar o catálogo inteiro.
+int         lume_cover_prefetch_indices(int* out, int cap);
+// 2.3.7: capas decodificadas fora da linha do controle (main.cpp). O pôster tem sempre 120x160 (0xAARRGGBB).
+#define LUME_POSTER_W 120
+#define LUME_POSTER_H 160
+void        lume_set_cover_poster(int index, const uint32_t* argb, int w, int h);  // pôster pronto (covers-mini)
+int         lume_cover_poster(int index, const uint32_t** argb, int* w, int* h);   // 1 = pôster na RAM (para gravar)
+int         lume_cover_wanted(int index);                    // 1 = a capa aparece agora (grade ou fila na tela)
+int         lume_queue_cover_indices(int* out, int cap);     // itens da fila na tela que ainda estão sem capa
+// Varre um feed sem alterar o catálogo (pode rodar em outra thread): chama cb para cada capa.
+int         lume_feed_scan(const char* json, int len, void (*cb)(const char* url, const char* key, void* user), void* user);
+void        lume_key_for_url(const char* url, char out[24]);
+
+// Sincronização de capas. mode: 0 desligado, 1 tela de primeira abertura, 2 em segundo plano, 3 erro.
+void        lume_sync_state(int mode, int done, int total, int failed, const char* status);
+int         lume_sync_request(void);   // 1 = pular / continuar, 2 = tentar de novo (zera ao ler)
+void        lume_toast(const char* text);
+
+// Downloads e instalação.
+int         lume_take_action(int* game);   // devolve LUME_ACT_* (0 = nada) e o jogo
+void        lume_dl_set(int game, int state, float progress, float speedMBs, int etaSec, int pkgOnDisk, const char* note);
+// Atualiza o total exibido com o tamanho oficial lido do cabeçalho PKG.
+void        lume_dl_set_size(int game, long long bytes);
+void        lume_dl_remove(int game);
+int         lume_find_game_by_url(const char* pkgUrl);
+const char* lume_game_title(int index);
+const char* lume_game_title_id(int index);
+const char* lume_game_pkg_url(int index);
+
+// Biblioteca de jogos (chamar entre lume_begin_catalog e lume_end_catalog). Strings são copiadas.
+// coverUrl pode ser "" (sem capa conhecida). Retorna o índice do jogo.
+int         lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const char* coverUrl,
+                         const char* genre, const char* developer, int year, const char* players, const char* desc);
+int         lume_game_is_rom(int index);
+int         lume_game_sys(int index);              // id do console (lume_register_system) ou -1
+const char* lume_game_path(int index);
+const char* lume_sys_name(int sys);                // "Super Nintendo"...
+const char* lume_sys_folder(int sys);              // 2.4.1: pasta do console ("snes"), usada nas chaves do capas.pak
+void        lume_set_rom_hint(const char* text);   // texto mostrado quando a biblioteca está vazia
+// Atualizar biblioteca (LUME_ACT_REFRESH_LIB): lume_remove_roms(), adicionar de novo com lume_add_rom
+// (os jogos ficam sempre depois do catálogo) e chamar lume_library_updated().
+void        lume_remove_roms(void);
+void        lume_library_updated(void);
+// Biblioteca sob demanda (modo emulador). lume_set_system_count: quantidade de jogos do console (card
+// "N jogos"), contada pelo app sem carregar os jogos; a 1ª chamada liga o modo sob demanda (a interface
+// pede os jogos com LUME_ACT_CONSOLE_OPEN e espera lume_console_loaded). lume_emu_state: 0 fora do modo
+// emulador, 1 nos cards dos consoles, 2 dentro de um console (*sys = o console).
+void        lume_set_system_count(int sys, int count);
+void        lume_console_loaded(int sys);
+int         lume_emu_state(int* sys);
+// Libera todas as capas decodificadas (cards, painéis, janela de detalhes). O cache em disco fica; a
+// janela visível volta pelo lume_cover_prefetch_indices.
+void        lume_release_covers(void);
+// Busca por nome nas abas Início e Conteúdos ("" = sem busca).
+void        lume_set_search(const char* utf8);
+const char* lume_search_text(void);
+
+// Tela durante o jogo: o app desenha o quadro do emulador em lume_framebuffer() e pode sobrepor estes.
+uint32_t*   lume_framebuffer(void);
+void        lume_draw_loading(const char* title, const char* sub);
+void        lume_draw_game_menu(const char* title, const char* const* items, int n, int sel, const char* foot);
+void        lume_draw_hud(const char* line1, const char* line2); // contador de FPS/temperatura no jogo
+void        lume_draw_osd(const char* text);       // aviso curto no canto (ex.: "Estado salvo")
+void        lume_invalidate(void);                 // redesenhar a interface inteira no próximo lume_tick
+
+// Configurações (aba Configurações e menu de pausa). Chaves: "emu_empty" (0/1), "smooth" (0/1),
+// "scale" (0 proporção original, 1 pixels inteiros, 2 esticar), "scanlines" (0, 1 leve, 2 forte).
+int         lume_setting(const char* key);
+int         lume_setting_count(const char* key);
+const char* lume_setting_label(const char* key);
+const char* lume_setting_choice(const char* key, int value);
+void        lume_setting_set(const char* key, int value);
+int         lume_settings_dirty(void);                       // 1 = mudou desde a última chamada (salvar)
+int         lume_settings_dump(char* out, int cap);          // texto "chave=valor\n..."
+void        lume_settings_load(const char* text, int len);
+
+// Conta Lume e nuvem de saves (Configurações). account: e-mail ou "Não conectada"; sync: estado curto.
+void        lume_cloud_info(const char* account, const char* sync);
+// Tela "conectar por código": qr = qrSize*qrSize bytes (1 = módulo escuro; 0 = sem QR ainda).
+void        lume_pair_show(const char* code, const char* url, const uint8_t* qr, int qrSize, const char* status);
+void        lume_pair_hide(void);
+// Convite "Salve suas coisas na nuvem: entre ou crie sua conta Lume". Cruz pede LUME_ACT_CLOUD game 0 (login
+// por código), Círculo fecha, Quadrado pede LUME_ACT_CLOUD game 4 (não perguntar de novo).
+void        lume_account_prompt(int show);
+int         lume_account_prompt_open(void);
+// Atualização online (1.9.9). lume_update_info: texto da linha "Atualizações do Lume" em Configurações.
+// lume_update_prompt: janela "Versão X pronta para instalar" com as notas; Cruz em "Instalar agora" pede
+// LUME_ACT_CLOUD game 6, Círculo (ou "Depois") fecha.
+void        lume_update_info(const char* text);
+void        lume_update_prompt(const char* version, const char* notes);
+int         lume_update_prompt_open(void);
+
+// 2.4.0: perfil da conta Lume. Os avatares são os mesmos do Lume desktop (assets/images/avatar-*.png, na
+// ordem de LUME_AVATAR_IDS em main.cpp). lume_profile_info: linked = conta conectada; avatar -1 = sem avatar.
+// O cabeçalho mostra só o avatar; Configurações > Seu perfil mostra o apelido e abre a escolha do avatar.
+#define LUME_AVATAR_MAX 16
+void        lume_set_avatar_art(int idx, const uint8_t* rgba, int w, int h);
+void        lume_profile_info(int linked, const char* nickname, int avatar);
+
+#ifdef __cplusplus
+}
+#endif

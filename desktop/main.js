@@ -1,0 +1,564 @@
+const {app,BrowserWindow,ipcMain,dialog,shell,powerSaveBlocker,session,protocol,net,safeStorage,nativeImage}=require('electron');
+const path=require('path');
+const fs=require('fs');
+const fsp=fs.promises;
+const os=require('os');
+const {randomUUID}=require('node:crypto');
+const {spawn}=require('node:child_process');
+const ftp=require('basic-ftp');
+const {createUpdater}=require('./app-updater');
+const {extractArchive}=require('./extract');
+const {lookupWikiGames}=require('./wiki-metadata');
+const {githubCatalogUrl,publicHttps}=require('./app/catalog-json');
+const {registerFtpExplorer}=require('./ftp-explorer');
+const {registerFtpManager}=require('./ftp-manager');
+const {registerRemotePlay}=require('./remote-play');
+const {registerTorrentEngine}=require('./torrent-engine');
+const {createDownloader}=require('./downloader');
+const {registerRetroScheme,createRetro}=require('./retro');
+const {createCloudSync}=require('./cloud-sync');
+const {createLojaCovers}=require('./loja-covers');
+const {createLojaInfo}=require('./loja-info');
+const {createOwnerCovers}=require('./owner-covers');
+const {createCapasPacote}=require('./capas-pacote');
+const {createCatalogValidator}=require('./catalog-validator');
+let ownerRef=null,packRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
+
+// Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
+registerRetroScheme(protocol);
+
+// Dados do usuário em pasta própria (%APPDATA%/Lume Homebrew), separada do Lume original.
+app.setName('Lume Homebrew');
+// LUME_HOMEBREW_USER_DATA permite rodar testes com um perfil descartável.
+app.setPath('userData',process.env.LUME_HOMEBREW_USER_DATA||path.join(app.getPath('appData'),'Lume Homebrew'));
+
+// Biblioteca mutável do usuário. Em uma instalação no disco D:, a pasta fica
+// ao lado do executável (D:\...\Lume Games Data), sem misturar downloads com
+// os arquivos que o instalador atualiza. Se o diretório não for gravável
+// (por exemplo, Program Files), usamos Documentos como fallback seguro.
+let libraryRootCache='';
+function canWriteDirectory(directory){
+  try{
+    fs.mkdirSync(directory,{recursive:true});
+    const probe=path.join(directory,'.lume-write-test-'+process.pid);
+    fs.writeFileSync(probe,'ok');fs.rmSync(probe,{force:true});
+    return true;
+  }catch{return false}
+}
+// 1.9.0: a pasta NÃO pode ficar dentro da pasta do programa. O instalador apaga a pasta do programa
+// inteira ao atualizar (e a atualização agora é automática), o que levaria junto os downloads e as ROMs.
+//   instalado: ao lado da pasta do programa  (…\Programs\Lume Games Data, D:\Jogos\Lume Games Data)
+//   portátil:  ao lado do .exe portátil        (o process.execPath da portátil é uma pasta temporária)
+// Se existir a pasta antiga dentro do programa (1.8.x instalada), ela é movida para o lugar novo.
+function libraryPreferred(){
+  if(!app.isPackaged)return '';
+  if(process.env.PORTABLE_EXECUTABLE_DIR)return path.join(process.env.PORTABLE_EXECUTABLE_DIR,'Lume Games Data');
+  const installDir=path.dirname(process.execPath);
+  const preferred=path.join(path.dirname(installDir),'Lume Games Data');
+  const legacy=path.join(installDir,'Lume Games Data');
+  try{if(fs.existsSync(legacy)&&!fs.existsSync(preferred))fs.renameSync(legacy,preferred)}catch{}
+  return preferred;
+}
+function libraryRoot(){
+  if(libraryRootCache)return libraryRootCache;
+  const fallback=path.join(app.getPath('documents'),'Lume Games Data');
+  const preferred=libraryPreferred()||fallback;
+  libraryRootCache=canWriteDirectory(preferred)?preferred:fallback;
+  fs.mkdirSync(libraryRootCache,{recursive:true});
+  return libraryRootCache;
+}
+function libraryDirectory(kind,consoleId){
+  const root=libraryRoot();
+  if(kind==='rom'){
+    const safe=String(consoleId||'outros').toLowerCase().replace(/[^a-z0-9_-]/g,'-')||'outros';
+    return path.join(root,'roms',safe);
+  }
+  if(kind==='homebrew')return path.join(root,'homebrew');
+  if(kind==='pkg')return path.join(root,'ps4','pkg');
+  return path.join(root,'downloads');
+}
+
+let mainWindow;
+const archiveSession=()=>session.fromPartition('persist:lume-archive');
+const send=(channel,data)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,data)};
+const activeDownloadControllers=new Map();
+
+function createWindow(){
+  mainWindow=new BrowserWindow({
+    width:1440,height:900,minWidth:960,minHeight:640,
+    backgroundColor:'#070817',title:'Lume Homebrew',icon:path.join(__dirname,'app','lume.png'),
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}
+  });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.loadFile(path.join(__dirname,'app','index.html'));
+  // Saiu da tela cheia por fora do app (ex.: atalho do Windows): o Big Picture desliga junto.
+  mainWindow.on('leave-full-screen',()=>{mainWindow.webContents.setZoomFactor(1);send('big-picture',{on:false})});
+  mainWindow.webContents.on('did-finish-load',()=>mainWindow.webContents.setZoomFactor(1));
+  mainWindow.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
+}
+
+app.whenReady().then(()=>{
+  // 2.8.0: modo dono (owner.json em userData) e pacote de capas (extraResources\capas).
+  const owner=ownerRef=createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
+  // electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]  (sem abrir janela)
+  if(process.argv.includes('--exportar-capas')){owner.exportCli(process.argv).then(code=>app.exit(code));return}
+  const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
+  // Saves na nuvem (conta Lume): sincroniza ao abrir o app, ao fechar um jogo e no botão "Sincronizar agora".
+  let cloud=null;
+  const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,
+    libraryRoot:()=>path.join(libraryRoot(),'roms'),onGameClosed:()=>cloud?.syncSoon(800,'jogo fechado'),
+    packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
+  cloud=createCloudSync({app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account)});
+  retro.register();cloud.register();
+  createWindow();
+  mainWindow.webContents.once('did-finish-load',()=>cloud.syncSoon(1500,'abertura'));
+  app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})});
+// 1.9.0: modo Big Picture (tela cheia com tudo maior, para usar no sofá com controle).
+// O zoom acompanha a tela: ~1,1x em 1080p, mais em telas maiores (até 2x).
+function bigPictureZoom(){
+  const {screen}=require('electron');
+  const w=screen.getDisplayMatching(mainWindow.getBounds()).size.width;
+  return Math.min(2,Math.max(1.1,w/1720));
+}
+ipcMain.handle('big-picture',(_event,on)=>{
+  if(!mainWindow||mainWindow.isDestroyed())return {on:false};
+  on=Boolean(on);
+  mainWindow.setFullScreen(on);
+  const zoom=on?bigPictureZoom():1;
+  mainWindow.webContents.setZoomFactor(zoom);
+  return {on,zoom};
+});
+// Remote Play no desktop: o Lume inicia o Chiaki-NG portátil incluído na instalação.
+ipcMain.handle('chiaki-launch',async(_event,options={})=>{
+  const base=app.isPackaged?path.join(process.resourcesPath,'emuladores','chiaki-ng'):path.join(__dirname,'vendor','emuladores','chiaki-ng');
+  const candidates=[path.join(base,'chiaki-ng-Win','chiaki.exe'),path.join(base,'chiaki.exe')];
+  const executable=candidates.find(file=>fs.existsSync(file));
+  if(!executable)return {ok:false,message:'Chiaki-NG não encontrado na instalação.'};
+  const args=Array.isArray(options.args)?options.args.filter(value=>typeof value==='string'):[];
+  const child=spawn(executable,args,{cwd:path.dirname(executable),detached:true,stdio:'ignore',windowsHide:false});
+  child.unref();
+  return {ok:true,pid:child.pid};
+});
+// 1.9.0: atualização automática com manifesto assinado (app-updater.js), igual ao PS4.
+const updater=createUpdater({app,ipcMain,send,net});
+updater.register();
+app.whenReady().then(()=>updater.start());
+app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+
+function safeFileName(name){return path.basename(name).replace(/[<>:"/\\|?*\x00-\x1F]/g,'_')}
+// Downloads: lógica em downloader.js (tentativas automáticas, retomada pelo .part, fallback pkg-zone).
+const isArchiveHost=url=>{const host=new URL(url).hostname;return host==='archive.org'||host.endsWith('.archive.org')};
+const downloader=createDownloader({
+  publicHttps,send,
+  fetchFor:url=>isArchiveHost(url)?(input,init)=>archiveSession().fetch(input,init):fetch
+});
+// 2.8.5: "Cancelar" apaga o parcial (.part e .part.json). Quedas, falhas e "Pausar"
+// continuam preservando o .part; só o cancelamento explícito (ou apagar na pasta) remove.
+const cancelledDownloads=new Set();
+async function removePartial(target){
+  for(const file of [target+'.part',target+'.part.json'])
+    await fsp.rm(file,{force:true,maxRetries:10,retryDelay:200}).catch(()=>{});
+}
+async function downloadTo(url,target,operation,originalName=target,jobId,extra={}){
+  const controller=new AbortController();
+  const key=jobId||randomUUID();
+  activeDownloadControllers.set(key,controller);
+  try{return await downloader.download(url,target,operation,originalName,jobId,controller.signal,extra)}
+  finally{
+    activeDownloadControllers.delete(key);
+    // O downloader já fechou o arquivo quando a promessa termina.
+    if(cancelledDownloads.delete(key))await removePartial(target);
+  }
+}
+ipcMain.handle('cancel-download',async(_event,jobId)=>{
+  const keys=jobId?[jobId]:[...activeDownloadControllers.keys()];
+  for(const key of keys){const controller=activeDownloadControllers.get(key);if(controller){cancelledDownloads.add(key);controller.abort()}}
+  return{ok:true};
+});
+// Cancelar um item que não está baixando (pausado/na fila): apaga o .part que
+// download-file usaria para retomar (mesma pasta e mesmo nome de reserveDownloadPath).
+ipcMain.handle('discard-partial',async(_event,{name,directory,libraryKind,consoleId})=>{
+  const folder=await downloadFolder(directory,libraryKind,consoleId);
+  const parsed=path.parse(safeFileName(String(name||'')));
+  if(!parsed.base||parsed.base==='.'||parsed.base==='..')return{ok:false};
+  for(let i=0;i<10000;i++){
+    const file=path.join(folder,parsed.name+(i?' ('+i+')':'')+parsed.ext);
+    if(reservedPaths.has(file.toLowerCase()))continue; // em uso por outro download
+    try{await fsp.stat(file);continue}catch(error){if(error.code!=='ENOENT')return{ok:false}}
+    await removePartial(file);
+    return{ok:true};
+  }
+  return{ok:false};
+});
+ipcMain.handle('pause-download',async(_event,jobId)=>{if(jobId)activeDownloadControllers.get(jobId)?.abort();else for(const controller of activeDownloadControllers.values())controller.abort();return{ok:true}});
+
+ipcMain.handle('archive-login',async()=>{
+  const win=new BrowserWindow({width:1100,height:760,parent:mainWindow,modal:true,show:true,
+    title:'Entrar no Internet Archive',webPreferences:{partition:'persist:lume-archive',contextIsolation:true,nodeIntegration:false}});
+  await win.loadURL('https://archive.org/account/login.php');
+  return new Promise(resolve=>{win.on('closed',()=>resolve({ok:true}))});
+});
+ipcMain.handle('archive-logout',async()=>{await archiveSession().clearStorageData({storages:['cookies']});return{ok:true}});
+ipcMain.handle('archive-auth-status',async()=>{
+  const cookies=await archiveSession().cookies.get({domain:'archive.org'});
+  return{authenticated:cookies.some(cookie=>/logged-in|cookie|a/.test(cookie.name))};
+});
+
+let lastExtractedFolder;
+const extractedFolders=new Set(),reservedPaths=new Set();
+let awakeId=null;
+ipcMain.on?.('queue-activity',(_event,active)=>{
+  if(active&&awakeId===null)awakeId=powerSaveBlocker.start('prevent-app-suspension');
+  if(!active&&awakeId!==null){powerSaveBlocker.stop(awakeId);awakeId=null}
+});
+ipcMain.handle('pick-download-folder',async()=>{
+  const selected=await dialog.showOpenDialog(mainWindow,{
+    title:'Pasta para os downloads da fila',properties:['openDirectory','createDirectory']
+  });
+  return selected.canceled?null:selected.filePaths[0];
+});
+ipcMain.handle('library-info',async()=>({root:libraryRoot(),pkg:libraryDirectory('pkg'),homebrew:libraryDirectory('homebrew'),roms:libraryDirectory('rom')}));
+async function downloadFolder(folder,kind,consoleId){
+  const target=folder||libraryDirectory(kind,consoleId);
+  await fsp.mkdir(target,{recursive:true});
+  if(!path.isAbsolute(target)||(await fsp.stat(target)).isDirectory()===false){
+    throw new Error('A pasta de downloads não está disponível.');
+  }
+  return target;
+}
+async function reserveDownloadPath(folder,name){
+  const parsed=path.parse(safeFileName(name));
+  if(!parsed.base||parsed.base==='.'||parsed.base==='..')throw new Error('Nome de arquivo inválido.');
+  for(let i=0;i<10000;i++){
+    const file=path.join(folder,parsed.name+(i?' ('+i+')':'')+parsed.ext);
+    const key=file.toLowerCase();
+    if(reservedPaths.has(key))continue;
+    reservedPaths.add(key);
+    try{await fsp.stat(file)}
+    catch(error){
+      if(error.code==='ENOENT')return {file,key};
+      reservedPaths.delete(key);
+      throw error;
+    }
+    reservedPaths.delete(key);
+  }
+  throw new Error('Não foi possível reservar um nome de arquivo.');
+}
+async function extractedFiles(folder){
+  const files=[];
+  async function visit(directory){
+    for(const entry of await fsp.readdir(directory,{withFileTypes:true})){
+      const file=path.join(directory,entry.name);
+      if(entry.isDirectory())await visit(file);
+      else if(entry.isFile())files.push({relative:path.relative(folder,file),size:(await fsp.stat(file)).size});
+    }
+  }
+  await visit(folder);
+  return files;
+}
+
+async function localCopyExists(copy){
+  if(!copy||typeof copy.path!=='string'||!path.isAbsolute(copy.path))return false;
+  try{
+    if(copy.files){
+      const entries=copy.files;
+      if(!Array.isArray(entries)||!entries.length)return false;
+      for(const entry of entries){
+        if(!entry.relative||path.isAbsolute(entry.relative)||entry.relative.split(/[\\/]/).includes('..'))return false;
+        const actual=await fsp.stat(path.join(copy.path,entry.relative));
+        if(!actual.isFile()||actual.size!==entry.size)return false;
+      }
+      return true;
+    }
+    const actual=await fsp.stat(copy.path);
+    return actual.isFile()&&actual.size===copy.size;
+  }catch{return false}
+}
+
+// Jogos: abre no Explorer a pasta de um homebrew baixado (só se a cópia ainda existir).
+ipcMain.handle('show-local-copy',async(_event,copy)=>{
+  if(!await localCopyExists(copy))return false;
+  if(copy.files)shell.openPath(copy.path);else shell.showItemInFolder(copy.path);
+  return true;
+});
+ipcMain.handle('check-local-copies',async(_event,copies)=>{
+  if(!Array.isArray(copies))return [];
+  const results=[];
+  for(const copy of copies)results.push(await localCopyExists(copy));
+  return results;
+});
+ipcMain.handle('download-extract',async(_event,{id,names,urls,jobId,directory})=>{
+  const linked=Array.isArray(urls);
+  if(!Array.isArray(names)||!names.length||
+     (linked?(urls.length!==names.length||urls.some(url=>!publicHttps(url))):!(/^[a-z0-9._-]+$/i.test(id)))) {
+    throw new Error('Conjunto de arquivos inválido.');
+  }
+  let folder;
+  try{
+    const chosen=jobId?{filePaths:[await downloadFolder(directory)]}:await dialog.showOpenDialog(mainWindow,{
+      title:'Escolher onde salvar e extrair',properties:['openDirectory','createDirectory']
+    });
+    if(chosen.canceled||!chosen.filePaths.length)return{canceled:true};
+    const filenames=names.map(safeFileName);
+    if(filenames.some(name=>!name||name==='.'||name==='..'||/[. ]$/.test(name)) ||
+       new Set(filenames.map(name=>name.toLowerCase())).size!==filenames.length){
+      throw new Error('Os nomes dos volumes são incompatíveis com o Windows.');
+    }
+    folder=await fsp.mkdtemp(path.join(chosen.filePaths[0],'Meu Acervo - '));
+    const volumes=path.join(folder,'Volumes');
+    await fsp.mkdir(volumes);
+    for(const [index,name] of names.entries()){
+      const url=linked?urls[index]:'https://archive.org/download/'+encodeURIComponent(id)+'/'+name.split('/').map(encodeURIComponent).join('/');
+      await downloadTo(url,path.join(volumes,filenames[index]),'extract-'+(index+1)+'/'+names.length,filenames[index],jobId);
+    }
+    const destination=path.join(folder,'Extraído');
+    const staging=path.join(folder,'Extração em andamento');
+    await fsp.mkdir(staging);
+    send('transfer-progress',{jobId,phase:'extract',done:0,percent:null});
+    const tool=app.isPackaged
+      ?path.join(process.resourcesPath,'7zip','7z.exe')
+      :path.join(__dirname,'vendor','7zip-full','7z.exe');
+    await extractArchive(tool,path.join(volumes,filenames[0]),staging);
+    await fsp.rename(staging,destination);
+    lastExtractedFolder=destination;
+    extractedFolders.add(destination);
+    return{ok:true,path:destination,copy:{path:destination,files:await extractedFiles(destination)}};
+  }catch(error){
+    throw new Error(error.message+(folder?' Pasta da operação: '+folder:''));
+  }
+});
+
+ipcMain.handle('read-github-catalog',async(_event,input)=>{
+  const url=githubCatalogUrl(input);
+  if(!url)throw new Error('Informe um link válido para o JSON no GitHub.');
+  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw new Error('O GitHub respondeu com HTTP '+response.status+'. Confira se o arquivo é público.');
+  const limit=16*1024*1024;
+  const chunks=[];
+  let size=0;
+  if(!response.body)throw new Error('O GitHub devolveu um arquivo vazio.');
+  for await(const chunk of response.body){
+    size+=chunk.length;
+    if(size>limit)throw new Error('O catálogo JSON ultrapassa 16 MB.');
+    chunks.push(chunk);
+  }
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/,''))}
+  catch{throw new Error('O arquivo do GitHub não contém JSON válido.')}
+});
+ipcMain.handle('read-packaged-catalog',async()=>{
+  const file=path.join(__dirname,'app','archive-roms.json');
+  const text=await fsp.readFile(file,'utf8');
+  try{return JSON.parse(text.replace(/^\uFEFF/,''))}
+  catch{throw new Error('O catálogo ROM empacotado está inválido.')}
+});
+function validateFtp(config){
+  if(!config?.host)throw new Error('Informe o IP do PS4.');
+  return{host:String(config.host),port:Number(config.port)||2121,user:String(config.user||'anonymous'),password:String(config.password||''),secure:Boolean(config.secure)};
+}
+// 2.2.0: conexão com prazo de 10 s e mensagem clara (antes ficava "Conectando…" por ~20 s com IP errado).
+async function connectFtp(config){
+  const options=validateFtp(config);
+  const client=new ftp.Client(20000);
+  client.ftp.verbose=false;
+  let timer;
+  try{
+    await Promise.race([client.access(options),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(`O PS4 não respondeu em ${options.host}:${options.port} em 10 s. Confira o IP na tela do PS4 e se o FTP (GoldHEN/etaHEN) está ligado.`)),10000)})]);
+    return client;
+  }catch(error){
+    client.close();
+    if(/ECONNREFUSED/.test(error?.code||error?.message||''))throw new Error(`${options.host}:${options.port} recusou a conexão. O FTP do PS4 está ligado nessa porta?`);
+    if(/EHOSTUNREACH|ENETUNREACH/.test(error?.code||error?.message||''))throw new Error(`${options.host} não está acessível na rede. PC e PS4 estão na mesma rede?`);
+    throw error;
+  }finally{clearTimeout(timer)}
+}
+
+registerFtpExplorer({ipcMain,dialog,getWindow:()=>mainWindow,connect:connectFtp,send});
+registerFtpManager({ipcMain,shell,app,connect:connectFtp,send});
+// 2.2.0: Remote Play dentro do Lume (remote-play.js + vendor/remote-play/lume-rp-host.exe).
+registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
+registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow});
+// 2.7.0: capas que faltam na Loja (cache no PC + relatório) e descrições curtas lidas do tools/descrever-jogos.
+// Com perfil de teste (LUME_HOMEBREW_USER_DATA) o relatório fica dentro do perfil, não em Documentos\Lume.
+createLojaCovers({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,
+  documentsDir:process.env.LUME_HOMEBREW_USER_DATA?()=>path.join(app.getPath('userData'),'relatorios'):undefined});
+// 2.7.0: descrição curta em português buscada na Wikipédia (pt; se só houver em inglês, fica para o Claude Code traduzir).
+createLojaInfo({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,packageDescriptions:()=>packRef?.descricoes()||{}});
+createCatalogValidator({app,ipcMain,shell,getWindow:()=>mainWindow});
+
+ipcMain.handle('read-lume-v2-catalog',async(_event,source='consolidado')=>{
+  const file=source==='legacy'
+    ? path.join(__dirname,'app','archive-roms.json')
+    : path.join(__dirname,'app','lume-catalogs',source==='pegasus'?'pegasus.metadata.json':source==='archive-funcionando'?'archive-funcionando.metadata.json':source==='torrent-verificado'?'torrent-verificado.metadata.json':'consolidado.metadata.json');
+  const text=await fsp.readFile(file,'utf8');
+  return JSON.parse(text);
+});
+
+// 2.5.0: catálogo INVENTADO para testes e capturas (LUME_CATALOGO_TESTE=<arquivo .json com uma lista de itens>).
+// Com ele, o app não carrega as fontes nem o catálogo de verdade.
+ipcMain.handle('read-test-catalog',async()=>{
+  const file=process.env.LUME_CATALOGO_TESTE;if(!file)return null;
+  try{const data=JSON.parse(await fsp.readFile(file,'utf8'));return Array.isArray(data)?data:null}catch{return null}
+});
+
+ipcMain.handle('ftp-test',async(_e,config)=>{
+  const client=await connectFtp(config);
+  try{return{ok:true,message:'PS4 conectado com sucesso.'}}finally{client.close()}
+});
+
+ipcMain.handle('download-file',async(_e,{url,name,jobId,directory,titleId,libraryKind,consoleId})=>{
+  if(jobId){
+    const {file,key}=await reserveDownloadPath(await downloadFolder(directory,libraryKind,consoleId),name);
+    try{
+      await downloadTo(url,file,'pc',name,jobId,{titleId});
+      return {ok:true,path:file,copy:{path:file,size:(await fsp.stat(file)).size}};
+    }finally{reservedPaths.delete(key)}
+  }
+  const chosen=await dialog.showSaveDialog(mainWindow,{title:'Salvar no computador',defaultPath:safeFileName(name)});
+  if(chosen.canceled||!chosen.filePath)return{canceled:true};
+  const operation=`pc-${Date.now()}`;
+  await downloadTo(url,chosen.filePath,operation,name,undefined,{titleId});
+  return{ok:true,path:chosen.filePath,copy:{path:chosen.filePath,size:(await fsp.stat(chosen.filePath)).size}};
+});
+
+ipcMain.handle('send-to-ps4',async(_e,{url,name,config,jobId,titleId})=>{
+  const operation=`ps4-${Date.now()}`;
+  const tempDir=await fsp.mkdtemp(path.join(os.tmpdir(),'meu-acervo-'));
+  const tempFile=path.join(tempDir,safeFileName(name));
+  let client;
+  try{
+    await downloadTo(url,tempFile,operation,name,jobId,{titleId});
+    client=await connectFtp(config);
+    const remoteBase=String(config.remotePath||'/data/pkg').replace(/\\/g,'/');
+    await client.ensureDir(remoteBase);
+    const total=(await fsp.stat(tempFile)).size;let uploaded=0;
+    client.trackProgress(info=>{uploaded=info.bytesOverall;send('transfer-progress',{jobId,operation,phase:'upload',done:uploaded,total,percent:total?Math.min(100,Math.round(uploaded/total*100)):null})});
+    await client.uploadFrom(tempFile,safeFileName(name));
+    client.trackProgress();
+    return{ok:true,remotePath:`${remoteBase.replace(/\/$/,'')}/${safeFileName(name)}`};
+  }finally{
+    if(client)client.close();
+    await fsp.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
+  }
+});
+
+let uploadingExtracted=false;
+ipcMain.handle('send-extracted-to-ps4',async(_event,config,options={})=>{
+  const selectedFolder=options.path||lastExtractedFolder;
+  if(!selectedFolder||!extractedFolders.has(selectedFolder))throw new Error('Extraia um arquivo no PC antes de enviar.');
+  if(uploadingExtracted)throw new Error('Já existe um envio em andamento.');
+  uploadingExtracted=true;
+  let client;
+  try{
+    const folder=await fsp.realpath(selectedFolder);
+    const chosen=await dialog.showOpenDialog(mainWindow,{
+      title:'Escolher arquivos extraídos para enviar ao PS4',
+      defaultPath:folder,properties:['openFile','multiSelections']
+    });
+    if(chosen.canceled||!chosen.filePaths.length)return {canceled:true};
+    const files=[];
+    for(const file of chosen.filePaths){
+      const actual=await fsp.realpath(file);
+      const relative=path.relative(folder,actual);
+      if(!relative||path.isAbsolute(relative)||relative.split(path.sep)[0]==='..'){
+        throw new Error('Escolha arquivos dentro da pasta extraída.');
+      }
+      const stat=await fsp.stat(actual);
+      if(!stat.isFile())throw new Error('Selecione arquivos válidos para enviar.');
+      files.push({path:actual,name:path.basename(actual),size:stat.size});
+    }
+    if(new Set(files.map(file=>file.name.toLowerCase())).size!==files.length){
+      throw new Error('Selecione arquivos com nomes diferentes.');
+    }
+    client=await connectFtp(config);
+    const remoteBase=String(config.remotePath||'/data/pkg').replace(/\\/g,'/');
+    await client.ensureDir(remoteBase);
+    const total=files.reduce((sum,file)=>sum+file.size,0);
+    client.trackProgress(info=>send('transfer-progress',{
+      jobId:options.jobId,phase:'upload',done:info.bytesOverall,total,
+      percent:total?Math.min(100,Math.round(info.bytesOverall/total*100)):null
+    }));
+    for(const file of files)await client.uploadFrom(file.path,file.name);
+    return {ok:true,count:files.length,remotePath:remoteBase};
+  }finally{
+    if(client)client.close();
+    uploadingExtracted=false;
+  }
+});
+
+async function exportJson(data,title,defaultPath){
+  const chosen=await dialog.showSaveDialog(mainWindow,{title,defaultPath,filters:[{name:'Catálogo JSON',extensions:['json']}]});
+  if(chosen.canceled||!chosen.filePath)return{canceled:true};
+  await fsp.writeFile(chosen.filePath,JSON.stringify(data,null,2),'utf8');
+  return{ok:true,path:chosen.filePath};
+}
+ipcMain.handle('export-catalog',(_e,data)=>exportJson(data,'Exportar catálogo','meu-acervo-catalogo.json'));
+ipcMain.handle('export-ps4-catalog',(_e,data)=>exportJson(data,'Exportar lista PKG do PS4','meu-acervo-ps4.json'));
+
+ipcMain.handle('open-external',(_e,url)=>{
+  const destination=publicHttps(url);
+  if(destination)return shell.openExternal(destination);
+});
+
+ipcMain.handle('game-metadata',async(_event,{key,title,ps4,serial})=>{
+  if(ownerRef?.enabled()!==true)return [];      // 2.9.0: só a conta dona consulta Wikipédia/PlayStation Store/TheGamesDB
+  if(ps4){
+    try{
+      const games=await lookupPlaystationStore(serial||title);
+      if(games.some(game=>game.cover))return games;
+    }catch{/* Store metadata is an optional authoritative cover provider. */}
+  }
+  if(key){
+    try{
+      const games=await lookupTheGamesDb(key,title,ps4);
+      if(games.some(game=>game.cover))return games;
+    }catch{
+      // Keep cover synchronization available if the provider rejects the key.
+    }
+  }
+  return lookupWikiGames(title);
+});
+
+// Fonte oficial de capas/metadados: endpoint público usado pela PlayStation Store.
+// O CUSA é suficiente para consultar a capa selecionada pela Sony, sem baixar o conteúdo.
+async function lookupPlaystationStore(title){
+  const serial=String(title||'').match(/\bCUSA\d{5}\b/i)?.[0]?.toUpperCase();
+  if(!serial)return [];
+  const regions=[['us','en'],['br','pt']];
+  for(const [country,language] of regions){
+    const url=`https://store.playstation.com/store/api/chihiro/00_09_000/titlecontainer/${country}/${language}/999/${serial}_00`;
+    const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)continue;
+    const data=await response.json();
+    const images=Array.isArray(data.images)?data.images:[];
+    const cover=(images.find(image=>Number(image.type)===10)||images.find(image=>image?.url))?.url||'';
+    if(cover)return [{id:'sony:'+serial,title:data.title_name||data.name||title,description:data.long_desc||data.short_name||'',date:String(data.release_date||''),platform:'PS4',cover:cover.startsWith('https://')?cover:'',sourceUrl:`https://store.playstation.com/${country}-${language}/concept/${serial}_00`}];
+  }
+  return [];
+}
+
+async function lookupTheGamesDb(key,title,ps4){
+  const query=new URLSearchParams({apikey:key,name:title,include:'boxart,platform',fields:'overview,platform'});
+  if(ps4)query.set('filter[platform]','4919');
+  let response;
+  try{
+    response=await fetch('https://api.thegamesdb.net/v1/Games/ByGameName?'+query,{
+      redirect:'error',signal:AbortSignal.timeout(15000)
+    });
+  }catch{throw new Error('O TheGamesDB está indisponível. Tente novamente.')}
+  if(!response.ok)throw new Error(response.status===403||response.status===429
+    ?'Confira a chave ou o limite de consultas do TheGamesDB.'
+    :'O TheGamesDB respondeu com HTTP '+response.status+'.');
+  const result=await response.json();
+  const images=result.include?.boxart;
+  const base=images?.base_url?.medium||images?.base_url?.original;
+  return (result.data?.games||[]).map(game=>{
+    const art=(images?.data?.[game.id]||[]).find(image=>image.side==='front');
+    const secureBase=base?.replace(/^http:/,'https:');
+    const cover=secureBase&&art?.filename?new URL(art.filename,secureBase).href:'';
+    return {
+      id:game.id,title:game.game_title,description:game.overview||'',date:game.release_date||'',
+      platform:result.include?.platform?.data?.[game.platform]?.name||'Plataforma '+game.platform,
+      cover:cover.startsWith('https://')?cover:''
+    };
+  });
+}

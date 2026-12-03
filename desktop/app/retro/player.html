@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' lume-retro: blob: data:; script-src 'self' lume-retro: blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' lume-retro: 'unsafe-inline'; img-src 'self' lume-retro: blob: data:; media-src 'self' lume-retro: blob: data:; connect-src 'self' lume-retro: blob: data:; worker-src 'self' lume-retro: blob:">
+  <title>Lume Retro</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hint" class="hint">Esc: menu · Setas: direcional · Z/X: A/B · Enter: Start</div>
+  <div id="menu" class="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+    <div class="menu-card">
+      <span class="kicker" id="menuConsole">LUME RETRO</span>
+      <h1 id="menuTitle">Pausado</h1>
+      <div class="menu-page" data-page="main">
+        <div class="menu-list" role="menu">
+          <button role="menuitem" data-action="continue">Continuar</button>
+          <button role="menuitem" data-action="save">Salvar estado</button>
+          <button role="menuitem" data-action="load">Carregar estado</button>
+          <button role="menuitem" data-action="video">Vídeo</button>
+          <button role="menuitem" data-action="controls">Controles</button>
+          <button role="menuitem" data-action="restart">Reiniciar</button>
+          <button role="menuitem" data-action="exit">Sair</button>
+        </div>
+      </div>
+      <div class="menu-page" data-page="video" hidden>
+        <h2 class="menu-sub">Vídeo</h2>
+        <div class="menu-list" id="videoList" role="menu"></div>
+        <p class="menu-note">As escolhas ficam salvas para este console.</p>
+      </div>
+      <div class="menu-page" data-page="controls" hidden>
+        <h2 class="menu-sub">Controles</h2>
+        <div id="keysTable" class="keys"></div>
+        <div class="menu-list" role="menu">
+          <button role="menuitem" data-action="remap">Trocar teclas e botões</button>
+          <button role="menuitem" data-action="keys-reset">Voltar às teclas padrão</button>
+          <button role="menuitem" data-action="back">Voltar</button>
+        </div>
+      </div>
+      <p class="menu-help" id="menuHelp">Setas ou direcional para escolher · Enter ou A para confirmar · Esc ou B para voltar</p>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="player.js"></script>
+</body>
+</html>

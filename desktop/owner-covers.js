@@ -1,0 +1,371 @@
+// 2.8.0 — MODO DONO: banco de capas do dono + busca automática em camadas + escolha manual + exportador do pacote de capas.
+// O dono é a CONTA ADMINISTRADORA (account.admin do /profile, a mesma que modera a Comunidade; o servidor define pelo ID em LUME_ADMIN_IDS).
+// O app lembra se a conta é admin em `owner-estado.json` (userData), para o modo dono continuar disponível sem conta ou sem internet.
+// O arquivo `owner.json` na pasta de dados continua valendo só como alternativa de teste local. Nenhum dos dois vai dentro do instalador.
+// Formato do pacote (desktop e PS4): FORMATO-PACOTE-CAPAS.md.
+//
+// Banco do dono:  <Lume Games Data>\owner\capas\   banco.json  +  orig\<id>.<ext> (original)  +  img\<id>.jpg (240x320)
+// Busca automática (camadas): [PlayStation Store p/ CUSA] → libretro Named_Boxarts exato/sem tags/tolerante/parecido →
+//   imagem da Wikipédia/Wikimedia → libretro Named_Titles → Named_Snaps → capa gerada (só um registro; o app desenha).
+// A escolha manual é guardada com manual:true e NUNCA é sobrescrita por busca automática.
+const fs=require('fs');
+const fsp=require('fs/promises');
+const path=require('path');
+const crypto=require('crypto');
+const {pathToFileURL}=require('url');
+const {CONSOLES}=require('./retro-consoles');
+const {choose,prepareIndex}=require('./loja-covers');
+const {sameGame,looksLikeGame,NOT_GAME}=require('./loja-info');
+const K=require('./app/capas-chave.js');
+
+const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
+const TEST_BASE=/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.LUME_LOJA_CAPAS_TESTE||'')?process.env.LUME_LOJA_CAPAS_TESTE:'';
+const UA='Lume-Homebrew-Desktop/2.8 (banco de capas do dono; uso local)';
+const FOLDERS={capa:'Named_Boxarts',titulo:'Named_Titles',tela:'Named_Snaps'};
+const W=240,H=320,Q_DESK=82,PW=120,PH=160,Q_PS4=85;
+const PS4_DEFAULT='C:\\Users\\secctor\\Documents\\Codex\\2026-11-24\\fala-tudo-bem-tudo-certo-olha\\work\\lume-games\\ps4-sdl-retro\\assets\\misc\\capas.pak';
+const thumbName=n=>String(n).replace(/[&*/:`<>?\\|"]/g,'_');
+const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+  const stateFile=()=>path.join(app.getPath('userData'),'owner-estado.json');
+  let adminCache=null;
+  function readAdmin(){
+    if(adminCache!==null)return adminCache;
+    try{const s=JSON.parse(fs.readFileSync(stateFile(),'utf8'));adminCache=Boolean(s&&s.admin===true)}catch{adminCache=false}
+    return adminCache;
+  }
+  const enabled=()=>readAdmin()||fs.existsSync(path.join(app.getPath('userData'),'owner.json'));
+  // chamado a cada /profile que o servidor responde (cloud-sync.js): admin verdadeiro liga o modo dono; falso desliga
+  function setAccount(account){
+    if(!account||typeof account.admin!=='boolean')return;
+    const admin=account.admin===true;
+    if(admin===readAdmin())return;
+    adminCache=admin;
+    try{fs.writeFileSync(stateFile(),JSON.stringify({admin,id:admin?String(account.id||''):'',em:new Date().toISOString()}))}catch{}
+  }
+  const root=()=>process.env.LUME_OWNER_PASTA||path.join(libraryRoot(),'owner','capas');
+  const dir=n=>path.join(root(),n);
+  const send=(ch,data)=>{try{const w=getWindow?.();if(w&&!w.isDestroyed())w.webContents.send(ch,data)}catch{}};
+
+  // ---------------------------------------------------------------- banco
+  let db=null,saveTimer=null;
+  async function load(){
+    if(db)return db;
+    try{db=JSON.parse(await fsp.readFile(dir('banco.json'),'utf8'))}catch{db={}}
+    db.v=1;db.itens||={};return db;
+  }
+  function save(now=false){
+    clearTimeout(saveTimer);
+    const go=async()=>{try{await fsp.mkdir(root(),{recursive:true});await fsp.writeFile(dir('banco.json')+'.tmp',JSON.stringify(db));await fsp.rename(dir('banco.json')+'.tmp',dir('banco.json'))}catch{}};
+    if(now)return go();
+    saveTimer=setTimeout(go,500);
+  }
+  const imgFile=id=>path.join(dir('img'),id+'.jpg');
+  const urlOf=id=>pathToFileURL(imgFile(id)).href;
+  function publicEntry(key,e){
+    if(!e)return null;
+    return {chave:key,estado:e.estado,origem:e.origem||'',fonte:e.fonte||'',how:e.how||'',manual:Boolean(e.manual),id:e.id||'',url:e.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
+  }
+
+  // ---------------------------------------------------------------- imagens (nativeImage: PNG e JPEG)
+  function decode(buf){try{const img=nativeImage.createFromBuffer(buf);return img.isEmpty()?null:img}catch{return null}}
+  // recorta no centro para 3:4 (cobre a área) e redimensiona; JPEG baseline (codificador do Chromium)
+  function fitJpeg(img,w,h,q){
+    const s=img.getSize(),target=w/h;let cw=s.width,ch=s.height;
+    if(cw/ch>target)cw=Math.round(ch*target);else ch=Math.round(cw/target);
+    const x=Math.max(0,Math.round((s.width-cw)/2)),y=Math.max(0,Math.round((s.height-ch)/2));
+    return img.crop({x,y,width:Math.max(1,cw),height:Math.max(1,ch)}).resize({width:w,height:h,quality:'best'}).toJPEG(q);
+  }
+  const extOf=b=>{const h=b.subarray(0,4).toString('hex');return h==='89504e47'?'png':h.startsWith('ffd8ff')?'jpg':'bin'};
+  async function storeImage(buf){
+    const img=decode(buf);if(!img)return '';
+    const id=sha1(buf).slice(0,16);
+    await fsp.mkdir(dir('orig'),{recursive:true});await fsp.mkdir(dir('img'),{recursive:true});
+    const orig=path.join(dir('orig'),id+'.'+extOf(buf));
+    if(!fs.existsSync(orig))await fsp.writeFile(orig,buf);
+    if(!fs.existsSync(imgFile(id)))await fsp.writeFile(imgFile(id),fitJpeg(img,W,H,Q_DESK));
+    return id;
+  }
+  async function origBuffer(id){
+    for(const ext of ['png','jpg','bin']){try{return await fsp.readFile(path.join(dir('orig'),id+'.'+ext))}catch{}}
+    try{return await fsp.readFile(imgFile(id))}catch{return null}
+  }
+
+  // ---------------------------------------------------------------- rede
+  async function getBuffer(url,{json=false}={}){
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        const r=await fetchImpl(url,{headers:{'User-Agent':UA,Accept:json?'application/json':'image/*'},signal:AbortSignal.timeout(30000)});
+        if(r.status===404)return null;
+        if(r.status===429||r.status===503){await sleep(TEST_BASE?200:Math.max(30000,Number(r.headers.get('Retry-After')||0)*1000));continue}
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        const buf=Buffer.from(await r.arrayBuffer());
+        if(buf.length>15*1024*1024)return null;
+        return buf;
+      }catch{await sleep(TEST_BASE?50:1200*(attempt+1))}
+    }
+    return null;
+  }
+  const indexes=new Map();
+  function lrIndex(repo,folder){
+    const key=repo+'/'+folder;
+    if(indexes.has(key))return indexes.get(key);
+    const task=(async()=>{
+      const cache=path.join(dir('indice'),repo+'-'+folder+'.json');
+      try{const saved=JSON.parse(await fsp.readFile(cache,'utf8'));if(Date.now()-saved.at<30*24*3600e3)return {names:saved.names,ix:prepareIndex(saved.names)}}catch{}
+      let names=[];
+      if(TEST_BASE){const b=await getBuffer(TEST_BASE+'/lr-index/'+repo+'/'+folder,{json:true});names=b?JSON.parse(b.toString('utf8')):[]}
+      else{
+        const headers={Accept:'application/vnd.github+json','User-Agent':UA};if(process.env.GITHUB_TOKEN)headers.Authorization='Bearer '+process.env.GITHUB_TOKEN;
+        const top=await (await fetchImpl('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/master',{headers,signal:AbortSignal.timeout(30000)})).json();
+        const f=(top.tree||[]).find(i=>i.path===folder);
+        if(f){const tree=await (await fetchImpl('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/'+f.sha,{headers,signal:AbortSignal.timeout(90000)})).json();
+          names=(tree.tree||[]).map(i=>i.path).filter(n=>/\.png$/i.test(n)).map(n=>n.slice(0,-4))}
+      }
+      if(names.length){await fsp.mkdir(dir('indice'),{recursive:true});await fsp.writeFile(cache,JSON.stringify({at:Date.now(),names}))}
+      return {names,ix:prepareIndex(names)};
+    })().catch(()=>{indexes.delete(key);return {names:[],ix:prepareIndex([])}});
+    indexes.set(key,task);return task;
+  }
+  const lrUrl=(repo,folder,name)=>TEST_BASE?TEST_BASE+'/lr-img/'+repo+'/'+folder+'/'+encodeURIComponent(name)+'.png'
+    :'https://raw.githubusercontent.com/libretro-thumbnails/'+repo+'/master/'+folder+'/'+encodeURIComponent(thumbName(name))+'.png';
+
+  // Wikipédia/Wikimedia: imagem do artigo (1 pedido por ~1,1 s; título do artigo tem que ser IGUAL ao nome do jogo)
+  let lastWiki=0;
+  async function wikiImage(lang,nome){
+    const d=lastWiki+(TEST_BASE?20:1100)-Date.now();if(d>0)await sleep(d);lastWiki=Date.now();
+    const params=new URLSearchParams({action:'query',format:'json',formatversion:'2',generator:'search',gsrsearch:nome+' '+(lang==='pt'?'jogo eletrônico':'video game'),gsrnamespace:'0',gsrlimit:'5',
+      prop:'pageimages|extracts|pageprops',piprop:'thumbnail',pithumbsize:'480',pilimit:'5',exintro:'1',explaintext:'1',exlimit:'5',exchars:'400',ppprop:'disambiguation',maxlag:'5'});
+    const url=TEST_BASE?TEST_BASE+'/wiki/'+lang+'?'+params:'https://'+lang+'.wikipedia.org/w/api.php?'+params;
+    const b=await getBuffer(url,{json:true});if(!b)return null;
+    let pages;try{pages=(JSON.parse(b.toString('utf8')).query?.pages||[]).sort((a,c)=>(a.index||0)-(c.index||0))}catch{return null}
+    for(const p of pages){
+      if(p.pageprops&&'disambiguation' in p.pageprops)continue;
+      const text=String(p.extract||'');
+      if(!p.thumbnail?.source||!sameGame(nome,p.title)||!looksLikeGame[lang].test(text.slice(0,400))||NOT_GAME.test(text.slice(0,120)))continue;
+      return {url:p.thumbnail.source,page:'https://'+lang+'.wikipedia.org/wiki/'+encodeURIComponent(p.title.replace(/ /g,'_'))};
+    }
+    return null;
+  }
+  async function storeCover(serial){
+    const base=TEST_BASE?TEST_BASE+'/store/'+serial:`https://store.playstation.com/store/api/chihiro/00_09_000/titlecontainer/us/en/999/${serial}_00`;
+    const b=await getBuffer(base,{json:true});if(!b)return null;
+    try{const data=JSON.parse(b.toString('utf8'));const images=Array.isArray(data.images)?data.images:[];
+      const url=TEST_BASE?(images[0]?.url||''):((images.find(i=>Number(i.type)===10)||images.find(i=>i?.url))?.url||'');
+      if(!url.startsWith('https://')&&!TEST_BASE)return null;
+      return url||null}catch{return null}
+  }
+
+  // ---------------------------------------------------------------- busca automática (camadas)
+  async function autoFind(it){
+    const repo=byId[it.console]?.repo||'';
+    const names=[...new Set([it.nome,...(it.names||[])].filter(Boolean).map(String))];
+    // 0) PlayStation Store pelo código CUSA
+    if(/^CUSA\d{5}$/.test(String(it.serial||'').toUpperCase())){
+      const url=await storeCover(String(it.serial).toUpperCase());
+      const buf=url&&await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'playstation-store',fonte:'https://store.playstation.com/pt-br/concept/'+String(it.serial).toUpperCase()+'_00',how:'código '+it.serial};
+    }
+    // 1-2) libretro: nome exato → sem tags → tolerante → parecido
+    if(repo){
+      const {ix}=await lrIndex(repo,FOLDERS.capa);
+      const pick=choose(names,ix,0.9);
+      if(pick.name){const url=lrUrl(repo,FOLDERS.capa,pick.name);const buf=await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'libretro',fonte:url,how:pick.how==='parecido'?'semelhança '+Math.round(pick.score*100)+'%':pick.how};}
+    }
+    // 3) Wikipédia/Wikimedia (pt, depois en)
+    for(const lang of ['pt','en']){
+      const w=await wikiImage(lang,it.nome);
+      if(w){const buf=await getBuffer(w.url);if(buf&&decode(buf))return {buf,origem:'wikipedia',fonte:w.page,how:'artigo ('+lang+')'}}
+    }
+    // 4) outro tipo de imagem do libretro: título, depois tela
+    if(repo)for(const tipo of ['titulo','tela']){
+      const {ix}=await lrIndex(repo,FOLDERS[tipo]);
+      const pick=choose(names,ix,0.9);
+      if(pick.name){const url=lrUrl(repo,FOLDERS[tipo],pick.name);const buf=await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'libretro',fonte:url,how:FOLDERS[tipo]}}
+    }
+    return null;                                   // 5) capa gerada
+  }
+
+  let run=null;
+  async function auto(items,{force=false}={}){
+    if(run)return {busy:true};
+    await load();
+    const queue=[],seen=new Set();
+    for(const it of Array.isArray(items)?items:[]){
+      const key=String(it?.chave||'');if(!key||seen.has(key))continue;seen.add(key);
+      const e=db.itens[key];
+      if(e?.manual)continue;                       // a escolha manual nunca é sobrescrita
+      if(e&&e.estado==='auto'&&e.id)continue;      // já tem capa
+      if(e&&e.estado==='gerada'&&!force)continue;
+      queue.push(it);
+    }
+    const r=run={total:queue.length,done:0,found:0,gerada:0,cancel:false};
+    const paint=running=>send('owner-progress',{total:r.total,done:r.done,found:r.found,gerada:r.gerada,running});
+    paint(true);
+    const work=async()=>{
+      while(!r.cancel&&queue.length){
+        const it=queue.shift();
+        try{
+          const found=await autoFind(it);
+          const cur=db.itens[it.chave];
+          if(cur?.manual){/* escolheu à mão enquanto a busca rodava */}
+          else if(found){
+            const id=await storeImage(found.buf);
+            if(id){db.itens[it.chave]={id,estado:'auto',origem:found.origem,fonte:found.fonte,how:found.how,nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.found++}
+            else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
+          }else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
+          send('owner-found',publicEntry(it.chave,db.itens[it.chave]));
+        }catch{r.gerada++}
+        finally{r.done++;if(r.done%5===0)paint(true);save()}
+      }
+    };
+    try{await Promise.all(Array.from({length:Math.min(4,queue.length||1)},work))}
+    finally{await save(true);console.log(`[capas-dono] ${r.total} conferidos · ${r.found} com capa · ${r.gerada} gerados`);const out={total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};run=null;send('owner-progress',{...out,running:false})}
+    return {total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};
+  }
+
+  // ---------------------------------------------------------------- escolha manual
+  async function candidates({console:consoleId,nome,query,pasta='capa'}={}){
+    const repo=byId[consoleId]?.repo;if(!repo)return [];
+    const {names}=await lrIndex(repo,FOLDERS[pasta]||FOLDERS.capa);
+    const q=K.normName(query||nome||'');const words=String(query||nome||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+    const scored=[];
+    for(const n of names){
+      const norm=K.normName(n);if(!norm)continue;
+      const flat=n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      const hit=words.length?words.filter(w=>flat.includes(w)).length/words.length:0;
+      const s=norm===q?2:(norm.includes(q)&&q.length>2)?1.5+q.length/norm.length:hit;
+      if(s>=(words.length>1?0.5:0.99))scored.push({n,s});
+    }
+    scored.sort((a,b)=>b.s-a.s||a.n.length-b.n.length);
+    return scored.slice(0,36).map(x=>({name:x.n,pasta,repo,url:lrUrl(repo,FOLDERS[pasta]||FOLDERS.capa,x.n)}));
+  }
+  async function setManual(key,buf,{fonte,origem='manual',nome,console:consoleId,tipo}={}){
+    await load();
+    const id=await storeImage(buf);if(!id)throw new Error('Não consegui abrir essa imagem (use PNG ou JPEG).');
+    db.itens[key]={id,estado:'manual',manual:true,origem,fonte:fonte||'',nome,console:consoleId,tipo,em:new Date().toISOString().slice(0,10)};
+    await save(true);return publicEntry(key,db.itens[key]);
+  }
+  async function pick(key,item,source){
+    if(!key)throw new Error('Item sem chave.');
+    let buf=null,fonte='';
+    if(source?.tipo==='libretro'){
+      const folder=FOLDERS[source.pasta]||FOLDERS.capa;fonte=lrUrl(String(source.repo),folder,String(source.name));
+      if(!byId[item?.console]||byId[item.console].repo!==source.repo)throw new Error('Base de capas inválida.');
+      buf=await getBuffer(fonte);
+    }else if(source?.tipo==='arquivo'){
+      const p=String(source.path||'');fonte=path.basename(p);buf=await fsp.readFile(p);
+    }else if(source?.tipo==='url'){
+      const u=String(source.url||'').trim();if(!/^https:\/\/[^\s]+$/i.test(u))throw new Error('Use um link https:// de imagem.');
+      fonte=u;buf=await getBuffer(u);
+    }else throw new Error('Origem desconhecida.');
+    if(!buf)throw new Error('Não consegui baixar essa imagem.');
+    return setManual(key,buf,{fonte,nome:item?.nome,console:item?.console,tipo:item?.tipo});
+  }
+  async function setGenerated(key,item){await load();db.itens[key]={estado:'gerada',manual:true,origem:'gerada',nome:item?.nome,console:item?.console,tipo:item?.tipo,em:new Date().toISOString().slice(0,10)};await save(true);return publicEntry(key,db.itens[key])}
+  async function clear(key){await load();delete db.itens[key];await save(true);return true}
+  async function state(keys){
+    await load();const out={};
+    for(const k of Array.isArray(keys)?keys:Object.keys(db.itens)){const e=publicEntry(k,db.itens[k]);if(e)out[k]=e}
+    return out;
+  }
+  function counts(){
+    const c={total:0,auto:0,manual:0,gerada:0,imagens:0};const ids=new Set();
+    for(const e of Object.values(db.itens||{})){c.total++;if(e.manual&&e.estado==='manual')c.manual++;else if(e.estado==='auto')c.auto++;else c.gerada++;if(e.id)ids.add(e.id)}
+    c.imagens=ids.size;return c;
+  }
+
+  // ---------------------------------------------------------------- exportador
+  // desktop: capas/indice.json + capas/img/<id>.jpg (240x320) + capas/CREDITOS.txt
+  async function exportDesktop(out){
+    await load();
+    const capas={},ids={},gerados=[];
+    for(const [key,e] of Object.entries(db.itens)){
+      if(e.estado==='gerada'||!e.id){gerados.push(key);continue}
+      if(!fs.existsSync(imgFile(e.id))){gerados.push(key);continue}
+      capas[key]=e.id;
+      ids[e.id]||={w:W,h:H,origem:e.origem==='manual'?'manual':e.origem,fonte:e.fonte||''};
+    }
+    await fsp.mkdir(path.join(out,'img'),{recursive:true});
+    for(const f of await fsp.readdir(path.join(out,'img')))if(/\.jpg$/i.test(f))await fsp.rm(path.join(out,'img',f),{force:true});   // só nossos .jpg
+    for(const id of Object.keys(ids))await fsp.copyFile(imgFile(id),path.join(out,'img',id+'.jpg'));
+    const index={v:1,capas,ids,gerados:gerados.sort()};
+    await fsp.writeFile(path.join(out,'indice.json'),JSON.stringify(index));
+    // descrições (Wikipédia/loja, já traduzidas) que o dono juntou: capas/descricoes.json = {"v":1,"itens":{"<console>:<nome tolerante>":{descricao,fonte,url,idioma}}}
+    let descCount=0;
+    try{
+      const info=JSON.parse(await fsp.readFile(path.join(app.getPath('userData'),'cache','loja-info','descricoes.json'),'utf8')).itens||{};
+      const itens={};for(const [k,v] of Object.entries(info)){if(v&&v.descricao)itens[k]={descricao:v.descricao,fonte:v.fonte||'',url:v.url||'',idioma:v.idioma||''}}
+      descCount=Object.keys(itens).length;
+      await fsp.writeFile(path.join(out,'descricoes.json'),JSON.stringify({v:1,itens}));
+    }catch{await fsp.rm(path.join(out,'descricoes.json'),{force:true})}
+    const by={};for(const [id,m] of Object.entries(ids)){(by[m.origem]||=[]).push(m.fonte||id)}
+    const lines=['CRÉDITOS DAS CAPAS — Lume','','As capas pertencem aos seus respectivos donos (jogos, editoras e artistas). Estas imagens foram reunidas apenas para identificar cada item.','',
+      'libretro-thumbnails (https://github.com/libretro-thumbnails): '+(by.libretro||[]).length+' imagens','PlayStation Store (https://store.playstation.com): '+(by['playstation-store']||[]).length+' imagens',
+      'Wikipédia / Wikimedia Commons: '+(by.wikipedia||[]).length+' imagens — autores e licenças em cada página:',...[...new Set(by.wikipedia||[])].sort().map(u=>'  '+u),
+      'Escolhidas à mão pelo dono: '+(by.manual||[]).length+' imagens','Capas geradas pelo app (sem imagem): '+gerados.length,''];
+    await fsp.writeFile(path.join(out,'CREDITOS.txt'),lines.join('\r\n'));
+    return {alvo:'desktop',saida:out,capas:Object.keys(capas).length,imagens:Object.keys(ids).length,gerados:gerados.length,descricoes:descCount};
+  }
+  // ps4: capas.pak (LCP1)
+  async function exportPs4(file){
+    await load();
+    const blobs=new Map(),entries=[],seen=new Map();let colisoes=0,gerados=0;
+    for(const [key,e] of Object.entries(db.itens)){
+      if(e.estado==='gerada'||!e.id){gerados++;continue}
+      let blob=blobs.get(e.id);
+      if(!blob){const buf=await origBuffer(e.id);const img=buf&&decode(buf);if(!img){gerados++;continue}blob=fitJpeg(img,PW,PH,Q_PS4);blobs.set(e.id,blob)}
+      const h=K.fnv1a64(key);
+      if(seen.has(h)){colisoes++;continue}
+      seen.set(h,key);entries.push({h,id:e.id});
+    }
+    entries.sort((a,b)=>a.h<b.h?-1:a.h>b.h?1:0);
+    const head=Buffer.alloc(16);head.write('LCP1',0,'ascii');head.writeUInt32LE(entries.length,4);
+    const table=Buffer.alloc(entries.length*16);
+    const offsets=new Map();let pos=16+table.length;const parts=[];
+    for(const id of new Set(entries.map(e=>e.id))){offsets.set(id,pos);parts.push(blobs.get(id));pos+=blobs.get(id).length}
+    entries.forEach((e,i)=>{table.writeBigUInt64LE(e.h,i*16);table.writeUInt32LE(offsets.get(e.id),i*16+8);table.writeUInt32LE(blobs.get(e.id).length,i*16+12)});
+    await fsp.mkdir(path.dirname(file),{recursive:true});
+    await fsp.writeFile(file,Buffer.concat([head,table,...parts]));
+    return {alvo:'ps4',saida:file,capas:entries.length,imagens:blobs.size,gerados,colisoes,bytes:pos};
+  }
+  function exportDefaults(alvo,saida){
+    if(alvo==='ps4')return saida||PS4_DEFAULT;
+    if(saida)return saida;
+    return app.isPackaged?path.join(documentsDir?documentsDir():app.getPath('documents'),'Lume','pacote-capas','desktop','capas'):path.join(appRoot,'capas');
+  }
+  async function exportar({alvo,saida}={}){
+    if(alvo!=='desktop'&&alvo!=='ps4')throw new Error('Use --alvo desktop ou --alvo ps4.');
+    const target=exportDefaults(alvo,saida);
+    return alvo==='ps4'?exportPs4(target):exportDesktop(target);
+  }
+  // linha de comando: electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]
+  async function exportCli(argv){
+    const opt=n=>{const i=argv.indexOf(n);return i>=0&&argv[i+1]?argv[i+1]:''};
+    if(opt('--biblioteca'))process.env.LUME_OWNER_PASTA=path.join(opt('--biblioteca'),'owner','capas');
+    try{const r=await exportar({alvo:opt('--alvo'),saida:opt('--saida')});console.log('[capas-dono] exportado: '+JSON.stringify(r));return 0}
+    catch(error){console.log('[capas-dono] erro: '+error.message);return 1}
+  }
+
+  // ---------------------------------------------------------------- IPC (só no modo dono)
+  const guard=fn=>async(e,...a)=>{if(!enabled())throw new Error('Modo dono desligado.');return fn(e,...a)};
+  ipcMain.handle('owner-status',async()=>{const on=enabled();if(on)await load();return {owner:on,origem:on?(readAdmin()?'conta':'arquivo'):'',pasta:on?root():'',contagem:on?counts():null}});
+  ipcMain.handle('owner-state',guard((_e,keys)=>state(keys)));
+  ipcMain.handle('owner-auto',guard((_e,items,opts)=>auto(items,opts||{})));
+  ipcMain.handle('owner-auto-cancel',guard(()=>{if(run)run.cancel=true;return true}));
+  ipcMain.handle('owner-candidates',guard((_e,q)=>candidates(q||{})));
+  ipcMain.handle('owner-pick',guard((_e,key,item,source)=>pick(String(key||''),item||{},source||{})));
+  ipcMain.handle('owner-pick-file',guard(async()=>{
+    const r=await dialog.showOpenDialog(getWindow?.(),{title:'Escolher imagem da capa',properties:['openFile'],filters:[{name:'Imagens',extensions:['png','jpg','jpeg']}]});
+    return r.canceled||!r.filePaths[0]?'':r.filePaths[0];
+  }));
+  ipcMain.handle('owner-generate',guard((_e,key,item)=>setGenerated(String(key||''),item||{})));
+  ipcMain.handle('owner-clear',guard((_e,key)=>clear(String(key||''))));
+  ipcMain.handle('owner-export',guard((_e,alvo,saida)=>exportar({alvo,saida})));
+  ipcMain.handle('owner-open-folder',guard(async()=>{await fsp.mkdir(root(),{recursive:true});await shell.openPath(root());return true}));
+  // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
+  const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
+  return {enabled,setAccount,load,auto,state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
+}
+module.exports={createOwnerCovers,PS4_DEFAULT};

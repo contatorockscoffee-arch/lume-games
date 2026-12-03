@@ -1,16 +1,41 @@
-# Meu Acervo Desktop
+# Lume
 
-Aplicativo Windows para catalogar itens próprios ou autorizados do Internet Archive e transferir arquivos para um PS4 via FTP.
+Este repositório é a **única fonte** do Lume. Tudo é gerado e publicado pelo GitHub Actions; nenhum PC precisa compilar nada.
 
-## Desenvolvimento
+| Pasta | O que é | Como vai ao ar |
+|---|---|---|
+| `ps4/` | Lume Games para PS4 (código nativo, assets, scripts de build) | workflow **PS4 - gerar e publicar** |
+| `desktop/` | Lume Homebrew para Windows (Electron) | workflow **Desktop - gerar e publicar** |
+| `cloud/` | servidor `lume-api` (Railway, deploy automático do `main`) | push no `main` |
+| `catalogs/ps4/` | feeds verificados (Archive e Torrent) que o PS4 baixa do `main` | push no `main` |
 
-1. Instale as dependências com `npm install`.
-2. Rode `npm start`.
-3. Gere instalador e versão portátil com `npm run dist`.
+## Lançar uma versão (fluxo único)
 
-O catálogo é persistido automaticamente no armazenamento local do aplicativo e reaparece em toda abertura. Em **FTP do PS4**, configure o IP exibido pelo servidor FTP do console, a porta e o diretório remoto (por padrão `/data/pkg`).
+**PS4** — sempre o PKG **completo** (nunca patch):
 
-## Base para PS4
+1. GitHub > **Actions** > **PS4 - gerar e publicar** > **Run workflow** (branch `main`).
+2. Preencha a versão nova (ex.: `2.4.4`) e as notas.
+3. Deixe **publicar** marcado para ir direto para a atualização online, ou desmarque para só gerar:
+   o PKG assinado fica em **Artifacts** da execução para instalar e testar no console; depois rode de novo com a mesma versão e **publicar** marcado.
 
-A interface em `app/` usa HTML, CSS e JavaScript sem framework e pode ser reaproveitada por um wrapper homebrew. O empacotamento PKG exige um toolchain PS4 homebrew separado e compatível com o ambiente do console.
+O workflow aplica a versão (`ps4/SDL2/lume_core.h` e `PKG_VERSION` do `build.bat`), compila com o kit (`kit-ps4-1`), valida o PKG, assina o manifesto,
+cria a release `ps4-v<versão>` e grava a versão no `main`. O `lume-api` anuncia a release mais nova e o PS4 se atualiza ao abrir o app.
 
+**Desktop**:
+
+1. GitHub > **Actions** > **Desktop - gerar e publicar** > **Run workflow** (branch `main`).
+2. Versão nova (ex.: `2.9.1`) e notas; **publicar** marcado ou não (sem publicar, o instalador fica em **Artifacts**).
+
+O workflow roda os testes, gera instalador e portátil com o kit (`kit-desktop-1`), confere que todo arquivo do app está dentro do pacote,
+assina o manifesto, cria `desktop-v<versão>`, atualiza o canal `desktop-latest` (que o app lê ao abrir) e grava a versão no `main`.
+
+## Regras
+
+- **Assinatura:** as duas plataformas usam a mesma chave (ECDSA P-256), guardada só no segredo `LUME_SIGNING_KEY` do repositório.
+  A chave pública está embutida nos apps (`ps4/SDL2/lume_update_key.h` e `desktop/app-updater.js`). Nunca gere uma chave nova:
+  quem já tem o app deixaria de receber atualizações.
+- **Kits:** `kit-ps4-1` (OpenOrbis PS4 Toolchain + núcleos dos emuladores já compilados) e `kit-desktop-1`
+  (emuladores de PC, 7-Zip, Remote Play, código-fonte do chiaki-ng) são releases fixas usadas só pelos workflows. Para trocar o
+  conteúdo de um kit, publique `kit-…-2` e atualize o nome no workflow.
+- **Releases que não podem ser apagadas:** `desktop-latest` (canal do desktop), a `ps4-v…` e a `desktop-v…` mais novas, e os kits.
+- Versão do PS4: `X.Y.Z` com um dígito em `Y` e `Z` (o `APP_VER` do PKG é `XX.YZ`).

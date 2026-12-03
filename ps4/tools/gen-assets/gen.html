@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"></head>
+<body>
+<script>
+const fs = require('fs');
+const path = require('path');
+const HERE = __dirname.includes('gen-assets') ? __dirname : path.join(process.cwd(), 'tools', 'gen-assets');
+const ROOT = path.resolve(HERE, '..', '..');
+const games = require(path.join(HERE, 'games.js'));
+const { paintCover } = require(path.join(HERE, 'covers.js'));
+
+// Fontes usadas pela interface: [id, arquivo, tamanho em px]
+const FONTS = [
+  ['b13', 'MontB', 13], ['b15', 'MontB', 15], ['b17', 'MontB', 17], ['b20', 'MontB', 20], ['b22', 'MontB', 22],
+  ['b26', 'MontB', 26], ['b30', 'MontB', 30], ['b46', 'MontB', 46],
+  ['r13', 'MontR', 13], ['r15', 'MontR', 15], ['r17', 'MontR', 17], ['r20', 'MontR', 20],
+];
+const EXTRA = [0x2022, 0x2013, 0x2014, 0x2026, 0x2019, 0x201C, 0x201D];
+
+function savePng(canvas, file) { fs.writeFileSync(file, Buffer.from(canvas.toDataURL('image/png').split(',')[1], 'base64')); }
+function loadImage(file) { return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = 'file:///' + path.join(HERE, file).replace(/\\/g, '/'); }); }
+
+function buildAtlas(id, family, px) {
+  const cps = []; for (let c = 32; c < 127; c++) cps.push(c); for (let c = 160; c < 256; c++) cps.push(c); cps.push(...EXTRA);
+  const m = document.createElement('canvas').getContext('2d'); m.font = `${px}px ${family}`; m.textBaseline = 'alphabetic';
+  const fm = m.measureText('HgÁÇ'); const asc = Math.ceil(fm.fontBoundingBoxAscent), desc = Math.ceil(fm.fontBoundingBoxDescent);
+  const pad = 2, AW = px >= 40 ? 1024 : 512;
+  const glyphs = []; let x = 0, y = 0, rowH = 0;
+  for (const cp of cps) {
+    const ch = String.fromCodePoint(cp); const t = m.measureText(ch);
+    const L = Math.ceil(t.actualBoundingBoxLeft), R = Math.ceil(t.actualBoundingBoxRight), A = Math.ceil(t.actualBoundingBoxAscent), D = Math.ceil(t.actualBoundingBoxDescent);
+    const w = Math.max(1, L + R) + pad * 2, h = Math.max(1, A + D) + pad * 2;
+    if (x + w > AW) { x = 0; y += rowH + 1; rowH = 0; }
+    glyphs.push({ cp, ch, x, y, w, h, ox: -(L + pad), oy: -(A + pad), adv: Math.round(t.width * 64), L, A });
+    x += w + 1; rowH = Math.max(rowH, h);
+  }
+  const AH = y + rowH + 1;
+  const cv = document.createElement('canvas'); cv.width = AW; cv.height = AH; const ctx = cv.getContext('2d');
+  ctx.font = `${px}px ${family}`; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#ffffff';
+  for (const g of glyphs) ctx.fillText(g.ch, g.x + pad + g.L, g.y + pad + g.A);
+  savePng(cv, path.join(ROOT, 'assets', 'fonts', id + '.png'));
+  const lines = [`info ${px} ${asc} ${desc} ${Math.round((asc + desc) * 1.0)} ${AW} ${AH}`];
+  for (const g of glyphs) lines.push(`g ${g.cp} ${g.x} ${g.y} ${g.w} ${g.h} ${g.ox} ${g.oy} ${g.adv}`);
+  const w1 = {}; for (let c = 32; c < 127; c++) w1[c] = m.measureText(String.fromCharCode(c)).width;
+  for (let a = 33; a < 127; a++) for (let b = 33; b < 127; b++) {
+    const k = m.measureText(String.fromCharCode(a, b)).width - w1[a] - w1[b];
+    const k64 = Math.round(k * 64); if (Math.abs(k64) >= 8) lines.push(`k ${a} ${b} ${k64}`);
+  }
+  fs.writeFileSync(path.join(ROOT, 'assets', 'fonts', id + '.fnt'), lines.join('\n') + '\n');
+  return `${id}: ${AW}x${AH}, ${glyphs.length} glifos`;
+}
+
+window.generate = async () => {
+  const log = [];
+  for (const [name, file] of [['MontB', 'Montserrat-Bold.ttf'], ['MontR', 'Montserrat-Regular.ttf']]) {
+    const f = new FontFace(name, fs.readFileSync(path.join(HERE, 'fonts', file)).buffer); await f.load(); document.fonts.add(f);
+  }
+  for (const d of ['fonts', 'images', 'misc']) fs.mkdirSync(path.join(ROOT, 'assets', d), { recursive: true });
+  for (const [id, fam, px] of FONTS) log.push(buildAtlas(id, fam, px));
+
+  // Logo (52 px) a partir do ícone do Lume
+  const logo = await loadImage('lume.png'); const lc = document.createElement('canvas'); lc.width = lc.height = 52; const lx = lc.getContext('2d'); lx.imageSmoothingQuality = 'high'; lx.drawImage(logo, 0, 0, 52, 52); savePng(lc, path.join(ROOT, 'assets', 'images', 'logo.png'));
+
+  const catalog = ['# Lume Games — catálogo de demonstração (FICTÍCIO).', '# Formato: título|plataforma|tamanho em MB|gênero|ano|jogadores|arquivo da capa|descrição', '# Plataformas: PS4, PS3, PS2, PS1, HOMEBREW, EMULADOR. As capas ficam em assets/images.'];
+  for (let i = 0; i < games.length; i++) {
+    const g = games[i]; const file = `cover-${String(i + 1).padStart(2, '0')}.png`;
+    const cv = await paintCover(g, i, loadImage); savePng(cv, path.join(ROOT, 'assets', 'images', file));
+    catalog.push([g.t, g.p, g.s, g.g, g.y, g.n, file, g.d].join('|'));
+  }
+  fs.writeFileSync(path.join(ROOT, 'assets', 'misc', 'catalog.txt'), catalog.join('\n') + '\n');
+  log.push(`${games.length} capas + catálogo`);
+  return log.join('\n');
+};
+</script>
+</body></html>

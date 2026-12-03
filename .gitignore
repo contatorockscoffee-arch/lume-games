@@ -2,4 +2,14 @@ node_modules/
 build-output/
 cloud/data.json
 *.log
-
+# gerados pelo build do PS4
+ps4/SDL2/x64/
+ps4/eboot.bin
+ps4/pkg.gp4
+ps4/*.pkg
+ps4/release-out/
+ps4/release-manifest.json
+ps4/sce_module/
+ps4/sce_sys/param.sfo
+# kits baixados pelos workflows
+desktop/vendor/

@@ -1,0 +1,1 @@
+Pacote de capas vazio. O dono gera este pacote pelo modo dono (veja FORMATO-PACOTE-CAPAS.md).
