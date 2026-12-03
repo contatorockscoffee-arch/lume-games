@@ -60,10 +60,18 @@ async function synchronizeSource(id,type,{deferRender=false}={}){
       :jsonUrl
         ?gitCatalog.parseGitCatalog(await window.desktop.readGithubCatalog(jsonUrl),jsonUrl,type,{allowEmpty:source?.isDefault===true})
         :await fetchArchiveItem(id,type);
-    const incoming=response.kind==='bundle'?response.items:[response];
+    const incoming=(response.kind==='bundle'?response.items:[response]).filter(item=>lumeAgrupamento.temLink(item));
     const current=new Map(state.items.map(item=>[item.id,item]));
-    if(response.kind==='bundle')current.delete(id);
+    // 2.9.3: a fonte é a verdade. Ao sincronizar, tudo o que veio DESTA fonte antes sai da lista e só volta o que
+    // ela traz agora. Antes os itens velhos ficavam para sempre (ids mudavam, a entrada sumia da fonte…) e viravam
+    // cards repetidos ou cards sem link. O item anterior com o mesmo id continua servindo para o merge (capa, data).
+    const anteriores=new Map();
+    if(response.kind==='bundle'&&incoming.length){
+      current.delete(id);
+      for(const [itemId,item] of current)if(sourceId(item)===id){anteriores.set(itemId,item);current.delete(itemId)}
+    }
     for(const item of incoming){
+      if(!current.has(item.id)&&anteriores.has(item.id))current.set(item.id,anteriores.get(item.id));
       const legacyId=item.serial?id+'::'+item.serial:'';
       const legacy=current.get(legacyId);
       const sameVersion=legacy&&legacy.version===item.version&&Number(legacy.dlc||0)===Number(item.dlc||0);
@@ -96,11 +104,31 @@ async function loadLumeV2Source(source){
     const sizeUnit={kb:1024,mb:1024**2,gb:1024**3,tb:1024**4};
     const parsedSize=sizeText?Number(sizeText[1].replace(',','.'))*sizeUnit[sizeText[2].toLowerCase()]:0;
     const size=Number(entry.size)||parsedSize||0;
-    const files=(entry.magnets||[]).map((url,fileIndex)=>({name:`[TORRENT] ${entry.title} magnet ${fileIndex+1}.torrent`,url,size:Number(entry.size)||0,format:'MAGNET',source:'Torrent',magnet:true}));
-    for(const file of files)file.size=size;
+    const files=linksDaEntrada(entry).map((url,fileIndex,all)=>/^magnet:/i.test(url)
+      ?{name:`[TORRENT] ${entry.title} magnet ${fileIndex+1}.torrent`,url,size,format:'MAGNET',source:'Torrent',magnet:true}
+      :{name:nomeDoLink(url,entry.title,fileIndex,all.length),url,size:all.length===1?size:0,format:extensao(url),source:'original'});
     return {id:`lume-v2:${source.key}:${index}`,sourceId:source.id,title:entry.title,creator:[entry.identity,entry.version?'v'+entry.version:''].filter(Boolean).join(' · '),serial:entry.identity,version:entry.version||'',region:entry.region||'',release:entry.release||'',platformHints:entry.platform,contentKind:inferredKind,date:String(entry.release||'').match(/\b(?:19|20)\d{2}\b/)?.[0]||'',description:entry.description||'',type:'jogos',cover:entry.cover||'',catalogCover:Boolean(entry.cover),detailsUrl:'',files,totalSize:files.reduce((sum,file)=>sum+file.size,0),formats:[...new Set(files.map(file=>file.format))],addedAt:Date.now()};
   });
-  return {kind:'bundle',title:source.title,items,skipped:0};
+  // 2.9.3: entrada sem nenhum link não vira item (antes virava card vazio, só com capa/nome)
+  const comLink=items.filter(item=>lumeAgrupamento.temLink(item));
+  return {kind:'bundle',title:source.title,items:comLink,skipped:items.length-comLink.length};
+}
+// 2.9.3: links de uma entrada dos catálogos embutidos. "magnets" é o campo oficial (tools/prepare-lume-catalogs.mjs);
+// links http(s) diretos também são aceitos em url/urls/links/downloads/files. Capa e página de detalhes não contam.
+function linksDaEntrada(entry){
+  const achados=new Set();
+  const visitar=valor=>{
+    if(typeof valor==='string'){const s=valor.trim();if(/^magnet:\?/i.test(s)||/^https?:\/\//i.test(s))achados.add(s)}
+    else if(Array.isArray(valor))valor.forEach(visitar);
+    else if(valor&&typeof valor==='object')visitar(valor.url??valor.href??valor.link??valor.magnet??valor.download);
+  };
+  for(const campo of ['magnets','magnet','url','urls','links','downloads','download','files'])visitar(entry?.[campo]);
+  return [...achados];
+}
+function extensao(url){try{const m=new URL(url).pathname.match(/\.([a-z0-9]{2,4})$/i);return m?m[1].toUpperCase():'LINK'}catch{return 'LINK'}}
+function nomeDoLink(url,titulo,indice,total){
+  try{const folha=decodeURIComponent(new URL(url).pathname.split('/').pop()||'');if(folha&&/\.[a-z0-9]{2,4}$/i.test(folha))return folha}catch{}
+  return String(titulo||'Arquivo')+(total>1?' parte '+(indice+1):'');
 }
 
 async function importCatalogSource(){
@@ -188,16 +216,42 @@ async function syncDefaultSources(force=false){
     refreshMetadata();
   }
 }
+// 2.9.3: muda quando a regra de limpeza muda; na primeira abertura com valor novo o app limpa a lista guardada
+// e consulta de novo todas as fontes padrão. (A 2.9.2 usava este nome sem declarar: ReferenceError ao abrir,
+// as fontes padrão não eram registradas nem sincronizadas.)
+const CATALOG_SYNC_VERSION='2.9.3';
+const CATALOG_SYNC_KEY='meu-acervo-catalog-sync-version';
+// Fontes embutidas que saíram do app. "Acervo legado" lia o consolidado.metadata.json, que tem os mesmos jogos do
+// "Torrent verificado" MAS com os magnets que não passaram na verificação: só gerava card repetido e link morto.
+const FONTES_REMOVIDAS=new Set(['lume-v2-legacy']);
+const FONTES_EMBUTIDAS=[['Torrent — 769 links verificados','lume-v2-torrent-verificado','torrent-verificado'],['Archive — 802 itens verificados','lume-v2-archive-funcionando','archive-funcionando'],['Pegasus — 866 itens','lume-v2-pegasus','pegasus']];
+function limparListaGuardada(){
+  const embutidas=new Set(FONTES_EMBUTIDAS.map(([,id])=>id));
+  const antes=state.items.length;
+  state.items=state.items.filter(item=>{
+    const origem=sourceId(item);
+    if(FONTES_REMOVIDAS.has(origem))return false;
+    if(String(item.id||'').startsWith('lume-v2:')&&!embutidas.has(origem))return false;   // fonte embutida que não existe mais
+    return lumeAgrupamento.temLink(item);
+  });
+  for(const id of FONTES_REMOVIDAS)sources.delete(id);
+  if(state.items.length!==antes){localStorage.setItem(STORAGE_KEY,JSON.stringify(state.items))}
+}
 function registerDefaultSources(){
-  const needsResync=localStorage.getItem('meu-acervo-catalog-sync-version')!==CATALOG_SYNC_VERSION;
+  const precisaRessincronizar=localStorage.getItem(CATALOG_SYNC_KEY)!==CATALOG_SYNC_VERSION;
+  limparListaGuardada();
   for(const [name,id] of Object.entries(globalThis.defaultCatalogFeeds||{})){
     const previous=sources.get(id);
     const local=id==='archive-roms.json';
     sources.set(id,{...previous,id,title:name,type:previous?.type||'auto',isDefault:true,
       ...(local?{kind:'local-json',url:id}:{} )});
   }
-  const local=[['Torrent — 769 links verificados','lume-v2-torrent-verificado','torrent-verificado'],['Archive — 802 itens verificados','lume-v2-archive-funcionando','archive-funcionando'],['Pegasus — 866 itens','lume-v2-pegasus','pegasus'],['Acervo legado','lume-v2-legacy','legacy']];
-  for(const [title,id,key] of local)sources.set(id,{...sources.get(id),id,title,type:'auto',kind:'lume-v2',key,isDefault:true});
+  for(const [title,id,key] of FONTES_EMBUTIDAS)sources.set(id,{...sources.get(id),id,title,type:'auto',kind:'lume-v2',key,isDefault:true});
+  // regra nova: força uma consulta de todas as fontes padrão (a sincronização troca os itens velhos de cada fonte)
+  if(precisaRessincronizar){
+    for(const source of sources.values())if(source.isDefault)delete source.syncedAt;
+    localStorage.setItem(CATALOG_SYNC_KEY,CATALOG_SYNC_VERSION);
+  }
   try{saveSources()}catch{}
 }
 $('#syncDefaultSources').onclick=()=>syncDefaultSources(true);
@@ -277,7 +331,7 @@ const tipoDaOpcao=item=>lumeAgrupamento.tipoPorKind(platformOf(item).kind);
 const regrasGrupo={
   plataformas:item=>platformOf(item).platforms,
   chavesNome:item=>{
-    const title=matchTitle(item.title),preferred=matchTitle(item.providerTitle||item.title);
+    const title=matchTitle(lumeAgrupamento.semRegiao(item.title)),preferred=matchTitle(lumeAgrupamento.semRegiao(item.providerTitle||item.title));
     return [item.serial?'serial:'+item.serial:'',title?'title:'+title:'',preferred?'preferred:'+preferred:''].filter(Boolean);
   },
   tipo:tipoDaOpcao
@@ -304,6 +358,7 @@ function updateCatalogSummary(){
   if(!node)return;
   const counts={total:0,rom:0,pkg:0,emulator:0,homebrew:0,dlc:0};
   for(const item of state.items){
+    if(gitCatalog.isLegacyPlaceholder(item))continue;   // 2.9.3: sem link não conta
     const info=platformOf(item);
     counts.total++;
     if(info.kind==='rom')counts.rom++;

@@ -120,8 +120,12 @@
     try{return publicHttps(atob(value))}catch{return ''}
   }
 
-  // No Lume original isto limpava itens antigos da lista de jogos; o Lume Homebrew não traz essa lista.
-  function isLegacyPlaceholder(){return false}
+  // 2.9.3: item que não tem nenhum link de download (ver lumeAgrupamento.temLink) fica fora da Loja.
+  // Este é o filtro que a Loja, a contagem das seções e o agrupamento já consultam (catalog-sources.js, shell.js).
+  function isLegacyPlaceholder(item){
+    const ag=globalThis.lumeAgrupamento;
+    return Boolean(item)&&typeof ag?.temLink==='function'&&!ag.temLink(item);
+  }
 
   function ps4Catalog(items){
     const packages=new Map();
