@@ -389,28 +389,54 @@ std::optional<BlockRequest> PieceManager::next_request(
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // Pass 1: find a block that is neither received nor currently requested
+    // 2.4.5: cada peça em andamento guarda a peça INTEIRA na memória (p.data) até
+    // completar. Em torrents de 20–30 GB as peças têm 8–16 MB; com 30 peers
+    // abrindo peças diferentes o app passava de centenas de MB, o PS4 fechava o
+    // app e, ao reabrir, a barra voltava a 0% enquanto conferia o que já tinha.
+    // Agora: primeiro completa as peças já abertas; só abre peça nova enquanto o
+    // total aberto estiver abaixo de kMaxOpenBytes (mínimo 2 peças, para peças
+    // maiores que o limite).
+    constexpr int64_t kMaxOpenBytes = 96LL * 1024 * 1024;
+    // "Aberta" = já recebeu ou já pediu algum bloco (Pending é marcado no primeiro pedido).
+    // Checagem O(1) por peça: torrents de 30 GB têm milhares de peças e isto roda a cada bloco pedido.
+    auto is_open = [](const Piece& p) {
+        return p.status == PieceStatus::Pending || p.blocks_done > 0 || !p.data.empty();
+    };
+    auto request_block = [](Piece& p, size_t bi) {
+        p.blocks_requested[bi] = true;
+        p.status = PieceStatus::Pending;
+        uint32_t begin = static_cast<uint32_t>(bi) * BLOCK_SIZE;
+        int64_t  remaining = p.piece_len - static_cast<int64_t>(begin);
+        uint32_t block_len = static_cast<uint32_t>(
+            std::min(remaining, static_cast<int64_t>(BLOCK_SIZE)));
+        return BlockRequest{p.index, begin, block_len};
+    };
+
+    int64_t open_bytes = 0; int open_count = 0;
+    for (const Piece& p : pieces_) if (is_open(p)) { open_bytes += p.piece_len; ++open_count; }
+
+    // Pass 1a: a block nobody asked for yet, in a piece that is already open
     for (Piece& p : pieces_) {
-        if (p.status == PieceStatus::Complete) continue;
-        if (!peer_has_piece(peer_bitfield, p.index)) continue;
+        if (!is_open(p) || !peer_has_piece(peer_bitfield, p.index)) continue;
+        for (size_t bi = 0; bi < p.blocks_received.size(); ++bi)
+            if (!p.blocks_received[bi] && !p.blocks_requested[bi]) return request_block(p, bi);
+    }
 
-        for (size_t bi = 0; bi < p.blocks_received.size(); ++bi) {
-            if (p.blocks_received[bi] || p.blocks_requested[bi]) continue;
-
-            p.blocks_requested[bi] = true;
-            uint32_t begin = static_cast<uint32_t>(bi) * BLOCK_SIZE;
-            int64_t  remaining = p.piece_len - static_cast<int64_t>(begin);
-            uint32_t block_len = static_cast<uint32_t>(
-                std::min(remaining, static_cast<int64_t>(BLOCK_SIZE)));
-
-            return BlockRequest{p.index, begin, block_len};
+    // Pass 1b: open a new piece, only while the memory budget allows it
+    if (open_bytes < kMaxOpenBytes || open_count < 2) {
+        for (Piece& p : pieces_) {
+            if (p.status == PieceStatus::Complete || is_open(p)) continue;
+            if (!peer_has_piece(peer_bitfield, p.index)) continue;
+            for (size_t bi = 0; bi < p.blocks_received.size(); ++bi)
+                if (!p.blocks_received[bi] && !p.blocks_requested[bi]) return request_block(p, bi);
         }
     }
 
     // Pass 2 (Endgame fallback): if all missing blocks are already requested,
     // allow requesting an unreceived block so slow peers don't stall completion.
+    // Só peças já abertas (não abre peça nova por aqui, para respeitar o limite).
     for (Piece& p : pieces_) {
-        if (p.status == PieceStatus::Complete) continue;
+        if (!is_open(p)) continue;
         if (!peer_has_piece(peer_bitfield, p.index)) continue;
 
         for (size_t bi = 0; bi < p.blocks_received.size(); ++bi) {

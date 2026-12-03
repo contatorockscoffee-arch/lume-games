@@ -418,7 +418,9 @@ static int downloadPkg(const char* startUrl, const char* path, Dl* d, char* why,
                         if (result != 0) break;
                         if (d->cancel) { result = 1; break; }
                         if (d->pause) { result = 5; break; }
-                        int n = sceHttpReadData(req, buf, sizeof buf);
+                        // 2.4.5: buf é ponteiro; "sizeof buf" lia só 8 bytes por chamada
+                        // (download do CDN da PlayStation ficava muito lento em jogos grandes).
+                        int n = sceHttpReadData(req, buf, 256 * 1024);
                         if (n < 0) { snprintf(why, whyLen, "%s: conexão caiu em %lld MB (0x%08X); parcial preservado", host, got / 1048576, n); result = 3; break; }
                         if (n == 0) break;
                         if (first) {
