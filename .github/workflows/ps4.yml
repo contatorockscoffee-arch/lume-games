@@ -82,6 +82,16 @@ jobs:
             echo "::warning::Release capas não encontrada; o PKG sai sem pacote de capas."
           fi
 
+      - name: Testes da fila de PKG (no PC, dados inventados)
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          $t = Join-Path $env:RUNNER_TEMP 'teste-fila'; New-Item -ItemType Directory -Force $t | Out-Null
+          clang ps4/tests/test_fila_pkg.c -I ps4/SDL2 -o "$t\test_fila_pkg.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da fila não compilou' }
+          & "$t\test_fila_pkg.exe" $t
+          if ($LASTEXITCODE -ne 0) { throw 'teste da fila falhou' }
+
       - name: Compilar o PKG completo
         shell: pwsh
         run: |
