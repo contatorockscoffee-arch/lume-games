@@ -42,6 +42,14 @@ function mergeSourceItem(previous,incoming){
   };
 }
 
+// Capas e metadados podem sobreviver no armazenamento local mesmo depois que
+// o link foi removido da fonte. Um item só pode aparecer na loja se ainda tiver
+// pelo menos uma opção de download real (HTTPS ou magnet).
+function hasDownloadableOption(item){
+  if(!item||!Array.isArray(item.files))return false;
+  return item.files.some(file=>/^(?:https?:\/\/|magnet:\?)/i.test(String(file?.url||'')));
+}
+
 let sourceBusy=false;
 async function synchronizeSource(id,type,{deferRender=false}={}){
   if(sourceBusy)throw new Error('Aguarde a sincronização em andamento.');
@@ -54,7 +62,13 @@ async function synchronizeSource(id,type,{deferRender=false}={}){
       :await fetchArchiveItem(id,type);
     const incoming=response.kind==='bundle'?response.items:[response];
     const current=new Map(state.items.map(item=>[item.id,item]));
-    if(response.kind==='bundle')current.delete(id);
+    if(response.kind==='bundle'){
+      // Rebuild the source atomically: entries removidos do JSON não podem
+      // continuar visíveis apenas porque a capa ficou no localStorage.
+      for(const [itemId,item] of current){
+        if(item.sourceId===id||item.sourceId===jsonUrl)current.delete(itemId);
+      }
+    }
     for(const item of incoming){
       const legacyId=item.serial?id+'::'+item.serial:'';
       const legacy=current.get(legacyId);
@@ -187,7 +201,9 @@ function sameGame(a,b){
     || Boolean(matchTitle(a.title)&&matchTitle(a.title)===matchTitle(b.title));
 }
 
-const catalogMatches=filteredItems;
+const baseCatalogMatches=filteredItems;
+const catalogMatches=()=>baseCatalogMatches().filter(item=>
+  !(item.sourceId||item.providerId||item.catalogCover) || hasDownloadableOption(item));
 const sourceFilter=$('#catalogSourceFilter');
 const platformFilter=$('#catalogPlatform');
 const contentFilter=$('#catalogContent');
@@ -222,6 +238,7 @@ function updatePlatformFilters(){
 
 function matchesSource(item){
   if(gitCatalog.isLegacyPlaceholder(item))return false;
+  if((item.sourceId||item.providerId||item.catalogCover)&&!hasDownloadableOption(item))return false;
   if(sourceFilter.value==='all')return true;
   const kind=gitCatalog.githubCatalogUrl(item.sourceId||'')?'github':'archive';
   return kind===sourceFilter.value;

@@ -24,6 +24,8 @@ const category=$('#catalogCategory'), order=$('#catalogOrder'), multipart=$('#mu
 filteredItems=function(){
   const terms=normalizeSearch(state.query).split(/\s+/).filter(Boolean);
   const items=state.items.filter(item=>{
+    if((item.sourceId||item.providerId||item.catalogCover)&&
+       !hasDownloadableOption(item))return false;
     const searchable=normalizeSearch([item.title,item.providerTitle,item.creator,item.serial].join(' '));
     return (state.filter==='todos'||item.type===state.filter) &&
       (!multipart.checked||hasMultipart(item)) && terms.every(word=>searchable.includes(word));
