@@ -1419,8 +1419,8 @@ static uint32_t lastRaw = 0;
 // 2.4.8: botões configuráveis (lume_botoes.h). btMap = o que vale para o console do jogo aberto.
 #define BOTOES_FILE "/data/lume-retro/botoes.txt"
 static LumeBotoes botoes; static bool botoesLoaded = false, botoesChanged = false;
-static char curCon[24] = ""; static const char* curConName = ""; static int btMap[LB_NFUNC] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-static const uint32_t PAD_BITS[LB_NPHYS] = {ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE, ORBIS_PAD_BUTTON_SQUARE, ORBIS_PAD_BUTTON_TRIANGLE,
+static char curCon[24] = ""; static const char* curConName = ""; static int btMap[BT_NFUNC] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+static const uint32_t PAD_BITS[BT_NPHYS] = {ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE, ORBIS_PAD_BUTTON_SQUARE, ORBIS_PAD_BUTTON_TRIANGLE,
     ORBIS_PAD_BUTTON_L1, ORBIS_PAD_BUTTON_R1, ORBIS_PAD_BUTTON_L2, ORBIS_PAD_BUTTON_R2, ORBIS_PAD_BUTTON_L3, ORBIS_PAD_BUTTON_R3,
     ORBIS_PAD_BUTTON_OPTIONS, ORBIS_PAD_BUTTON_TOUCH_PAD, 0};
 static void botoesLoad() {
@@ -1431,7 +1431,7 @@ static void botoesLoad() {
 static void botoesApply() { lume_bt_effective(&botoes, curCon, btMap); }
 static void botoesSave() {
     if (!botoesChanged) return;
-    static char buf[LB_MAXCON * LB_NFUNC * 48 + 1024]; int n = lume_bt_dump(&botoes, buf, sizeof buf);
+    static char buf[BT_MAXCON * BT_NFUNC * 48 + 1024]; int n = lume_bt_dump(&botoes, buf, sizeof buf);
     mkdirs("/data/lume-retro");
     if (n == 0) remove(BOTOES_FILE); else if (!writeAll(BOTOES_FILE, buf, (size_t)n)) return;
     botoesChanged = false;
@@ -1513,8 +1513,8 @@ static int16_t inputState(unsigned port, unsigned device, unsigned index, unsign
         case RETRO_DEVICE_ANALOG:
             if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) { // L2/R2 analógicos seguem o gatilho escolhido para a função
                 if (id == RETRO_DEVICE_ID_JOYPAD_L2 || id == RETRO_DEVICE_ID_JOYPAD_R2) {
-                    int ph = btMap[id == RETRO_DEVICE_ID_JOYPAD_L2 ? LB_L2 : LB_R2];
-                    if (ph == LB_PL2) return (int16_t)(s.l2 * 128); if (ph == LB_PR2) return (int16_t)(s.r2 * 128);
+                    int ph = btMap[id == RETRO_DEVICE_ID_JOYPAD_L2 ? BT_L2 : BT_R2];
+                    if (ph == BT_PL2) return (int16_t)(s.l2 * 128); if (ph == BT_PR2) return (int16_t)(s.r2 * 128);
                 }
                 return (id < 16 && ((s.mask >> id) & 1)) ? 32767 : 0;
             }
@@ -1630,7 +1630,7 @@ static void coreOptionsMenu(uint32_t* snap, const char* coreName) {
 
 // "Botões do controle" (2.4.8): troca o botão de cada função, para todos os consoles ou só para este.
 static void buttonsMenu(uint32_t* snap, const char* conName) {
-    enum { R_SCOPE = 0, R_FUNC0 = 1, R_SWAP = R_FUNC0 + LB_NFUNC, R_RESET, R_BACK, R_N };
+    enum { R_SCOPE = 0, R_FUNC0 = 1, R_SWAP = R_FUNC0 + BT_NFUNC, R_RESET, R_BACK, R_N };
     static char labels[R_N][200]; const char* items[R_N];
     bool onlyThis = lume_bt_console_has(&botoes, curCon);
     int sel = R_FUNC0; uint32_t prev = ~0u, hs = 0; bool redraw = true;
@@ -1644,8 +1644,8 @@ static void buttonsMenu(uint32_t* snap, const char* conName) {
         bool change = d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS);
         int step = (d & ORBIS_PAD_BUTTON_LEFT) ? -1 : 1;
         if (change && sel == R_SCOPE) { onlyThis = !onlyThis; redraw = true; }
-        else if (change && sel >= R_FUNC0 && sel < R_FUNC0 + LB_NFUNC) { lume_bt_cycle(&botoes, layer, sel - R_FUNC0, step); botoesChanged = true; redraw = true; }
-        else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_SWAP) { lume_bt_swap_phys(&botoes, layer, LB_CRUZ, LB_BOLA); botoesChanged = true; redraw = true; osd("Cruz e Bola trocados"); }
+        else if (change && sel >= R_FUNC0 && sel < R_FUNC0 + BT_NFUNC) { lume_bt_cycle(&botoes, layer, sel - R_FUNC0, step); botoesChanged = true; redraw = true; }
+        else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_SWAP) { lume_bt_swap_phys(&botoes, layer, BT_CRUZ, BT_BOLA); botoesChanged = true; redraw = true; osd("Cruz e Bola trocados"); }
         else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_RESET) {
             lume_bt_reset(&botoes, layer); botoesChanged = true; redraw = true;
             osd(onlyThis ? "Este console voltou a usar os botões de todos os consoles" : "Botões de todos os consoles voltaram ao padrão");
@@ -1653,12 +1653,12 @@ static void buttonsMenu(uint32_t* snap, const char* conName) {
         else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_BACK) break;
         if (redraw) {
             botoesApply();
-            int m[LB_NFUNC]; lume_bt_effective(&botoes, onlyThis ? curCon : nullptr, m);
+            int m[BT_NFUNC]; lume_bt_effective(&botoes, onlyThis ? curCon : nullptr, m);
             snprintf(labels[R_SCOPE], sizeof labels[R_SCOPE], sel == R_SCOPE ? "Valer para:  < %s >" : "Valer para:  %s", onlyThis ? conName : "Todos os consoles");
-            for (int f = 0; f < LB_NFUNC; f++) {
+            for (int f = 0; f < BT_NFUNC; f++) {
                 int c = lume_bt_conflict(m, f); char extra[64] = "";
-                if (c >= 0) snprintf(extra, sizeof extra, "   (também em %s)", LB_FUNC_KEY[c]);
-                snprintf(labels[R_FUNC0 + f], sizeof labels[0], sel == R_FUNC0 + f ? "Função %s:  < %s >%s" : "Função %s:  %s%s", LB_FUNC_NAME[f], LB_PHYS_NAME[m[f]], extra);
+                if (c >= 0) snprintf(extra, sizeof extra, "   (também em %s)", BT_FUNC_KEY[c]);
+                snprintf(labels[R_FUNC0 + f], sizeof labels[0], sel == R_FUNC0 + f ? "Função %s:  < %s >%s" : "Função %s:  %s%s", BT_FUNC_NAME[f], BT_PHYS_NAME[m[f]], extra);
             }
             snprintf(labels[R_SWAP], sizeof labels[0], "Inverter Cruz e Bola");
             snprintf(labels[R_RESET], sizeof labels[0], onlyThis ? "Restaurar padrão (usar os de todos os consoles)" : "Restaurar padrão");
