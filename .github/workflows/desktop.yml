@@ -98,3 +98,9 @@ jobs:
           git add desktop/package.json desktop/package-lock.json
           git commit -m "Desktop $VERSAO publicada"
           git push origin HEAD:main
+
+      - name: Apagar versões antigas (mantém 2)
+        if: inputs.publicar
+        working-directory: .
+        shell: bash
+        run: bash .github/scripts/limpar-versoes.sh desktop

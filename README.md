@@ -37,5 +37,5 @@ assina o manifesto, cria `desktop-v<versão>`, atualiza o canal `desktop-latest`
 - **Kits:** `kit-ps4-1` (OpenOrbis PS4 Toolchain + núcleos dos emuladores já compilados) e `kit-desktop-1`
   (emuladores de PC, 7-Zip, Remote Play, código-fonte do chiaki-ng) são releases fixas usadas só pelos workflows. Para trocar o
   conteúdo de um kit, publique `kit-…-2` e atualize o nome no workflow.
-- **Releases que não podem ser apagadas:** `desktop-latest` (canal do desktop), a `ps4-v…` e a `desktop-v…` mais novas, e os kits.
+- **No máximo 2 versões de cada app** (a atual e a anterior). As mais antigas são apagadas sozinhas depois de cada publicação e toda segunda-feira (workflow **Limpeza de versões antigas**). `desktop-latest` e os kits nunca são apagados.
 - Versão do PS4: `X.Y.Z` com um dígito em `Y` e `Z` (o `APP_VER` do PKG é `XX.YZ`).

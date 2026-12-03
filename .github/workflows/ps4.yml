@@ -123,3 +123,9 @@ jobs:
           git add ps4/SDL2/lume_core.h ps4/SDL2/build.bat
           git commit -m "PS4 $VERSAO publicada"
           git push origin HEAD:main
+
+      - name: Apagar versões antigas (mantém 2)
+        if: inputs.publicar
+        working-directory: .
+        shell: bash
+        run: bash .github/scripts/limpar-versoes.sh ps4
