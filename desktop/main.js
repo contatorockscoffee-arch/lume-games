@@ -108,7 +108,10 @@ async function runCapasCi(owner){
     // limite de tempo: para a busca e exporta o que já achou (o banco é salvo; a próxima rodada continua)
     const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0;
     if(limite>0)setTimeout(()=>{log('limite de tempo: parando a busca e exportando');owner.cancelar()},limite*60000).unref?.();
-    const r=await mainWindow.webContents.executeJavaScript('window.lumeCapasCi('+JSON.stringify({refazerGeradas:process.env.LUME_CAPAS_REFAZER==='1'})+')',true);
+    // erros da parte do app vão para o log (só a mensagem; sem nomes do catálogo)
+    mainWindow.webContents.on('console-message',(_e,level,message,line,source)=>{if(level>=3)log('renderer: '+String(message).slice(0,300)+' ('+path.basename(String(source||''))+':'+line+')')});
+    const chamada='(async()=>{try{if(typeof window.lumeCapasCi!=="function")return {ok:false,erro:"lumeCapasCi não existe (owner-capas.js não carregou)"};return await window.lumeCapasCi('+JSON.stringify({refazerGeradas:process.env.LUME_CAPAS_REFAZER==='1'})+')}catch(e){return {ok:false,erro:String(e&&e.stack||e).slice(0,600)}}})()';
+    const r=await mainWindow.webContents.executeJavaScript(chamada,true);
     log('busca terminou: '+(r&&r.ok?'ok':'falhou'));
     if(!r||!r.ok)throw new Error(r?.erro||'busca não terminou');
     const d=await owner.exportar({alvo:'desktop',saida:path.join(saida,'desktop','capas')});

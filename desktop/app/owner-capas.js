@@ -1,12 +1,3 @@
-    // conta por relógio (janela escondida pode atrasar timers)
-    let livreDesde=0;
-    while(Date.now()-inicio<LIMITE){
-      const e=typeof window.lumeFontesEstado==='function'?window.lumeFontesEstado():{ocupado:false,pendentes:0};
-      if(!e.ocupado&&e.pendentes===0)break;
-      if(e.ocupado)livreDesde=0;else if(!livreDesde)livreDesde=Date.now();
-      if(livreDesde&&Date.now()-livreDesde>2*60*1000)break;
-      await sleep(1000);
-    }
 // 2.8.0 — MODO DONO: tela "Capas". Só existe com o arquivo owner.json na pasta de dados (userData).
 // Lista tudo (biblioteca local, Loja › Jogos, PS4, Loja › ROMs, homebrew), mostra o estado de cada capa e permite
 // buscar automático (em camadas), escolher à mão (grade da base, imagem do PC ou link) e gerar o pacote (desktop e PS4).
@@ -223,7 +214,8 @@
     let livreDesde=0;
     while(Date.now()-inicio<LIMITE){
       const e=typeof window.lumeFontesEstado==='function'?window.lumeFontesEstado():{ocupado:false,pendentes:0};
-      if(!e.ocupado&&e.pendentes===0)break;
+      // as fontes são registradas depois que a página carrega: só considera pronto com fontes registradas
+      if(e.registradas>0&&!e.ocupado&&e.pendentes===0)break;
       if(e.ocupado)livreDesde=0;else if(!livreDesde)livreDesde=Date.now();
       if(livreDesde&&Date.now()-livreDesde>2*60*1000)break;
       await sleep(1000);

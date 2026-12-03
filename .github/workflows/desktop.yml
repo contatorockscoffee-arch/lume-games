@@ -73,6 +73,8 @@ jobs:
           node test/test-rom-formatos.js
           node test/test-loja-limpa-293.js
           node test/test-fila-travada-294.js
+          node test/test-scripts-navegador-294.js
+          node test/test-enviar-baixado-294.js
 
       - name: Gerar instalador e portátil
         run: npm run dist
