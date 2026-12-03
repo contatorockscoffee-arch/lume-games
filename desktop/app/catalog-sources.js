@@ -189,6 +189,7 @@ async function syncDefaultSources(force=false){
   }
 }
 function registerDefaultSources(){
+  const needsResync=localStorage.getItem('meu-acervo-catalog-sync-version')!==CATALOG_SYNC_VERSION;
   for(const [name,id] of Object.entries(globalThis.defaultCatalogFeeds||{})){
     const previous=sources.get(id);
     const local=id==='archive-roms.json';
