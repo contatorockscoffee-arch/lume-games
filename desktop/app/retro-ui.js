@@ -186,16 +186,26 @@
     for(const img of contentGrid.querySelectorAll('.hb-card img'))img.addEventListener('error',()=>{const d=downloaded.find(x=>(x.entry.id||x.entry.copy.path)===img.closest('.hb-card').dataset.hbId);if(d&&typeof retroCover==='function')img.src=retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0)},{once:true});
     watchCovers(contentGrid);
   }
+  async function sendLocalCopy(entry){
+    const config=typeof loadFtp==='function'?loadFtp():{};
+    if(!config.host){window.lumeNav?.show('ftp');toast('Informe o IP do PS4 e clique em Conectar; depois envie de novo.');return}
+    try{
+      const r=await window.desktop.ftpmEnqueue({config,direction:'up',items:[{path:entry.copy.path}],remoteFolder:config.remotePath||'/data/pkg',overwrite:false});
+      toast(r?.added?'Enviando ao PS4: acompanhe na aba FTP.':'Nada para enviar.');
+    }catch(error){toast('Não foi possível enviar ao PS4: '+(error?.message||error))}
+  }
   function openHomebrew(key){
     const d=downloaded.find(x=>(x.entry.id||x.entry.copy.path)===key);if(!d)return;
     const {entry,item}=d,file=item?.files?.find(f=>f.name===entry.filename)||null,cover=hbCover(d);
     const rows=[['Arquivo',entry.filename],['Tamanho',bytes(entry.copy.size)],['Código',entry.serial],['Salvo em',entry.copy.path]].filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
-    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">HOMEBREW BAIXADO</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+(file?'<button class="primary-button focusable" data-send>Enviar ao PS4</button>':'')+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
+    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">HOMEBREW BAIXADO</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+'<button class="primary-button focusable" data-send>Enviar ao PS4</button>'+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
     dialog.showModal();
     (q('[data-send]',details)||q('[data-folder]',details)).focus();
     q('[data-close]',details).onclick=()=>dialog.close();
     q('[data-folder]',details).onclick=async()=>{if(!await window.desktop.showLocalCopy(entry.copy)){toast('O arquivo não está mais no lugar salvo.');dialog.close();refreshDownloaded()}};
-    if(file)q('[data-send]',details).onclick=()=>{dialog.close();window.sendDesktop(item,file)};
+    // 2.9.4: envia o arquivo que JÁ está no PC (fila do FTP), sem baixar de novo da internet e mesmo que o item
+    // tenha saído da Loja. Antes o botão só aparecia com o item na Loja e baixava tudo de novo para mandar ao PS4.
+    q('[data-send]',details).onclick=()=>{dialog.close();sendLocalCopy(entry)};
     if(item)q('[data-store]',details).onclick=()=>{dialog.close();window.lumeNav?.show('loja');window.openDetails(item.id)};
   }
 
