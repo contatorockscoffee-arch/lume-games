@@ -58,6 +58,8 @@ int sceNetResolverDestroy(int rid);
 int sceSslInit(size_t poolSize);
 
 // ---------------------------------------------------------------- HTTP (no Linux: libcurl)
+#define SSL_POOLSIZE                (256 * 1024)   // no PS4 vêm dos cabeçalhos do OpenOrbis; aqui não são usados
+#define LIBHTTP_POOLSIZE            (256 * 1024)
 #define ORBIS_HTTP_VERSION_1_1      1
 #define ORBIS_METHOD_GET            0
 #define ORBIS_HTTP_CONTENTLEN_EXIST 0
