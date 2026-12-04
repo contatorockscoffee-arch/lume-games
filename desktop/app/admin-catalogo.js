@@ -2,10 +2,12 @@
 // Planilha ⇄ itens do catálogo, classificação (loja, console, jogo/DLC/atualização) e conversão para os cards da Loja.
 // Usado pela janela de Administração (admin-ui.js) e pela Loja (catalog-sources.js). Teste: test/test-admin-catalogo.js.
 (function(){
-  const COLUNAS=['Status','Fonte','Console','Loja','Tipo','Nome','Arquivo','Link','Tamanho','Formato','Código','Versão','Capa','ID'];
+  const COLUNAS=['Status','Fonte','Console','Loja','Tipo','Nome','Arquivo','Link','Tamanho','Formato','Código','Versão','Capa','ID','Card','Grupo'];
   const sem=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
   // Nome da coluna na planilha → campo. A ordem das colunas não importa e acento/maiúscula também não.
   const SINONIMOS={
+    grupoNome:['card','nome do card','titulo do card'],
+    grupo:['grupo','group','id do card','id do grupo'],
     status:['status','situacao','disponivel','disponibilidade'],
     fonte:['fonte','tipo de link','origem do link','source'],
     console:['console','plataforma','platform','sistema'],
@@ -193,6 +195,9 @@
         codigo:(val(linha,'codigo')||vv.codigo||codigoDe(arquivo+' '+nome)).toUpperCase().replace(/[^A-Z0-9_-]/g,''),
         versao:val(linha,'versao')||vv.versao||(versaoPkg(arquivo)?.app||''),
         formato,tamanho:lerTamanho(val(linha,'tamanho'))||Number(vv.tamanho)||0,capa:/^https:\/\//i.test(val(linha,'capa'))?val(linha,'capa'):''};
+      // 2.9.7: card juntado (colunas Grupo e Card da planilha exportada).
+      const grupo=val(linha,'grupo').toLowerCase().replace(/[^a-z0-9._-]/g,'').slice(0,80);
+      if(grupo&&/^[a-z0-9]/.test(grupo)){item.grupo=grupo;item.grupoNome=(val(linha,'grupoNome')||item.nome).slice(0,200)}
       itens.push(item);
     }
     ajustarPorCodigo(itens);
@@ -208,7 +213,7 @@
   function linhaDoItem(it,status='Disponível'){
     return {Status:status,Fonte:FONTE_TEXTO[it.fonte]||'',Console:String(it.console||'').toUpperCase(),Loja:LOJA_TEXTO[it.loja]||'',Tipo:TIPO_TEXTO[it.tipo]||'',
       Nome:it.nome||'',Arquivo:it.arquivo||'',Link:it.link||'',Tamanho:mostrarTamanho(it.tamanho),Formato:String(it.formato||'').toUpperCase(),
-      'Código':it.codigo||'','Versão':it.versao||'',Capa:/^https:\/\//i.test(it.capa||'')?it.capa:'',ID:it.id||''};
+      'Código':it.codigo||'','Versão':it.versao||'',Capa:/^https:\/\//i.test(it.capa||'')?it.capa:'',ID:it.id||'',Card:it.grupo?it.grupoNome||'':'',Grupo:it.grupo||''};
   }
   // Cards que a Loja mostra hoje (state.items) → linhas: uma por link. kindOf/consoleOf/urlDe vêm do app.
   const KIND_TIPO={game:'jogo',dlc:'dlc',update:'atualizacao',demo:'demo',homebrew:'homebrew',emulator:'emulador',app:'app',theme:'tema',rom:'jogo'};
@@ -234,16 +239,30 @@
   const KIND_DO_TIPO={jogo:'game',dlc:'dlc',atualizacao:'update',demo:'demo',homebrew:'homebrew',emulador:'emulator',app:'app',tema:'theme'};
   const HINT={ps4:'PS4',ps5:'PS5',ps3:'PS3',ps2:'PS2',ps1:'PS1',psp:'PSP',snes:'SNES',nes:'NES',n64:'N64',gba:'GBA',gbc:'GBC',gb:'GB',nds:'NDS',megadrive:'Mega Drive',mastersystem:'Master System',gamegear:'Game Gear',dreamcast:'Dreamcast',saturn:'Saturn',segacd:'Sega CD',sega32x:'32X',gamecube:'GameCube',wii:'Wii','3ds':'3DS',pcengine:'PC Engine',atari2600:'Atari 2600',ngpc:'Neo Geo Pocket',wonderswan:'WonderSwan',arcade:'Arcade',dos:'DOS'};
   const ORIGEM='lume-oficial';
+  // Um card por link; os links juntados pelo dono (mesmo "grupo") viram um card só, com o nome e a capa do grupo.
   function paraCards(catalogo){
-    const cards=[];
+    const cards=[],porGrupo=new Map();
+    const arquivoDe=it=>it.arquivo||nomeDoLink(it.link)||(it.nome+(it.formato?'.'+it.formato:''));
+    const arquivoCard=it=>({name:arquivoDe(it),url:it.link,size:Number(it.tamanho)||0,format:String(it.formato||'').toUpperCase()});
     for(const it of (catalogo&&catalogo.itens)||[]){
-      const arquivo=it.arquivo||nomeDoLink(it.link)||(it.nome+(it.formato?'.'+it.formato:''));
-      cards.push({id:ORIGEM+'::'+it.id,sourceId:ORIGEM,title:it.nome,type:'jogos',serial:it.codigo||'',version:it.versao||'',
+      const g=it.grupo&&porGrupo.get(it.grupo);
+      if(g){
+        g.card.files.push(arquivoCard(it));g.card.totalSize+=Number(it.tamanho)||0;
+        const f=String(it.formato||'').toUpperCase();if(f&&!g.card.formats.includes(f))g.card.formats.push(f);
+        if(!g.card.cover&&it.capa){g.card.cover=it.capa;g.card.catalogCover=true}
+        if(!g.card.serial&&it.codigo){g.card.serial=it.codigo;g.card.creator=it.codigo}
+        // o card mostra o tipo do jogo principal quando o grupo tem um
+        if(it.tipo==='jogo'&&g.tipo!=='jogo'){g.card.contentKind=it.loja==='roms'?'rom':'game';g.tipo='jogo'}
+        continue;
+      }
+      const card={id:ORIGEM+'::'+(it.grupo?'g-'+it.grupo:it.id),sourceId:ORIGEM,title:(it.grupo&&it.grupoNome)||it.nome,type:'jogos',serial:it.codigo||'',version:it.versao||'',
         creator:[it.codigo,it.versao?'v'+it.versao:''].filter(Boolean).join(' · '),
         contentKind:it.loja==='roms'?'rom':KIND_DO_TIPO[it.tipo]||'game',platformHints:HINT[it.console]?[HINT[it.console]]:[],
         lojaOficial:it.loja,cover:it.capa||'',catalogCover:Boolean(it.capa),
-        files:[{name:arquivo,url:it.link,size:Number(it.tamanho)||0,format:String(it.formato||'').toUpperCase()}],
-        totalSize:Number(it.tamanho)||0,formats:[String(it.formato||'').toUpperCase()].filter(Boolean),addedAt:0,detailsUrl:''});
+        files:[arquivoCard(it)],
+        totalSize:Number(it.tamanho)||0,formats:[String(it.formato||'').toUpperCase()].filter(Boolean),addedAt:0,detailsUrl:''};
+      if(it.grupo){card.grupo=it.grupo;porGrupo.set(it.grupo,{card,tipo:it.tipo})}
+      cards.push(card);
     }
     return cards;
   }
@@ -251,7 +270,7 @@
   // Diferença entre o publicado e o que vai ser publicado (para o resumo antes de confirmar).
   function diferenca(antes,depois){
     const a=new Map((antes||[]).map(i=>[i.id,i])),d=new Map((depois||[]).map(i=>[i.id,i]));
-    const campos=['nome','link','loja','tipo','console','codigo','versao','formato','tamanho','capa','fonte'];
+    const campos=['nome','link','loja','tipo','console','codigo','versao','formato','tamanho','capa','fonte','grupo','grupoNome'];
     let entram=0,saem=0,mudam=0;
     for(const [id,it] of d){const x=a.get(id);if(!x)entram++;else if(campos.some(c=>String(x[c]??'')!==String(it[c]??'')))mudam++}
     for(const id of a.keys())if(!d.has(id))saem++;
@@ -259,7 +278,7 @@
   }
   // Só os campos que o servidor guarda.
   const paraServidor=it=>({id:it.id,nome:it.nome,arquivo:it.arquivo||'',loja:it.loja,tipo:it.tipo,fonte:it.fonte,link:it.link,console:it.console,
-    codigo:it.codigo,versao:it.versao,formato:it.formato,tamanho:it.tamanho,capa:it.capa||''});
+    codigo:it.codigo,versao:it.versao,formato:it.formato,tamanho:it.tamanho,capa:it.capa||'',...(it.grupo?{grupo:it.grupo,grupoNome:it.grupoNome||it.nome}:{})});
 
   const api={COLUNAS,HINT,mapaColunas,lerTamanho,mostrarTamanho,nomeDoLink,extensao,fonteDo,idDoLink,consoleDe,lojaDe,tipoDito,codigoDe,versaoPkg,
     tipoDaLinha,ajustarPorCodigo,importar,linhaDoItem,exportarCards,paraCards,diferenca,paraServidor,ORIGEM,TIPO_TEXTO,LOJA_TEXTO};

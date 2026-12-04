@@ -32,7 +32,8 @@ function registerAdminCatalogo({ ipcMain, dialog, getWindow, allowed, fetchImpl 
     if (escolha.canceled || !escolha.filePaths[0]) return { canceled: true };
     const arquivo = escolha.filePaths[0];
     const stat = await fsp.stat(arquivo);
-    if (stat.size > 64 * 1024 * 1024) throw new Error('Planilha maior que 64 MB.');
+    // Sem limite de linhas; só o teto de arquivo que o Node consegue ler de uma vez.
+    if (stat.size > 1900 * 1024 * 1024) throw new Error('Planilha maior que 1,9 GB: divida em duas e importe uma de cada vez (modo "Juntar ao rascunho").');
     return { nome: path.basename(arquivo), ...lerPlanilha(await fsp.readFile(arquivo), arquivo) };
   });
 
