@@ -7,6 +7,9 @@
   const A=window.lumeAdminCatalogo;
   const CHAVE='lume-catalogo-oficial-versao';
   const versaoGuardada=()=>Number(localStorage.getItem(CHAVE))||0;
+  // 2.9.8: sobe quando o card oficial ganha campo novo (2 = lojaConsole, para o filtro Console da Loja):
+  // os cards guardados com o formato antigo são refeitos na abertura, mesmo sem versão nova publicada.
+  const FORMATO='2',CHAVE_FORMATO='lume-catalogo-oficial-formato';
   let ultimo=null;          // último catálogo lido do servidor {versao, itens}
   let base='';              // endereço do servidor (para capas enviadas: /catalog/capa/…)
 
@@ -19,6 +22,7 @@
     for(const id of padrao)sources.delete(id);
     sources.set(A.ORIGEM,{id:A.ORIGEM,title:'Catálogo oficial do Lume',type:'jogos',kind:'oficial',syncedAt:Date.now()});
     localStorage.setItem(CHAVE,String(catalogo.versao||0));
+    localStorage.setItem(CHAVE_FORMATO,FORMATO);
     try{saveItems()}catch{}
     try{saveSources()}catch{}
   }
@@ -34,7 +38,7 @@
       return versaoGuardada()>0;               // sem internet: continua com os cards oficiais guardados
     }
     if(!(ultimo&&ultimo.versao>0))return false;
-    if(ultimo.versao!==versaoGuardada()||!state.items.some(item=>sourceId(item)===A.ORIGEM))aplicar(ultimo);
+    if(ultimo.versao!==versaoGuardada()||localStorage.getItem(CHAVE_FORMATO)!==FORMATO||!state.items.some(item=>sourceId(item)===A.ORIGEM))aplicar(ultimo);
     return true;
   }
   window.lumeCatalogoOficial={carregar,aplicar,capaCompleta,get ultimo(){return ultimo},get base(){return base},get versao(){return versaoGuardada()}};

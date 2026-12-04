@@ -51,7 +51,27 @@
       if(q&&!(String(it.nome).toLowerCase().includes(q)||String(it.grupoNome||'').toLowerCase().includes(q)||String(it.arquivo||'').toLowerCase().includes(q)||String(it.codigo||'').toLowerCase().includes(q)))return false;
       return true;
   };
-  function visiveis(){const q=filtro.q.trim().toLowerCase();return rascunho.itens.filter(it=>passa(it,filtro,q))}
+  // 2.9.8: clicar no título da coluna ordena a lista por ela (de novo: inverte). Vazio fica sempre no fim.
+  let ordem={col:'',dir:1};
+  const ORDEM_COLUNAS=[['capa','Capa'],['nome','Nome / arquivo'],['console','Console'],['loja','Loja'],['tipo','Tipo'],['codigo','Código'],['tamanho','Tamanho'],['fonte','Fonte'],['situacao','Situação']];
+  const comparador=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
+  const valorDaColuna={
+    capa:it=>it.capa?1:0,
+    nome:it=>String(it.grupoNome||it.nome||it.arquivo||''),
+    console:it=>String(it.console||''),loja:it=>String(it.loja||''),tipo:it=>String(it.tipo||''),
+    codigo:it=>String(it.codigo||''),tamanho:it=>Number(it.tamanho)||0,fonte:it=>String(it.fonte||''),
+    situacao:it=>(it.certeza==='baixa'?'0':'1')+situacaoDe(it)
+  };
+  function ordenar(itens,col,dir){
+    const v=valorDaColuna[col];if(!v)return itens;
+    const vazio=x=>x===''||x===0;
+    return itens.map((it,i)=>[v(it),i,it]).sort((a,b)=>{
+      if(col!=='capa'){const va=vazio(a[0]),vb=vazio(b[0]);if(va!==vb)return va?1:-1}
+      const c=typeof a[0]==='number'?a[0]-b[0]:comparador.compare(a[0],b[0]);
+      return c*dir||a[1]-b[1];
+    }).map(x=>x[2]);
+  }
+  function visiveis(){const q=filtro.q.trim().toLowerCase();const l=rascunho.itens.filter(it=>passa(it,filtro,q));return ordem.col?ordenar(l,ordem.col,ordem.dir):l}
   function resumo(){
     const d=pendente();
     const por={pkg:0,compactados:0,roms:0};for(const it of rascunho.itens)por[it.loja]=(por[it.loja]||0)+1;
@@ -101,6 +121,7 @@
     porGrupo=new Map();for(const it of rascunho.itens)if(it.grupo){const g=porGrupo.get(it.grupo);if(g)g.push(it);else porGrupo.set(it.grupo,[it])}
     const lista=visiveis();
     $('#admGrupoBar',dlg).hidden=!filtro.grupo;
+    for(const b of $$('#admCab [data-ord]',dlg)){const on=b.dataset.ord===ordem.col;b.classList.toggle('active',on);b.setAttribute('aria-sort',on?(ordem.dir>0?'ascending':'descending'):'none');b.querySelector('i').textContent=on?(ordem.dir>0?' ▲':' ▼'):''}
     if(filtro.grupo){const g=porGrupo.get(filtro.grupo)||[];$('#admGrupoNome',dlg).textContent='Mostrando só o card "'+(g[0]?.grupoNome||'')+'" ('+g.length+' links)'}
     $('#admResumo',dlg).textContent=resumo();
     const d=pendente(),mud=d.entram+d.saem+d.mudam;
@@ -496,7 +517,7 @@
       +op('admJuntar','Juntar em um card…','pc-button',' title="Os links selecionados viram um card só na Loja"')
       +'<select id="admTipoSel" class="focusable" aria-label="Mudar tipo dos selecionados"><option value="">Mudar tipo para…</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
       +op('admRemoverSel','Remover','danger-button')+op('admSelLimpar','Cancelar seleção','link-button')+'</div>'
-      +'<div class="adm-row adm-cab" aria-hidden="true"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada"><span>Capa</span><span>Nome / arquivo</span><span>Console</span><span>Loja</span><span>Tipo</span><span>Código</span><span>Tamanho</span><span>Fonte</span><span>Situação</span><span></span></div>'
+      +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-ord="'+c+'" title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
       +'<div class="adm-lista" id="admLista"></div>'
       +'<div class="adm-rodape"><span id="admPagina" class="item-count"></span>'+op('admMais','Mostrar mais')+'</div>'
       +'<p class="item-count oc-aviso">O rascunho fica só neste PC até você publicar. Publicar vale para todos os usuários do Lume (desktop e PS4). Não há limite de links.</p></div>';
@@ -528,6 +549,7 @@
     $('#admJuntar',dlg).onclick=abrirJuntar;
     $('#admGrupoSair',dlg).onclick=()=>{filtro.grupo='';filtrou()};
     $('#admMais',dlg).onclick=()=>{mostrar+=LOTE*5;pintar()};
+    $('#admCab',dlg).onclick=e=>{const b=e.target.closest('[data-ord]');if(!b)return;const c=b.dataset.ord;ordem=ordem.col===c?{col:c,dir:-ordem.dir}:{col:c,dir:c==='tamanho'||c==='capa'?-1:1};filtrou()};
     // rolou até o fim da lista: desenha mais sozinho
     let rolando=0;window.addEventListener('scroll',()=>{if(rolando)return;rolando=setTimeout(()=>{rolando=0;const b=$('#admMais',dlg);if(dlg.hidden||b.hidden)return;if(b.getBoundingClientRect().top<innerHeight+600){mostrar+=LOTE;pintar()}},80)},{passive:true});
     const todosDaLista=marcar=>{for(const it of visiveis()){if(marcar)selecionados.add(it.id);else selecionados.delete(it.id)}pintar()};
@@ -573,5 +595,5 @@
     const b=document.createElement('button');b.type='button';b.id='adminCatalogoAbrir';b.className='ghost-button focusable owner-only';b.textContent='Administração';
     b.onclick=abrir;barra.append(b);
   })();
-  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,juntar,separar,get rascunho(){return rascunho},get publicado(){return publicado}};
+  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,juntar,separar,ordenar,get ordem(){return ordem},get rascunho(){return rascunho},get publicado(){return publicado}};
 })();

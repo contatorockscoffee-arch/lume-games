@@ -20,15 +20,13 @@
   const C=window.lumeCompactados;
   const SECTIONS=C.SECOES.map(id=>[id,id==='roms'?'ROMs':C.CATEGORIAS.find(([c])=>c===C.categoriaDe(id))[1]]);
   const lojaLabel=loja=>C.LOJAS.find(([id])=>id===loja)[1];
-  // Filtros por console (por enquanto só a estrutura e o visual: a lista definitiva de consoles ainda vai ser escolhida;
-  // escolher um chip NÃO filtra os itens). Homebrew e emuladores não tem filtro. A chave é a categoria (ou 'roms').
-  const consoleKey=id=>id==='roms'?'roms':C.categoriaDe(id);
-  const CONSOLE_FILTERS={
-    jogos:[['todos','Todos'],['ps4','PS4'],['ps5','PS5'],['ps3','PS3'],['ps2','PS2'],['ps1','PS1'],['psp','PSP']],
-    roms:[['todos','Todos'],['nes','NES'],['snes','SNES'],['n64','Nintendo 64'],['gba','Game Boy Advance'],['megadrive','Mega Drive'],['ps1','PS1'],['arcade','Arcade']],
-    hbemu:[]
-  };
-  const CONSOLE_KEY='lume-loja-console-v1';
+  // 2.9.8: filtro Console de verdade. Os botões saem dos consoles que existem na seção (o console marcado na
+  // Administração, ou o detectado), com quantos cards cada um tem; escolher um filtra a Loja. Regras em consoles-loja.js.
+  // A escolha é lembrada por seção ('pkg:jogos', 'compactados:jogos', 'roms'…). Seção com menos de 2 consoles não mostra a linha.
+  const K=window.lumeConsolesLoja;
+  const consoleKey=id=>id;
+  const consoleOf=item=>K.consoleDoItem(item,(()=>{try{return typeof platformOf==='function'?platformOf(item):catalogPlatforms.classify(item)}catch{return null}})());
+  const CONSOLE_KEY='lume-loja-console-v2';
   let consoleChoice=(()=>{try{return JSON.parse(localStorage.getItem(CONSOLE_KEY))||{}}catch{return{}}})();
   const SORTS=[['az','A–Z'],['za','Z–A'],['new','Mais novos'],['size','Maior tamanho'],['list','Ordem da lista']];
   const SORT_KEY='lume-loja-ordem-v1',SECTION_KEY='lume-loja-secao-v1';
@@ -59,10 +57,10 @@
     const baseFiltered=filteredItems;
     // 2.8.5: a seção também filtra ANTES do agrupamento por código (catalog-sources.js): o card de um código
     // aparece na seção se algum item do grupo pertence a ela (ex.: ROM do Archive + torrent do mesmo SLUS).
-    window.lumeFiltroSecao=item=>inSection(item,section);
+    window.lumeFiltroSecao=item=>inSection(item,section)&&combinaConsole(item);
     filteredItems=function(){
       state.filter='todos';                            // a seção decide (Filmes virou seção da Loja)
-      const list=sortLoja(baseFiltered().filter(item=>inSection(item,section)));
+      const list=sortLoja(baseFiltered().filter(item=>inSection(item,section)&&combinaConsole(item)));
       lojaList=list;return list;
     };
   }
@@ -80,16 +78,28 @@
   categoryRow.after(consoleRow);
   const bulk=q('#catalogOptions .bulk-download-tools');if(bulk)q('#lojaToolbar').append(bulk);
   q('#toggleFilters').hidden=true;q('#catalogOptions').hidden=true;
+  // Botões da seção atual (guardados até a lista ou a seção mudar).
+  let consoleCacheKey='',consoleCache=[];
+  function consoleButtons(){
+    const items=state.items,key=section+'|'+items.length+':'+(items[0]?.id||'')+':'+(items[items.length-1]?.id||'');
+    if(key===consoleCacheKey)return consoleCache;
+    const grupos=typeof agrupamentoAtual==='function'?agrupamentoAtual().grupoDe:null;
+    const daSecao=items.filter(item=>!(typeof gitCatalog!=='undefined'&&gitCatalog.isLegacyPlaceholder?.(item))&&inSection(item,section));
+    consoleCache=K.botoes(daSecao,consoleOf,item=>grupos?.get(item.id)?.chave||'id:'+item.id);
+    consoleCacheKey=key;return consoleCache;
+  }
+  const currentConsole=()=>K.escolhaValida(consoleChoice[consoleKey(section)],consoleButtons());
+  function combinaConsole(item){const c=currentConsole();return c==='todos'||consoleOf(item)===c}
   function renderConsoleFilters(){
-    const list=CONSOLE_FILTERS[consoleKey(section)]||[];
-    consoleRow.hidden=!list.length;
-    const current=consoleChoice[consoleKey(section)]||'todos';
-    consoleRow.innerHTML=list.length?'<span class="console-chips-label">Console</span>'+list.map(([id,label])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+id+'" aria-pressed="'+(id===current)+'">'+label+'</button>').join(''):'';
+    const list=consoleButtons();
+    consoleRow.hidden=list.length<2;
+    const current=currentConsole();
+    consoleRow.innerHTML=list.length<2?'':'<span class="console-chips-label">Console</span>'+[['todos','Todos',null],...list].map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+esc(id)+'" aria-pressed="'+(id===current)+'">'+esc(label)+(n==null?'':' <span>'+n+'</span>')+'</button>').join('');
   }
   consoleRow.addEventListener('click',event=>{
     const chip=event.target.closest('[data-loja-console]');if(!chip)return;
     consoleChoice={...consoleChoice,[consoleKey(section)]:chip.dataset.lojaConsole};localStorage.setItem(CONSOLE_KEY,JSON.stringify(consoleChoice));
-    renderConsoleFilters();q('#lojaConsoles [data-loja-console="'+chip.dataset.lojaConsole+'"]')?.focus();
+    catalogPage=0;render();q('#lojaConsoles [data-loja-console="'+CSS.escape(chip.dataset.lojaConsole)+'"]')?.focus();
   });
   q('#toggleFilters').addEventListener('click',event=>{const box=q('#catalogOptions');box.hidden=!box.hidden;event.currentTarget.setAttribute('aria-expanded',String(!box.hidden));event.currentTarget.textContent=box.hidden?'Mais filtros':'Menos filtros'});
 

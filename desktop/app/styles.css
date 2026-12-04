@@ -801,6 +801,10 @@ body:not(.owner-on) .owner-only{display:none!important}
 .adm-selbar select{background:#07101f;border:1px solid #304a6b;border-radius:8px;color:#fff}
 .adm-selbar .link-button{background:none;border:0;color:#9cd9ff;cursor:pointer;text-decoration:underline}
 .admin-page .adm-cab{background:transparent;border-color:transparent;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:0;padding-bottom:0}
+.admin-page .adm-ord{all:unset;cursor:pointer;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;border-radius:6px;padding:.25rem .2rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-page .adm-ord:hover,.admin-page .adm-ord:focus-visible{color:var(--text);background:rgba(255,255,255,.06)}
+.admin-page .adm-ord.active{color:var(--accent,#7cc4ff)}
+.admin-page .adm-ord i{font-style:normal}
 .admin-page .adm-lista{display:grid;gap:.4rem}
 .adm-row.adm-marcada{border-color:var(--blue);background:rgba(50,168,255,.1)}
 .adm-row .oc-thumb{width:48px;height:60px;object-fit:cover;border-radius:6px}
