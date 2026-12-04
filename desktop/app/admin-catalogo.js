@@ -258,6 +258,7 @@
       const card={id:ORIGEM+'::'+(it.grupo?'g-'+it.grupo:it.id),sourceId:ORIGEM,title:(it.grupo&&it.grupoNome)||it.nome,type:'jogos',serial:it.codigo||'',version:it.versao||'',
         creator:[it.codigo,it.versao?'v'+it.versao:''].filter(Boolean).join(' · '),
         contentKind:it.loja==='roms'?'rom':KIND_DO_TIPO[it.tipo]||'game',platformHints:HINT[it.console]?[HINT[it.console]]:[],
+        lojaConsole:it.console||'',   // 2.9.8: console marcado na Administração (filtro Console da Loja; ex.: 'cps1')
         lojaOficial:it.loja,cover:it.capa||'',catalogCover:Boolean(it.capa),
         files:[arquivoCard(it)],
         totalSize:Number(it.tamanho)||0,formats:[String(it.formato||'').toUpperCase()].filter(Boolean),addedAt:0,detailsUrl:''};

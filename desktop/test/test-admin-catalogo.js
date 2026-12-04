@@ -431,6 +431,37 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     assert.ok(i > 0 && i < src.indexOf('registerDefaultSources();\n  render();'), 'carregar vem antes de registrar as fontes padrão');
     assert.ok(/if\(oficial\)\{[^}]*return\}/.test(src));
   });
+  console.log('\nOrdenar clicando no título da coluna (2.9.8, admin-ui.js de verdade)');
+  await caso('cada coluna ordena; clicar de novo inverte; vazio fica no fim', () => {
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog() {} } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: {}, localStorage: { getItem: () => null, setItem() {} } };
+    vm.createContext(ctx);
+    vm.runInContext(ler('app/admin-ui.js'), ctx);
+    const U = ctx.window.lumeAdminUi;
+    const itens = [
+      { id: '1', nome: 'Jogo Teste 10', console: 'snes', loja: 'roms', tipo: 'jogo', codigo: '', tamanho: 300, fonte: 'link', capa: '' },
+      { id: '2', nome: 'Jogo Teste 2', console: 'cps1', loja: 'roms', tipo: 'jogo', codigo: 'SLUS99999', tamanho: 0, fonte: 'archive', capa: 'https://example.com/c.png' },
+      { id: '3', nome: 'Alfa Teste', console: '', loja: 'pkg', tipo: 'dlc', codigo: 'CUSA99999', tamanho: 5000, fonte: 'magnet', capa: '' },
+    ];
+    const ids = (col, dir) => U.ordenar(itens, col, dir).map(i => i.id).join(',');
+    assert.strictEqual(ids('nome', 1), '3,2,1', 'nome: ordem natural (2 antes de 10)');
+    assert.strictEqual(ids('nome', -1), '1,2,3');
+    assert.strictEqual(ids('console', 1), '2,1,3', 'console vazio no fim');
+    assert.strictEqual(ids('console', -1), '1,2,3', 'console vazio no fim também ao inverter');
+    assert.strictEqual(ids('tamanho', -1), '3,1,2', 'maior primeiro; sem tamanho no fim');
+    assert.strictEqual(ids('codigo', 1), '3,2,1');
+    assert.strictEqual(ids('loja', 1), '3,1,2', 'pkg antes de roms; empate mantém a ordem da planilha');
+    assert.strictEqual(ids('capa', -1), '2,1,3', 'com capa primeiro');
+    assert.strictEqual(itens.map(i => i.id).join(','), '1,2,3', 'não mexe na ordem do rascunho');
+    assert.strictEqual(U.ordem.col, '', 'começa na ordem da planilha');
+  });
+  await caso('o título da coluna é um botão clicável', () => {
+    const s = ler('app/admin-ui.js');
+    assert.ok(/class="adm-ord focusable" data-ord="/.test(s), 'botões nos títulos');
+    for (const c of ['capa', 'nome', 'console', 'loja', 'tipo', 'codigo', 'tamanho', 'fonte', 'situacao']) assert.ok(s.includes("['" + c + "',"), c);
+    assert.ok(/\$\('#admCab',dlg\)\.onclick=/.test(s), 'clique liga a ordem');
+  });
+
   await caso('preload, main e cloud-sync expõem as funções da Administração', () => {
     const pre = ler('preload.js');
     for (const f of ['cloudCatalog', 'adminPlanilhaSalvar', 'adminPlanilhaAbrir', 'adminVarrer', 'adminVarrerParar', 'adminCapaArquivo', 'adminCapaTestar']) assert.ok(pre.includes(f + ':'), f);
