@@ -91,9 +91,9 @@ const MAG = 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000';
   });
 
   console.log('\nLigações na Loja (shell.js de verdade)');
-  await caso('index.html carrega consoles-loja.js antes do shell.js', () => {
-    const html = ler('index.html'), k = html.indexOf('src="consoles-loja.js"'), s = html.indexOf('src="shell.js"');
-    assert.ok(k > 0 && k < s);
+  await caso('index.html carrega consoles-loja.js antes do catalog-sources.js (agrupamento de ROMs) e do shell.js', () => {
+    const html = ler('index.html'), k = html.indexOf('src="consoles-loja.js"'), s = html.indexOf('src="shell.js"'), c = html.indexOf('src="catalog-sources.js"');
+    assert.ok(k > 0 && k < s && k < c);
   });
   await caso('shell.js: sem lista fixa de consoles; escolher um console filtra a Loja', () => {
     const s = ler('shell.js');

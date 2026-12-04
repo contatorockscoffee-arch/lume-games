@@ -53,6 +53,19 @@ const jogo=campos=>({id:'teste:'+(++seq),type:'jogos',title:'Jogo Teste',files:[
     assert.strictEqual(ag.cards([a,b],r,regras.tipo).length,1);
   });
 
+  console.log('\nROMs de várias fontes (2.9.9)');
+  await caso('nome de ROM sem extensão, sem etiquetas e sem ", The"',()=>{
+    const n=ag.nomeDeRom;
+    assert.strictEqual(n('Rom Teste (USA, Europe) (Rev 1) [!].zip'),'rom teste');
+    assert.strictEqual(n('Rom Teste (En,Fr,De).7z'),'rom teste');
+    assert.strictEqual(n('Rom Teste.sfc'),'rom teste');
+    assert.strictEqual(n('Lenda Teste, The - Parte 2 (Japan)'),'lenda teste parte 2');
+    assert.strictEqual(n('The Lenda Teste - Parte 2'),'lenda teste parte 2');
+    assert.strictEqual(n('Rom Teste Bros. 3'),'rom teste bros 3','número depois de ponto não é extensão');
+    assert.strictEqual(ag.chaveRom('Rom Teste (USA).zip','snes'),'rom:snes:rom teste');
+    assert.strictEqual(ag.chaveRom('','snes'),'');
+  });
+
   console.log('\ncatalog-sources.js carregado de verdade');
   const app=carregarApp();
   await caso('abre sem erro (registra as fontes padrão)',()=>app.abrir());
@@ -83,6 +96,35 @@ const jogo=campos=>({id:'teste:'+(++seq),type:'jogos',title:'Jogo Teste',files:[
     const cards=app.ctx.filteredItems();
     assert.ok(!cards.some(i=>i.id==='sem-link-2'));
     assert.ok(cards.length>0);
+  });
+
+  await caso('mesma ROM de 3 fontes (Archive, link, magnet) = 1 card com 3 opções',()=>{
+    const rom=(id,title,file,url,extra={})=>({id,sourceId:'fonte-'+id,type:'jogos',title,contentKind:'rom',files:[{name:file,url}],...extra});
+    app.ctx.state.items=[
+      rom('r1','Rom Teste (USA, Europe) (Rev 1)','Rom Teste (USA, Europe) (Rev 1).sfc','https://example.com/r1.sfc'),
+      rom('r2','Rom Teste (En,Fr,De) [!]','Rom Teste (En,Fr,De) [!].zip','https://example.com/r2.zip',{lojaConsole:'snes'}),
+      rom('r3','Rom Teste.sfc','Rom Teste.sfc',MAG+'&dn=Rom%20Teste.sfc'),
+    ];
+    const g=app.ctx.agrupamentoAtual();
+    assert.strictEqual(g.grupoDe.get('r1'),g.grupoDe.get('r2'));
+    assert.strictEqual(g.grupoDe.get('r1'),g.grupoDe.get('r3'));
+    assert.strictEqual(app.ctx.filteredItems().length,1,'um card só');
+  });
+  await caso('mesmo nome em consoles diferentes continua separado (NES × Game Boy × CPS1)',()=>{
+    const rom=(id,file,extra={})=>({id,sourceId:'fonte-'+id,type:'jogos',title:'Rom Teste Blocos',contentKind:'rom',files:[{name:file,url:'https://example.com/'+id}],...extra});
+    app.ctx.state.items=[rom('n1','Rom Teste Blocos.nes'),rom('n2','Rom Teste Blocos (USA).nes'),rom('g1','Rom Teste Blocos.gb'),rom('c1','Rom Teste Blocos.zip',{lojaConsole:'cps1'})];
+    const g=app.ctx.agrupamentoAtual();
+    assert.strictEqual(g.grupoDe.get('n1'),g.grupoDe.get('n2'),'as duas de NES juntam');
+    assert.notStrictEqual(g.grupoDe.get('n1'),g.grupoDe.get('g1'),'NES e Game Boy separados');
+    assert.notStrictEqual(g.grupoDe.get('n1'),g.grupoDe.get('c1'),'NES e CPS1 separados');
+    assert.strictEqual(app.ctx.filteredItems().length,3);
+  });
+  await caso('jogo de PS4 não muda: continua juntando pelo nome com região',()=>{
+    app.ctx.state.items=[
+      {id:'p1',sourceId:'a',type:'jogos',title:'Jogo Teste Z (EU)',platformHints:'PS4',files:[{name:'z.pkg',url:'https://example.com/z.pkg'}]},
+      {id:'p2',sourceId:'b',type:'jogos',title:'Jogo Teste Z (US)',platformHints:'PS4',files:[{name:'z2.pkg',url:'https://example.com/z2.pkg'}]},
+    ];
+    assert.strictEqual(app.ctx.filteredItems().length,1);
   });
 
   console.log('\n'+ok+' ok, '+falhas+' falha(s)');
@@ -118,7 +160,7 @@ function carregarApp(){
   const rodar=arquivo=>vm.runInContext(fs.readFileSync(path.join(__dirname,'..','app',arquivo),'utf8'),ctx,{filename:arquivo});
   // mesmos módulos e na mesma ordem do index.html (os que a Loja usa)
   vm.runInContext('var module=undefined;',ctx);
-  for(const arquivo of ['agrupamento-codigo.js','catalog-json.js','catalog-platforms.js','default-sources.js'])rodar(arquivo);
+  for(const arquivo of ['agrupamento-codigo.js','catalog-json.js','catalog-platforms.js','default-sources.js','consoles-loja.js'])rodar(arquivo);
   vm.runInContext(`
     var state={items:JSON.parse(localStorage.getItem(STORAGE_KEY))||[],filter:'loja',query:'',selected:null};
     function matchTitle(v){return String(v||'').normalize('NFD').replace(/\\p{M}/gu,'').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()}

@@ -238,7 +238,20 @@
       REGIOES.has(dentro.toUpperCase().replace(/[^A-Z0-9]/g,''))?' ':trecho);
   }
 
-  const api={codigoEm,extrairCodigo,codigoDoItem,tipoPorKind,tipoPadrao,agrupar,representante,ordenarMembros,opcoes,resumo,cards,formatarTamanho,compararVersao,temLink,arquivoTemLink,semRegiao};
+  // 2.9.9: ROM sem código (NES, SNES, CPS1…) junta pelo NOME LIMPO + CONSOLE. Nome de ROM vem de várias fontes com
+  // etiquetas diferentes: "(USA, Europe)", "(En,Fr,De)", "(Rev 1)", "[!]", ".zip" no fim, "Zelda, The". Tudo isso sai.
+  // O console entra na chave: "Tetris" de NES e "Tetris" de Game Boy continuam cards separados.
+  function nomeDeRom(titulo){
+    let s=String(titulo??'').trim();
+    s=s.replace(/\.(?:7z|[a-z][a-z0-9]{0,3})$/i,'');                     // extensão no fim (.zip, .sfc, .7z…)
+    s=s.replace(/\s*[([][^)\]]*[)\]]/g,' ');                        // toda etiqueta entre () ou []
+    s=s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+    s=s.replace(/,\s*the\b/g,' ').replace(/^the\s+/,'');             // "Legend of Zelda, The" = "The Legend of Zelda"
+    return s.replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  }
+  function chaveRom(titulo,console){const n=nomeDeRom(titulo);return n?'rom:'+String(console||'?').toLowerCase()+':'+n:''}
+
+  const api={nomeDeRom,chaveRom,codigoEm,extrairCodigo,codigoDoItem,tipoPorKind,tipoPadrao,agrupar,representante,ordenarMembros,opcoes,resumo,cards,formatarTamanho,compararVersao,temLink,arquivoTemLink,semRegiao};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else globalThis.lumeAgrupamento=api;
 })();
