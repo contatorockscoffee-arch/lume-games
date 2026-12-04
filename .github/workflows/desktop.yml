@@ -80,6 +80,7 @@ jobs:
           node test/test-compactados-297.js
           node test/test-velocidade-296.js
           node test/test-pacote-arquivos.js
+          node test/test-admin-catalogo.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

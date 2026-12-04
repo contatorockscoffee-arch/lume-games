@@ -256,7 +256,7 @@ function registerDefaultSources(){
 }
 $('#syncDefaultSources').onclick=()=>syncDefaultSources(true);
 // 2.9.4: usado pelo workflow de capas (owner-capas.js → lumeCapasCi) para saber quando a Loja terminou de carregar
-window.lumeFontesEstado=()=>({ocupado:syncingDefaults||sourceBusy,registradas:[...sources.values()].filter(source=>source.isDefault).length,
+window.lumeFontesEstado=()=>({ocupado:syncingDefaults||sourceBusy,registradas:[...sources.values()].filter(source=>source.isDefault||source.kind==='oficial').length,
   pendentes:[...sources.values()].filter(source=>source.isDefault&&!source.syncedAt).length});
 $('#exportPs4Catalog').onclick=async()=>{
   const catalog=gitCatalog.ps4Catalog(state.items);
@@ -478,6 +478,9 @@ openDetails=function(id){
 (async()=>{
   let test=null;try{test=await window.desktop.readTestCatalog?.()}catch{}
   if(test){state.items=test;render();document.body.dataset.catalogoTeste='1';return}
+  // 2.9.6: com catálogo oficial publicado pelo dono, as fontes padrão/embutidas não voltam (catalogo-oficial.js).
+  let oficial=false;try{oficial=await window.lumeCatalogoOficial?.carregar()}catch{}
+  if(oficial){limparListaGuardada();render();renderSources();return}
   registerDefaultSources();
   render();
   if(window.desktop.readGithubCatalog&&globalThis.defaultCatalogFeeds){

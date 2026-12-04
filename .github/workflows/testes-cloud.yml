@@ -1,0 +1,25 @@
+name: Servidor - testes (PR)
+# Testes do servidor do Lume (cloud/) antes de entrar no main (o Railway faz deploy sozinho depois).
+# Dados inventados, servidor local em porta aleatória; não publica nada.
+on:
+  pull_request:
+    paths: ['cloud/**', '.github/workflows/testes-cloud.yml']
+  push:
+    branches: [main]
+    paths: ['cloud/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: cloud }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Catálogo oficial
+        run: node test-catalogo.mjs
+      - name: Perfil, Comunidade e Mensagens
+        run: node test-comunidade.mjs

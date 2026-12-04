@@ -61,11 +61,11 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
   }
   const publish=()=>send('cloud-status',status());
 
-  async function call(method,route,{body,headers={},raw=false,auth=true}={}){
+  async function call(method,route,{body,headers={},raw=false,auth=true,timeout=30000}={}){
     const token=getToken();
     let response;
     try{
-      response=await fetchImpl(apiUrl()+route,{method,signal:AbortSignal.timeout(30000),
+      response=await fetchImpl(apiUrl()+route,{method,signal:AbortSignal.timeout(timeout),
         headers:{...(body!==undefined&&!Buffer.isBuffer(body)?{'content-type':'application/json'}:{}),...(auth&&token?{authorization:'Bearer '+token}:{}),...headers},
         body:body===undefined?undefined:(Buffer.isBuffer(body)?body:JSON.stringify(body))});
     }catch(error){
@@ -112,6 +112,21 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     if(!connected())throw new Error('Entre na conta Lume para ver os aparelhos conectados.');
     try{const data=await call('GET','/devices');return {devices:Array.isArray(data.devices)?data.devices:[]}}
     catch(error){if(error.status===401)await sessionLost();throw error}
+  }
+  // 2.9.6: catálogo oficial. Ler é público; o resto o servidor só aceita da conta dona (LUME_ADMIN_IDS).
+  async function catalog(action,args={}){
+    switch(action){
+      case 'ler':return await call('GET','/catalog',{auth:false,timeout:60000});
+      case 'historico':return await call('GET','/admin/catalog/historico');
+      case 'publicar':return await call('PUT','/admin/catalog',{body:{base:Number(args.base)||0,itens:Array.isArray(args.itens)?args.itens:[]},timeout:180000});
+      case 'desfazer':return await call('POST','/admin/catalog/desfazer',{body:{versao:Number(args.versao)||0}});
+      case 'capa':{
+        const tipo=String(args.tipo||'').toLowerCase().replace('jpeg','jpg');
+        if(!['jpg','png','webp'].includes(tipo))throw new Error('Capa precisa ser jpg, png ou webp.');
+        return await call('PUT','/admin/catalog/capa?tipo='+tipo,{body:Buffer.from(args.dados||[]),headers:{'content-type':'application/octet-stream'},timeout:60000});
+      }
+      default:throw new Error('Ação do catálogo desconhecida.');
+    }
   }
   // 2.5.0: perfil na conta, Comunidade e mensagens (lume-api: /profile, /users, /messages, /block).
   async function community(action,args={}){
@@ -298,13 +313,14 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     ipcMain.handle('cloud-sync',()=>sync('manual'));
     ipcMain.handle('cloud-devices',()=>devices());
     ipcMain.handle('cloud-revoke',(_e,id)=>revoke(id));
+    ipcMain.handle('cloud-catalog',(_e,action,args)=>catalog(String(action||''),args&&typeof args==='object'?args:{}));
     ipcMain.handle('cloud-community',(_e,action,args)=>community(String(action||''),args&&typeof args==='object'?args:{}));
     ipcMain.handle('archive-sync-session',async()=>{
       const cookies=await require('electron').session.fromPartition('persist:lume-archive').cookies.get({});
       return archiveSync(cookies);
     });
   }
-  return {register,status,sync,syncSoon,login:(e,p)=>authenticate('login',e,p),registerAccount:(e,p)=>authenticate('register',e,p),logout,approve,devices,revoke,archiveSync,connected,_internals:{localTarget,localFiles,apiUrl}};
+  return {register,catalog,status,sync,syncSoon,login:(e,p)=>authenticate('login',e,p),registerAccount:(e,p)=>authenticate('register',e,p),logout,approve,devices,revoke,archiveSync,connected,_internals:{localTarget,localFiles,apiUrl}};
 }
 
 module.exports={createCloudSync,DEFAULT_API,CONSOLE_IDS};
