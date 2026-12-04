@@ -21,7 +21,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
             libasound2-dev libbearssl-dev xvfb x11-apps imagemagick
 
-      - name: Compilar (x86-64-v2, sem AVX: Pentium G2030)
+      - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
         run: make -C linux/app -j"$(nproc)"
 
       - name: O binário não usa AVX
