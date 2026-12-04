@@ -71,6 +71,17 @@ grep -q 'sce_module/lume_snes9x2010.prx' "$EXT/package/lume-core-snes9x2010/lume
     && ok "core SNES com o nome que o Lume procura" || falha "nome do core SNES diferente do MODS do lume_retro.cpp"
 grep -q 'S95lume' "$LX/post-build.sh" && grep -q 'lume-instalar-ssd' "$LX/post-build.sh" && grep -q 'mkdir -p "$TARGET_DIR/data"' "$LX/post-build.sh" \
     && ok "post-build: permissões do S95lume/instalador e pasta /data" || falha "post-build sem S95lume, lume-instalar-ssd ou /data"
+# --- controles sem fio: placa RTL8822BE (Wi-Fi + Bluetooth) e controle de PS3 pelo cabo ---
+for k in BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88 BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX_BT BR2_PACKAGE_BLUEZ5_UTILS \
+         BR2_PACKAGE_BLUEZ5_UTILS_CLIENT BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_SIXAXIS; do
+    tem "$k=y" && ok "$k" || falha "defconfig sem $k=y"
+done
+for s in CONFIG_RTW88_8822BE=m CONFIG_BT_HCIBTUSB_RTL=y CONFIG_UHID=m; do
+    grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
+done
+grep -qx 'ClassicBondedOnly=false' "$LX/overlay/etc/bluetooth/input.conf" && ok "BlueZ aceita o controle de PS3 (ClassicBondedOnly=false)" || falha "input.conf sem ClassicBondedOnly=false"
+grep -qx 'AutoEnable=true' "$LX/overlay/etc/bluetooth/main.conf" && ok "Bluetooth liga no boot" || falha "main.conf sem AutoEnable=true"
+grep -q 'S41lume-bluetooth' "$LX/post-build.sh" && grep -q 'lume-parear-controle' "$LX/post-build.sh" && ok "post-build: permissões do Bluetooth" || falha "post-build sem S41lume-bluetooth/lume-parear-controle"
 # o instalador nunca apaga sem a confirmação explícita
 sh "$LX/overlay/usr/bin/lume-instalar-ssd" /dev/nao-existe >/dev/null 2>&1 && falha "lume-instalar-ssd rodou sem --apagar-tudo" || ok "lume-instalar-ssd exige --apagar-tudo"
 sh "$LX/overlay/usr/bin/lume-instalar-ssd" /dev/nao-existe --apagar-tudo >/dev/null 2>&1 && falha "lume-instalar-ssd aceitou disco que não existe" || ok "lume-instalar-ssd recusa disco que não existe"
@@ -89,7 +100,8 @@ if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/
 # --- sintaxe dos scripts ---
 for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report" \
          "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio" \
-         "$LX/overlay/etc/init.d/S95lume" "$LX/overlay/usr/bin/lume-instalar-ssd"; do
+         "$LX/overlay/etc/init.d/S95lume" "$LX/overlay/usr/bin/lume-instalar-ssd" \
+         "$LX/overlay/etc/init.d/S41lume-bluetooth" "$LX/overlay/usr/bin/lume-parear-controle"; do
     sh -n "$f" && ok "sintaxe: ${f#$REPO/}" || falha "sintaxe: ${f#$REPO/}"
 done
 

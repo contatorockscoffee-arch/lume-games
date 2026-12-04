@@ -132,6 +132,12 @@ Mesa (nouveau) e SDL2 desenhando direto na tela (KMS/DRM). O mini PC Atom (sem S
 No boot, a tela 1 mostra o IP por 10 segundos e o `S95lume` abre o Lume (e reabre se ele fechar); log em `/data/lume.log`.
 Para manutenção sem o Lume na tela: `touch /data/lume-desligado` e `/etc/init.d/S95lume stop`.
 
+**Controles sem fio:** placa PCIe EDUP com **Realtek RTL8822BE** (Wi-Fi `10ec:b822`; Bluetooth pelo USB interno da placa-mãe, `0bda:b023`:
+o cabinho tem que estar ligado). A imagem traz o firmware (`rtw88`, `rtl_bt`), o BlueZ e um agente (`S41lume-bluetooth`) que aceita sozinho.
+- **PS3 (DualShock 3):** plugue no USB uma vez e aperte PS (o sistema grava o endereço do PC no controle); depois ele conecta sem fio sozinho.
+  Pelo cabo funciona sempre (driver `hid-sony`). Alguns paralelos (SHANWAN, GASIA) só funcionam pelo cabo.
+- **PS4, PS5, 8BitDo, Xbox:** controle em modo de pareamento e `lume-parear-controle` (pelo SSH, por enquanto; depois vira tela no Lume).
+
 **Instalar no SSD (apaga o disco inteiro):** com o PC ligado pelo pendrive, pelo SSH:
 
 ```

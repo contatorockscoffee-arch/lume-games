@@ -59,3 +59,12 @@ CONFIG_SND_HDA_CODEC_CONEXANT=m
 # A GT 440 tem 4 saídas HDMI e estoura os números fixos de dispositivo de som ("Too many HDMI devices").
 CONFIG_SND_HDA_CODEC_HDMI=m
 CONFIG_SND_DYNAMIC_MINORS=y
+
+# Placa Wi-Fi + Bluetooth Realtek RTL8822BE (PCIe 10ec:b822, Bluetooth USB 0bda:b023): controles sem fio.
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTW88=m
+CONFIG_RTW88_8822BE=m
+CONFIG_BT_HCIBTUSB_RTL=y
+CONFIG_UHID=m
