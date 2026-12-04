@@ -221,6 +221,20 @@
     }
     pintar();
   }
+  // Zerar: publica um catálogo vazio. As fontes antigas saem de todos os apps e a Loja fica sem nada até a próxima publicação.
+  async function zerar(){
+    if(!confirm('Zerar a Loja para TODOS os usuários do Lume?\n\nAs fontes antigas e tudo o que estiver publicado saem dos apps. A Loja fica vazia até você publicar de novo.\n\nJá salvou a Loja atual em Excel ("Exportar Loja atual…")? Depois de zerar, ela não aparece mais para exportar.'))return;
+    if(!confirm('Confirma? Isso vale para todo mundo na próxima vez que abrirem o app. (Dá para voltar em "Histórico / desfazer" se já houver versão publicada antes.)'))return;
+    aviso('Zerando…');
+    try{
+      const r=await window.desktop.cloudCatalog('publicar',{base:publicado.versao,itens:[]});
+      publicado={versao:r.versao,itens:[]};
+      if(!rascunho||!rascunho.alterado){rascunho={base:r.versao,alterado:false,itens:[]};salvar()}else{rascunho.base=r.versao;salvar()}
+      O.aplicar({versao:r.versao,itens:[]});if(typeof render==='function')render();if(typeof renderSources==='function')renderSources();
+      aviso('Loja zerada (versão '+r.versao+'). '+(rascunho.itens.length?'Seu rascunho continua aqui, sem publicar.':'Importe a planilha quando quiser e publique.'));
+    }catch(e){aviso(e&&/409|mudou desde/.test(msgErro(e))?'O catálogo publicado mudou em outro lugar. Clique em "Recarregar do servidor" e tente de novo.':'Não zerou: '+msgErro(e))}
+    pintar();
+  }
   async function historico(){
     let h;try{h=await window.desktop.cloudCatalog('historico')}catch(e){aviso(msgErro(e));return}
     const versoes=h?.versoes||[];
@@ -358,7 +372,7 @@
       +'<button type="button" class="pc-button focusable" id="admVarrer">Varrer links</button><button type="button" class="danger-button focusable" id="admParar" hidden>Parar</button>'
       +'<b>Capas</b><button type="button" class="ghost-button focusable" id="admCapasAuto">Procurar capas que faltam</button><button type="button" class="ghost-button focusable" id="admFontesCapa">Fontes de capa…</button></div>'
       +'<div class="oc-bar adm-grupo"><b>Publicar</b><button type="button" class="primary-button focusable" id="admPublicar">Publicar para todos…</button>'
-      +'<button type="button" class="ghost-button focusable" id="admHistorico">Histórico / desfazer…</button><button type="button" class="ghost-button focusable" id="admRecarregar">Recarregar do servidor</button></div>'
+      +'<button type="button" class="ghost-button focusable" id="admHistorico">Histórico / desfazer…</button><button type="button" class="danger-button focusable" id="admZerar">Zerar a Loja para todos…</button><button type="button" class="ghost-button focusable" id="admRecarregar">Recarregar do servidor</button></div>'
       +'<div class="oc-bar"><div class="filter-chips" id="admLojas">'+LOJAS.map(([v,l],i)=>'<button type="button" class="chip'+(i?'':' active')+'" data-l="'+v+'">'+l+'</button>').join('')+'</div>'
       +'<select id="admConsole" class="focusable" aria-label="Console"></select>'
       +'<select id="admTipo" class="focusable" aria-label="Tipo"><option value="">Todos os tipos</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
@@ -384,6 +398,7 @@
     $('#admFontesCapa',dlg).onclick=editarFontesCapa;
     $('#admPublicar',dlg).onclick=publicar;
     $('#admHistorico',dlg).onclick=historico;
+    $('#admZerar',dlg).onclick=zerar;
     $('#admRecarregar',dlg).onclick=()=>{if(!rascunho.alterado||confirm('Descartar o rascunho deste PC e carregar o que está publicado?'))carregar(true)};
     $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtro.pagina=0;$$('#admLojas .chip',dlg).forEach(x=>x.classList.toggle('active',x===b));pintar()};
     $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtro.pagina=0;pintar()};
@@ -425,5 +440,5 @@
     const b=document.createElement('button');b.type='button';b.id='adminCatalogoAbrir';b.className='ghost-button focusable owner-only';b.textContent='Administração';
     b.onclick=abrir;barra.append(b);
   })();
-  window.lumeAdminUi={abrir,carregar,aplicarVarredura,get rascunho(){return rascunho},get publicado(){return publicado}};
+  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,get rascunho(){return rascunho},get publicado(){return publicado}};
 })();
