@@ -65,6 +65,8 @@ jobs:
 
       - name: Compilar o PKG (só confere que compila)
         shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: Major   # o PkgTool pede .NET 3; igual ao ps4.yml
         run: |
           $env:OO_PS4_TOOLCHAIN = "$env:RUNNER_TEMP\kit\toolchain"
           $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
