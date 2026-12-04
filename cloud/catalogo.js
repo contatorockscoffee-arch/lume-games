@@ -135,8 +135,46 @@ export function criarCatalogo({ pasta }) {
   return { ler, publicar, desfazer, historico, salvarCapa, lerCapa };
 }
 
+// PS4: o mesmo catálogo no formato que o app do PS4 já lê ({"DATA":{"<link>":{name,size,title_id,…}}}),
+// uma lista por tipo (o PS4 decide a aba pela lista). Compactados ficam de fora até o PS4 ter essa loja.
+export const FEEDS_PS4 = {
+  jogos: it => it.loja === 'pkg' && it.console !== 'ps2' && it.console !== 'ps1' && it.console !== 'psp' && (it.tipo === 'jogo' || it.tipo === 'demo'),
+  dlc: it => it.loja === 'pkg' && it.tipo === 'dlc',
+  atualizacoes: it => it.loja === 'pkg' && it.tipo === 'atualizacao',
+  ps2: it => it.loja === 'pkg' && it.console === 'ps2' && (it.tipo === 'jogo' || it.tipo === 'demo'),
+  ps1: it => it.loja === 'pkg' && it.console === 'ps1' && (it.tipo === 'jogo' || it.tipo === 'demo'),
+  psp: it => it.loja === 'pkg' && it.console === 'psp' && (it.tipo === 'jogo' || it.tipo === 'demo'),
+  homebrew: it => it.loja === 'pkg' && (it.tipo === 'homebrew' || it.tipo === 'app'),
+  emuladores: it => it.loja === 'pkg' && it.tipo === 'emulador',
+  temas: it => it.loja === 'pkg' && it.tipo === 'tema',
+  roms: it => it.loja === 'roms',
+};
+export function feedPs4(dados, nome, base = '') {
+  const filtro = FEEDS_PS4[nome];
+  const DATA = {};
+  for (const it of (dados && dados.itens) || []) {
+    if (!filtro || !filtro(it) || DATA[it.link]) continue;
+    const capa = /^\/catalog\/capa\//.test(it.capa || '') ? base + it.capa : (it.capa || '');
+    const e = { name: it.nome, size: it.tamanho || 0 };
+    if (it.codigo) e.title_id = it.codigo;
+    if (it.versao) e.version = it.versao;
+    if (capa && !/\.webp$/i.test(capa)) e.cover_url = capa;      // o PS4 só abre PNG e JPEG
+    if (nome === 'roms') { e.console = it.console || ''; if (it.arquivo) e.file = it.arquivo; }
+    DATA[it.link] = e;
+  }
+  return { versao: (dados && dados.versao) || 0, DATA };
+}
+
 // Rotas: devolve true se tratou o pedido. auth/isAdmin/json/rawBody vêm do server.js.
-export async function rotasCatalogo({ req, res, url, catalogo, auth, isAdmin, json, rawBody, cors }) {
+export async function rotasCatalogo({ req, res, url, catalogo, auth, isAdmin, json, rawBody, cors, base = '' }) {
+  // PS4: /catalog/ps4/estado.json ({"versao":N}) e /catalog/ps4/<lista>.json
+  const ps4 = url.pathname.match(/^\/catalog\/ps4\/([a-z0-9]+)\.json$/);
+  if (req.method === 'GET' && ps4) {
+    const dados = (await catalogo.ler()).dados;
+    if (ps4[1] === 'estado') { json(res, 200, { versao: dados.versao, listas: Object.keys(FEEDS_PS4) }); return true; }
+    if (!FEEDS_PS4[ps4[1]]) { json(res, 404, { error: 'Lista não encontrada.' }); return true; }
+    json(res, 200, feedPs4(dados, ps4[1], typeof base === 'function' ? base() : base)); return true;
+  }
   if (req.method === 'GET' && url.pathname === '/catalog') {
     const c = await catalogo.ler();
     const head = { 'content-type': 'application/json; charset=utf-8', etag: c.etag, 'cache-control': 'no-cache', ...cors };
