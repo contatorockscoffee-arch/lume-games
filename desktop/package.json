@@ -49,6 +49,7 @@
       "main.js",
       "app-updater.js",
       "downloader.js",
+      "velocidade.js",
       "retro.js",
       "retro-consoles.js",
       "retro-scan.js",
