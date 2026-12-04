@@ -140,7 +140,7 @@ export function criarCatalogo({ pasta }) {
 }
 
 // PS4: o mesmo catálogo no formato que o app do PS4 já lê ({"DATA":{"<link>":{name,size,title_id,…}}}),
-// uma lista por tipo (o PS4 decide a aba pela lista). Compactados ficam de fora até o PS4 ter essa loja.
+// uma lista por tipo (o PS4 decide a aba pela lista). PS4 2.5.0: Loja de compactados (.zip/.7z; o PS4 extrai e instala o PKG de dentro).
 export const FEEDS_PS4 = {
   jogos: it => it.loja === 'pkg' && it.console !== 'ps2' && it.console !== 'ps1' && it.console !== 'psp' && (it.tipo === 'jogo' || it.tipo === 'demo'),
   dlc: it => it.loja === 'pkg' && it.tipo === 'dlc',
@@ -152,6 +152,7 @@ export const FEEDS_PS4 = {
   emuladores: it => it.loja === 'pkg' && it.tipo === 'emulador',
   temas: it => it.loja === 'pkg' && it.tipo === 'tema',
   roms: it => it.loja === 'roms',
+  compactados: it => it.loja === 'compactados' && (/^(zip|7z)$/.test(it.formato) || /\.(zip|7z)$/i.test(it.arquivo || '')),   // .rar o PS4 não abre
 };
 export function feedPs4(dados, nome, base = '') {
   const filtro = FEEDS_PS4[nome];
@@ -168,6 +169,7 @@ export function feedPs4(dados, nome, base = '') {
     if (it.versao) e.version = it.versao;
     if (capa && !/\.webp$/i.test(capa)) e.cover_url = capa;      // o PS4 só abre PNG e JPEG
     if (nome === 'roms') { e.console = it.console || ''; if (it.arquivo) e.file = it.arquivo; }
+    if (nome === 'compactados' && it.arquivo) e.file = it.arquivo;   // nome do .zip/.7z a gravar no PS4
     DATA[it.link] = e;
   }
   return { versao: (dados && dados.versao) || 0, DATA };

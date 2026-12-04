@@ -373,7 +373,7 @@ static Col plColor(int p) {
     return rgba(255, 210, 70);
 }
 // rom = jogo da biblioteca (já está no PS4); romDl = item de lista de ROMs (vai para a fila de ROMs; file = nome a gravar).
-struct Game { const char *title, *genre, *players, *cover, *desc, *sourceUrl, *coverUrl, *titleId, *path, *file; char key[24]; int plat, sizeMB, sizeKB, year, sys; Img full, thumb, qs, qb; bool hasCover, rom, romDl; };
+struct Game { const char *title, *genre, *players, *cover, *desc, *sourceUrl, *coverUrl, *titleId, *path, *file; char key[24]; int plat, sizeMB, sizeKB, year, sys; Img full, thumb, qs, qb; bool hasCover, rom, romDl, comp; };
 static bool isNetGame(const Game& g) { return g.rom && g.path && g.path[0] == 'h' && g.path[1] == 't' && g.path[2] == 't' && g.path[3] == 'p'; }
 static void fmtGameSize(SB& o, const Game& g) { if ((g.rom || g.romDl) && g.sizeKB > 0 && g.sizeKB < 1024) o.i(g.sizeKB < 1 ? 1 : g.sizeKB).s(" KB"); else fmtSize(o, g.sizeMB); }
 static Game* games = 0; static int nGames = 0;
@@ -515,7 +515,7 @@ static int filt[PL_COUNT + 11] = {-1}; static int NFILTER = 1; // Home + tipos d
 // Início: dois filtros de grupo, quando o catálogo tem os dois tipos de item. PKG vai para a fila de PKG
 // (/user/data/pkg); ROMs vão para a fila de ROMs (/data/lume/roms/<console>).
 // 2.3.0: seções da Loja (Home = tudo, Jogos, Homebrew e emuladores; ROMs só quando há lista de ROMs).
-enum { FILT_PKG = -2, FILT_ROM = -3, FILT_GAMES = -4, FILT_HBEMU = -5, FILT_BASE = -6, FILT_PATCH = -7, FILT_DLC = -8, FILT_DEMO = -9, FILT_UNKNOWN = -10, FILT_THEMES = -11 };
+enum { FILT_PKG = -2, FILT_ROM = -3, FILT_GAMES = -4, FILT_HBEMU = -5, FILT_BASE = -6, FILT_PATCH = -7, FILT_DLC = -8, FILT_DEMO = -9, FILT_UNKNOWN = -10, FILT_THEMES = -11, FILT_COMP = -12 };
 static int tab = TAB_HOME;
 static const char* filtName(int i, bool shortN) {
     if (i <= 0) return tab == TAB_HOME ? "Home" : "Todos"; int f = filt[i];
@@ -529,6 +529,7 @@ static const char* filtName(int i, bool shortN) {
     if (f == FILT_DEMO) return "Demos";
     if (f == FILT_UNKNOWN) return shortN ? "Sem tipo" : "Tipo não confirmado";
     if (f == FILT_THEMES) return "Temas";
+    if (f == FILT_COMP) return "Compactados";
     if (f == PL_EMU) return shortN ? "EMU" : "Emuladores";
     return shortN ? PL_SHORT[f] : PL_NAME[f];
 }
@@ -540,10 +541,14 @@ static const char* filtLabel(int i) {
     if (f == FILT_DLC) return "DLC";
     if (f == FILT_DEMO) return "DEMOS E TRIALS"; if (f == FILT_UNKNOWN) return "TIPO NÃO CONFIRMADO";
     if (f == FILT_THEMES) return "TEMAS";
+    if (f == FILT_COMP) return "COMPACTADOS (EXTRAI NO PS4)";
     if (f == PL_EMU) return "EMULADORES";
     return PL_LABEL[f];
 }
 static bool filtMatch(int f, const Game& g) {
+    // 2.5.0: compactado só aparece na seção Compactados (nunca misturado com os PKG)
+    if (f == FILT_COMP) return g.comp;
+    if (g.comp) return false;
     if (f == FILT_PKG) return !g.romDl; if (f == FILT_ROM) return g.romDl;
     // 2.4.0 (igual ao desktop 2.5.0): Jogos = jogos, DLC, patches e demos; temas vão para Homebrew e emuladores
     if (f == FILT_GAMES) return !g.romDl && g.plat != PL_HB && g.plat != PL_EMU && !streq(g.genre ? g.genre : "", "Tema");
@@ -569,6 +574,7 @@ static Col filtColor(int i) {
     if (f == FILT_DLC || f == FILT_HBEMU) return C_PINK;
     if (f == FILT_DEMO) return rgba(255, 186, 70);
     if (f == FILT_THEMES) return rgba(255, 120, 190);
+    if (f == FILT_COMP) return rgba(255, 190, 90);
     if (f == FILT_UNKNOWN) return C_MUTED;
     return plColor(f);
 }
@@ -578,14 +584,14 @@ static const char* SORT_NAME[NSORT] = {"A\xE2\x80\x93Z", "Z\xE2\x80\x93" "A", "M
 
 static int zone = Z_GRID, filterSel = 0, rowSel = 0, sortMode = 0;
 // Barra A–Z: 0 = "#" (números e símbolos), 1..26 = A..Z. letterFirst = primeira posição em vis[] de cada letra.
-static unsigned char visLetter[16384]; static int letterFirst[27];
+static unsigned char visLetter[LUME_GAME_CAP]; static int letterFirst[27];
 static int letterFlashMs = 0, letterFlash = 0;        // letra grande que aparece um instante ao pular com L2/R2
 // Teclado de busca do próprio Lume (Quadrado). kbRow/kbCol = tecla em foco; a busca filtra enquanto digita.
 static bool kbOn = false; static int kbRow = 1, kbCol = 0; static char kbBefore[128];
 // ROMs (biblioteca sob demanda): o console da aba ROMs fica carregado só enquanto ela está aberta.
 static int romSys = -1; static bool romLoading = false;
 static int tabSel[TAB_COUNT], tabFilter[TAB_COUNT];   // posição salva de cada aba de grade
-static int vis[16384], nVis = 0, sel = 0, scrollRow = 0;
+static int vis[LUME_GAME_CAP], nVis = 0, sel = 0, scrollRow = 0;
 static bool modal = false; static int modalBtn = 0;
 // Duplicatas do feed Fast (CUSA/região/edição) usam um único card e
 // continuam disponíveis como opções na janela de detalhes.
@@ -744,14 +750,14 @@ static bool searchMatch(const char* title, const char* q) {
 // de ROMs carregado). Títulos iguais têm a mesma chave. Ordenar uma aba passa a comparar dois números em vez
 // de percorrer os dois títulos letra por letra (era o que pesava em cada L1/R1 e em cada troca de seção).
 // Catálogo e ROMs nunca aparecem na mesma lista, então cada grupo tem as próprias chaves.
-static int titleKey[16384], keyIdx[16384], keyTmp[16384];
+static int titleKey[LUME_GAME_CAP], keyIdx[LUME_GAME_CAP], keyTmp[LUME_GAME_CAP];
 static unsigned keyCatGen = 0, keyRomGen = 0;
-static int groupRep[16384], groupNext[16384], groupCount[16384];
+static int groupRep[LUME_GAME_CAP], groupNext[LUME_GAME_CAP], groupCount[LUME_GAME_CAP];
 static unsigned groupCatGen = 0;
-static unsigned char gameSource[16384]; // origem do feed, independente do servidor de download
+static unsigned char gameSource[LUME_GAME_CAP]; // origem do feed, independente do servidor de download
 static void keyGroup(bool rom) {
     int n = 0;
-    for (int i = 0; i < nGames && i < 16384; i++) if (games[i].rom == rom) keyIdx[n++] = i;
+    for (int i = 0; i < nGames && i < LUME_GAME_CAP; i++) if (games[i].rom == rom) keyIdx[n++] = i;
     for (int w = 1; w < n; w *= 2) {
         for (int lo = 0; lo < n; lo += 2 * w) {
             int mid = imin(lo + w, n), hi = imin(lo + 2 * w, n), i = lo, j = mid, k = lo;
@@ -781,7 +787,7 @@ static int cmpVis(int va, int vb, int la, int lb) {
     int r = titleKey[va] - titleKey[vb]; return r ? r : va - vb;
 }
 // Ordenação estável por intercalação (rápida mesmo com listas de ROMs de milhares de itens).
-static int sortTmp[16384]; static unsigned char sortTmpL[16384];
+static int sortTmp[LUME_GAME_CAP]; static unsigned char sortTmpL[LUME_GAME_CAP];
 static void sortVis(int n) {
     ensureTitleKeys();
     for (int w = 1; w < n; w *= 2) {
@@ -913,9 +919,9 @@ static const char* sourceLabel(int i) {
     if (isTorrentUrl(games[i].sourceUrl)) return "Torrent";
     switch (gameSource[i]) { case 1: return "Archive"; case 2: return "Fast"; default: return "Outra fonte"; }
 }
-static int groupUf[16384], groupOrd[16384];
-static bool groupHasCode[16384];
-static unsigned long long groupKeyTmp[16384];
+static int groupUf[LUME_GAME_CAP], groupOrd[LUME_GAME_CAP];
+static bool groupHasCode[LUME_GAME_CAP];
+static unsigned long long groupKeyTmp[LUME_GAME_CAP];
 static int ufFind(int x) { while (groupUf[x] != x) { groupUf[x] = groupUf[groupUf[x]]; x = groupUf[x]; } return x; }
 static void ufJoin(int a, int b) { a = ufFind(a); b = ufFind(b); if (a != b) { if (a < b) groupUf[b] = a; else groupUf[a] = b; } }
 static int cmpCodeIdx(const void* a, const void* b) {
@@ -930,13 +936,14 @@ static int cmpOptionIdx(const void* a, const void* b) {
 }
 static void ensureFastGroups() {
     if (groupCatGen == catGen) return;
-    int n = nGames < 16384 ? nGames : 16384;
+    int n = nGames < LUME_GAME_CAP ? nGames : LUME_GAME_CAP;
     for (int i = 0; i < n; i++) { groupRep[i] = i; groupNext[i] = -1; groupCount[i] = 1; groupUf[i] = i; }
     // 1) mesmo código + mesmo console = mesmo jogo
     int m = 0;
     for (int i = 0; i < n; i++) {
         unsigned long long k = codeGroupEligible(i) ? gameCode(games[i]) : 0;
         groupKeyTmp[i] = k ? (k << 4) | (unsigned)(games[i].plat & 15) : 0;
+        if (groupKeyTmp[i] && games[i].comp) groupKeyTmp[i] ^= 1ull << 63;   // 2.5.0: compactado nunca junta com o PKG do mesmo jogo
         groupHasCode[i] = groupKeyTmp[i] != 0;
         if (groupKeyTmp[i]) groupOrd[m++] = i;
     }
@@ -993,19 +1000,19 @@ static int modalGameIndex() {
 // (ROM baixada não entra aqui: ela aparece como jogo da biblioteca, depois que o app relê as pastas)
 // 2.3.7: marcado uma vez por mudança na fila (antes, cada pergunta percorria a fila inteira, e o topo
 // perguntava isso para todos os itens do catálogo a cada quadro).
-static unsigned char ownedF[16384]; static unsigned ownedQGen = 0, ownedCatGen = 0, ownedRomGen = 0;
+static unsigned char ownedF[LUME_GAME_CAP]; static unsigned ownedQGen = 0, ownedCatGen = 0, ownedRomGen = 0;
 static void ensureOwned() {
     if (ownedQGen == queueGen && ownedCatGen == catGen && ownedRomGen == romGen) return;
-    for (int i = 0; i < nGames && i < 16384; i++) ownedF[i] = 0;
+    for (int i = 0; i < nGames && i < LUME_GAME_CAP; i++) ownedF[i] = 0;
     for (int q = 0; q < nQueue; q++) {
-        int g = queue[q].game; if (g < 0 || g >= nGames || g >= 16384 || games[g].romDl) continue;
+        int g = queue[q].game; if (g < 0 || g >= nGames || g >= LUME_GAME_CAP || games[g].romDl) continue;
         if (queueFind(g) != q) continue;   // como antes: vale o primeiro registro do item na fila
         if (queue[q].state == LUME_DL_DONE || queue[q].state == LUME_DL_INSTALLED || queue[q].onDisk) ownedF[g] = 1;
     }
     ownedQGen = queueGen; ownedCatGen = catGen; ownedRomGen = romGen;
 }
 static bool ownedItem(int i) {
-    if (i < 0 || i >= 16384 || games[i].romDl) return false;
+    if (i < 0 || i >= LUME_GAME_CAP || games[i].romDl) return false;
     ensureOwned();
     return ownedF[i] != 0;
 }
@@ -1049,7 +1056,7 @@ static int sourceOfUrl(const char* url) {
 // Embaixo delas, a fileira "Console" fica sempre à mostra: em Jogos, Todos/PS4/PS5/PS3/PS2/PS1/PSP (PS5 ainda
 // sem itens: a lista definitiva vem depois, como no desktop); em ROMs, os consoles das listas, um por vez;
 // em Homebrew e emuladores não há filtro de console.
-enum { SEC_GAMES = 1, SEC_HBEMU = 2, SEC_ROMS = 3 };
+enum { SEC_GAMES = 1, SEC_COMP = 2, SEC_HBEMU = 3, SEC_ROMS = 4 };   // 2.5.0: + Compactados
 static int storeSec() { return tab == TAB_HOME && filterSel >= SEC_GAMES && filterSel <= SEC_ROMS ? filterSel : SEC_GAMES; }
 #define NJOGO 7
 static const char* JOGO_NAME[NJOGO] = {"Todos", "PS4", "PS5", "PS3", "PS2", "PS1", "PSP"};
@@ -1143,7 +1150,7 @@ static bool visPasses(int i, bool homeAll) {
     if (tab != TAB_LIB && searchQ[0] && !searchMatch(games[i].title, searchQ)) return false;
     return true;
 }
-static unsigned groupShown[16384], visStamp = 0;
+static unsigned groupShown[LUME_GAME_CAP], visStamp = 0;
 static void rebuildVisible(bool keepSel) {
     int cur = (keepSel && sel < nVis) ? vis[sel] : -1;
     ensureFastGroups();
@@ -1151,7 +1158,7 @@ static void rebuildVisible(bool keepSel) {
     nVis = 0; visStamp++;
     // Loja > Home: tudo menos os itens de listas de ROMs (eles têm a seção ROMs, com um console por vez)
     bool homeAll = tab == TAB_HOME && filterSel == 0;
-    for (int i = 0; i < nGames && nVis < 16384; i++) {
+    for (int i = 0; i < nGames && nVis < LUME_GAME_CAP; i++) {
         int pick = i;
         if (inGroupedCard(i)) {
             // 2.4.2: um card por jogo (código). O card usa a primeira opção do grupo
@@ -1424,13 +1431,13 @@ static int chipW(const char* t) { return textW(LF_B17, t) + 44; }
 // ---- 2.4.0: Loja — as 3 seções (no lugar do título) e a fileira "Console" sempre à mostra
 static const int SEC_Y = 144, SEC_H = 50;
 static int secFocus = SEC_GAMES;
-static int secCnt[4]; static unsigned secCntGen = 0;
+static int secCnt[5]; static unsigned secCntGen = 0;
 static void ensureSecCounts() {
     if (secCntGen == catGen) return;
-    secCnt[0] = secCnt[1] = secCnt[2] = secCnt[3] = 0;
+    secCnt[0] = secCnt[1] = secCnt[2] = secCnt[3] = secCnt[4] = 0;
     for (int i = 0; i < nGames; i++) {
         const Game& g = games[i]; if (g.rom) continue;
-        if (g.romDl) secCnt[SEC_ROMS]++; else if (filtMatch(FILT_HBEMU, g)) secCnt[SEC_HBEMU]++; else secCnt[SEC_GAMES]++;
+        if (g.romDl) secCnt[SEC_ROMS]++; else if (g.comp) secCnt[SEC_COMP]++; else if (filtMatch(FILT_HBEMU, g)) secCnt[SEC_HBEMU]++; else secCnt[SEC_GAMES]++;
     }
     secCntGen = catGen;
 }
@@ -1454,7 +1461,7 @@ static int drawStoreSections() {
 static void drawStoreChips(int x, int y, int h, int limit) {
     int n = storeChipCount();
     if (!n) {
-        drawText(LF_R17, x, textYCenter(LF_R17, y, h), storeSec() == SEC_HBEMU ? "Homebrew, emuladores e temas para o seu PS4" : "Nenhuma lista de ROMs ainda: adicione em Configura\xC3\xA7\xC3\xB5" "es > Listas de ROMs", C_MUTED);
+        drawText(LF_R17, x, textYCenter(LF_R17, y, h), storeSec() == SEC_COMP ? "Jogos em .zip ou .7z: o Lume baixa, extrai no PS4 e o PKG fica pronto para instalar" : storeSec() == SEC_HBEMU ? "Homebrew, emuladores e temas para o seu PS4" : "Nenhuma lista de ROMs ainda: adicione em Configura\xC3\xA7\xC3\xB5" "es > Listas de ROMs", C_MUTED);
         return;
     }
     x = drawText(LF_B13, x, textYCenter(LF_B13, y, h), "CONSOLE", C_MUTED, -1, 2) + 14;
@@ -1819,6 +1826,9 @@ static void drawGames() {
         sb.clear(); sb.s("Ainda n\xC3\xA3o h\xC3\xA1 itens de ").s(JOGO_NAME[jogoSel]);
         drawTextC(LF_B26, GX + 709, GY + 300, sb.b, C_TEXT);
         drawTextC(LF_R17, GX + 709, GY + 344, "Suba com o direcional e escolha outro console.", C_MUTED);
+    } else if (nVis == 0 && tab == TAB_HOME && storeSec() == SEC_COMP) {
+        drawTextC(LF_B26, GX + 709, GY + 300, "Nenhum compactado na Loja ainda", C_TEXT);
+        drawTextC(LF_R17, GX + 709, GY + 344, "Quando houver, o Lume baixa o .zip ou .7z, extrai aqui no PS4 e o PKG fica pronto para instalar.", C_MUTED);
     } else if (nVis == 0 && tab == TAB_HOME && storeSec() == SEC_ROMS && NCONS <= 1) {
         drawTextC(LF_B26, GX + 709, GY + 300, "Nenhuma lista de ROMs ainda", C_TEXT);
         drawTextC(LF_R17, GX + 709, GY + 344, "Adicione uma em Configura\xC3\xA7\xC3\xB5" "es > Listas de ROMs.", C_MUTED);
@@ -2424,7 +2434,7 @@ static void press(int b) {
 }
 
 // ---------------------------------------------------------------- catálogo: utilidades
-static const int GAME_CAP = 16384;   // catálogo (PKG + listas de ROMs) + biblioteca
+static const int GAME_CAP = LUME_GAME_CAP;   // catálogo (PKG + listas de ROMs) + biblioteca (2.5.0: era 16384)
 static const int LIB_RESERVE = 2048; // as listas param antes, para sobrar lugar para os jogos da biblioteca
 
 static void rebuildFilters() {
@@ -2432,7 +2442,7 @@ static void rebuildFilters() {
     for (int i = 0; i < nGames; i++) if (inTab(i)) count[games[i].plat]++;
     NFILTER = 1; filt[0] = -1;
     if (tab == TAB_HOME) { // Loja (2.4.0): sempre as 3 seções, sem "Home" (abre em Jogos)
-        filt[SEC_GAMES] = FILT_GAMES; filt[SEC_HBEMU] = FILT_HBEMU; filt[SEC_ROMS] = FILT_ROM; NFILTER = 4;
+        filt[SEC_GAMES] = FILT_GAMES; filt[SEC_COMP] = FILT_COMP; filt[SEC_HBEMU] = FILT_HBEMU; filt[SEC_ROMS] = FILT_ROM; NFILTER = 5;
         if (filterSel < SEC_GAMES || filterSel > SEC_ROMS) filterSel = SEC_GAMES;
     }
     else if (tab == TAB_ROMS && libLazy) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
@@ -2780,7 +2790,7 @@ static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
     int sys = !fn[0] ? -1 : (romResolver ? romResolver(it.console ? it.console : "", fn) : sysByName(it.console));
     if (sys < 0 || sys >= nSys || !SYS_CORE[sys]) { ctx.skipped++; return; }
     Game& g = games[nGames];
-    g.title = sdup(it.name); g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = sdup(fn);
+    g.title = sdup(it.name); g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = sdup(fn); g.comp = false;
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; g.sizeKB = it.size > 0 ? (int)((it.size + 1023) / 1024) : 0;
     g.year = yearOf(it.release); g.genre = "ROM";
     SB t; t.clear(); const char* d = 0; for (const char* p = fn; *p; p++) if (*p == '.') d = p;
@@ -2800,15 +2810,16 @@ static void feedAddVisitor(FeedItem& it, void* c) {
     FeedAdd& ctx = *(FeedAdd*)c; if (nGames >= GAME_CAP - LIB_RESERVE) { ctx.skipped++; return; }
     if (ctx.kind == LUME_FEED_ROMS) { feedAddRom(it, ctx); return; }
     Game& g = games[nGames];
-    g.romDl = false; g.file = "";
+    g.romDl = false; g.file = ""; g.comp = ctx.kind == LUME_FEED_COMP;
     g.title = sdup(it.name);
     if (ctx.kind == LUME_FEED_PS1) g.plat = PL_PS1;
     else if (ctx.kind == LUME_FEED_PS2) g.plat = PL_PS2;
     else if (ctx.kind == LUME_FEED_PSP) g.plat = PL_PSP;
-    else if (ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH) g.plat = PL_PS4;
+    else if (ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH || ctx.kind == LUME_FEED_COMP) g.plat = PL_PS4;
     else if (ctx.kind == LUME_FEED_THEMES) g.plat = PL_HB;
     else g.plat = (ctx.kind == LUME_FEED_EMULATORS || looksLikeEmulator(it.name)) ? PL_EMU : PL_HB;
-    g.genre = ctx.kind == LUME_FEED_THEMES ? "Tema" : ((ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH) ? packageLabel(ctx.kind, it) : (g.plat == PL_EMU ? "Emulador" : (g.plat == PL_HB ? "Homebrew" : "Jogo")));
+    if (g.comp && it.file && *it.file) g.file = sdup(it.file);   // nome do .zip/.7z a gravar
+    g.genre = ctx.kind == LUME_FEED_COMP ? "Compactado" : ctx.kind == LUME_FEED_THEMES ? "Tema" : ((ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH) ? packageLabel(ctx.kind, it) : (g.plat == PL_EMU ? "Emulador" : (g.plat == PL_HB ? "Homebrew" : "Jogo")));
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; if (it.size > 0 && g.sizeMB < 1) g.sizeMB = 1;
     g.year = yearOf(it.release);
     SB t; t.clear(); if (it.version && *it.version) t.s("Versão ").s(it.version); else t.s("Versão única");
@@ -2911,7 +2922,7 @@ int lume_load_catalog(const char* text, int len) {
                 g.sourceUrl = n >= 9 ? f[8] : "";
                 gameSource[nGames] = (unsigned char)sourceOfUrl(g.sourceUrl);
                 g.plat = PL_PS4; for (int k = 0; k < PL_COUNT; k++) if (PL_LABEL[k] && streq(f[1], PL_LABEL[k])) g.plat = k;
-                g.coverUrl = ""; g.titleId = ""; g.path = ""; g.file = ""; g.rom = false; g.romDl = false; g.sys = -1; g.sizeKB = g.sizeMB * 1024; g.key[0] = 0; g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false; nGames++;
+                g.coverUrl = ""; g.titleId = ""; g.path = ""; g.file = ""; g.rom = false; g.romDl = false; g.comp = false; g.sys = -1; g.sizeKB = g.sizeMB * 1024; g.key[0] = 0; g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false; nGames++;
             }
         }
         p = next;
@@ -3183,7 +3194,7 @@ int lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const
     if (!games) lume_begin_catalog();
     if (nGames >= GAME_CAP || sys < 0 || sys >= nSys) return -1;
     Game& g = games[nGames];
-    g.rom = true; g.romDl = false; g.file = ""; g.sys = sys; g.plat = SYS_PL[sys];
+    g.rom = true; g.romDl = false; g.comp = false; g.file = ""; g.sys = sys; g.plat = SYS_PL[sys];
     g.title = sdup(title); g.path = sdup(path);
     g.sizeKB = sizeKB; g.sizeMB = (sizeKB + 512) / 1024; g.year = year;
     SB t; t.clear();
@@ -3254,6 +3265,7 @@ int lume_game_is_rom(int i) { return (i >= 0 && i < nGames && games[i].rom) ? 1 
 int lume_game_sys(int i) { return (i >= 0 && i < nGames && (games[i].rom || games[i].romDl)) ? games[i].sys : -1; }
 int lume_game_is_romdl(int i) { return (i >= 0 && i < nGames && games[i].romDl) ? 1 : 0; }
 const char* lume_game_file(int i) { return (i >= 0 && i < nGames && games[i].file) ? games[i].file : ""; }
+int lume_game_is_comp(int i) { return (i >= 0 && i < nGames && games[i].comp) ? 1 : 0; }
 void lume_set_rom_resolver(int (*fn)(const char*, const char*)) { romResolver = fn; }
 int lume_feed_skipped(void) { return lastFeedSkipped; }
 const char* lume_game_path(int i) { return (i >= 0 && i < nGames && games[i].path) ? games[i].path : ""; }

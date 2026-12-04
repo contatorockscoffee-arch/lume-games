@@ -5,7 +5,7 @@ on:
     paths: ['ps4/**', '.github/workflows/testes-ps4.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: read   # o kit de build é release deste repositório
 jobs:
   testes:
     runs-on: windows-latest
@@ -42,3 +42,38 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial não compilou' }
           & "$t\test_oficial.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial falhou' }
+          clang ps4/tests/test_compactados.c -I ps4/SDL2 -o "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados não compilou' }
+          & "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados falhou' }
+
+      - name: Extrator de .7z (Loja de compactados) com .7z de verdade
+        shell: pwsh
+        run: ./ps4/tests/test_7z.ps1
+
+      # 2.5.0: o PKG compila já no PR (antes só no main, pelo ps4.yml). Não assina nem publica nada.
+      - name: Baixar o kit de build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          gh release download kit-ps4-1 -p ps4-kit.tar -D "$T"
+          mkdir -p "$T/kit" && (cd "$T/kit" && tar -xf ../ps4-kit.tar)
+          mkdir -p ps4/sce_module ps4/assets/audio ps4/assets/videos ps4/assets/misc
+          cp "$T"/kit/sce_module/*.prx ps4/sce_module/
+
+      - name: Compilar o PKG (só confere que compila)
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: Major   # o PkgTool pede .NET 3; igual ao ps4.yml
+        run: |
+          $env:OO_PS4_TOOLCHAIN = "$env:RUNNER_TEMP\kit\toolchain"
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          Set-Location ps4/SDL2
+          cmd /c "call build.bat x64\Release lume .. > build.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content build.log | Select-String -Pattern 'error' -Context 0,2 | Select-Object -First 40
+          Get-Content build.log -Tail 15
+          if ($code -ne 0) { throw "build.bat falhou ($code)" }
+          if (-not (Test-Path ../IV0000-LUME00003_00-LUMERETRO0000000.pkg)) { throw 'PKG não foi gerado' }

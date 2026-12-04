@@ -113,6 +113,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial não compilou' }
           & "$t\test_oficial.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial falhou' }
+          clang ps4/tests/test_compactados.c -I ps4/SDL2 -o "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados não compilou' }
+          & "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados falhou' }
+
+      - name: Extrator de .7z (Loja de compactados) com .7z de verdade
+        shell: pwsh
+        run: ./ps4/tests/test_7z.ps1
 
       - name: Compilar o PKG completo
         shell: pwsh
