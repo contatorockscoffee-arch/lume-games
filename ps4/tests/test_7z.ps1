@@ -61,6 +61,7 @@ foreach ($c in $casos) {
   Write-Host "ok  $($c.n)"
 }
 
+# (o trecho esperado vai sem acento: o Windows estraga acento passado na linha de comando)
 # ---- o que o PS4 não abre: recusa com mensagem clara, sem travar
 & 7z a -bd -y "$t\senha.7z" "$orig\sub\*" -p1234 | Out-Null
 & "$t\test_7z.exe" falha "$t\senha.7z" "$t\saida-senha" 'senha'; if ($LASTEXITCODE -ne 0) { throw 'senha' }
@@ -72,9 +73,9 @@ if ($LASTEXITCODE -eq 0) { & "$t\test_7z.exe" falha "$t\bcj2.7z" "$t\saida-bcj2"
 $b = [IO.File]::ReadAllBytes("$t\padrao.7z"); [IO.File]::WriteAllBytes("$t\cortado.7z", $b[0..([int]($b.Length / 2))])
 & "$t\test_7z.exe" falha "$t\cortado.7z" "$t\saida-cortado" '7z'; if ($LASTEXITCODE -ne 0) { throw 'cortado' }
 $c2 = [byte[]]$b.Clone(); for ($i = 40000; $i -lt 40100; $i++) { $c2[$i] = [byte]($c2[$i] -bxor 0x5A) }; [IO.File]::WriteAllBytes("$t\estragado.7z", $c2)
-& "$t\test_7z.exe" falha "$t\estragado.7z" "$t\saida-estragado" ''; if ($LASTEXITCODE -ne 0) { throw 'estragado' }
+& "$t\test_7z.exe" falha "$t\estragado.7z" "$t\saida-estragado" 'corrompido'; if ($LASTEXITCODE -ne 0) { throw 'estragado' }
 [IO.File]::WriteAllBytes("$t\lixo.7z", (Bytes 5000 0))
-& "$t\test_7z.exe" falha "$t\lixo.7z" "$t\saida-lixo" 'Não é um arquivo .7z'; if ($LASTEXITCODE -ne 0) { throw 'lixo' }
+& "$t\test_7z.exe" falha "$t\lixo.7z" "$t\saida-lixo" 'um arquivo .7z'; if ($LASTEXITCODE -ne 0) { throw 'lixo' }
 # cancelar no meio: para e não deixa arquivo pela metade com o nome final
 & "$t\test_7z.exe" cancela "$t\padrao.7z" "$t\saida-cancela"; if ($LASTEXITCODE -ne 0) { throw 'cancela' }
 if (Get-ChildItem -Recurse -File "$t\saida-cancela" -Filter '*.part') { throw 'cancelar deixou .part para trás' }

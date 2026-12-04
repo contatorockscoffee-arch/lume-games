@@ -28,7 +28,8 @@ static int mkdir7(const char* p) { wchar_t a[1024]; return _wmkdir(w7(p, a)); }
 #include <strings.h>
 #endif
 
-#define SZ_ERR(...) do { if (why && whyLen) snprintf(why, whyLen, __VA_ARGS__); } while (0)
+// Vale a primeira mensagem: a mais específica (ex.: "saiu diferente do original") não é trocada pela genérica.
+#define SZ_ERR(...) do { if (why && whyLen && !why[0]) snprintf(why, whyLen, __VA_ARGS__); } while (0)
 
 // ------------------------------------------------------------------ CRC32
 static uint32_t crcTab[256];
@@ -733,7 +734,11 @@ static int splitWrite(void* c, const uint8_t* p, size_t n) {
     Split* s = (Split*)c;
     if (s->opt && s->opt->cancel && *s->opt->cancel) { snprintf(s->why, s->whyLen, "Cancelado"); s->fail = 1; return -1; }
     while (n) {
-        if (!s->f) { if (s->cur >= s->nIdx) return n ? -1 : 0; if (splitOpen(s)) return -1; if (!s->f) return -1; }
+        if (!s->f) {
+            if (s->cur >= s->nIdx) { snprintf(s->why, s->whyLen, "O .7z está corrompido (dados a mais)"); s->fail = 1; return -1; }
+            if (splitOpen(s)) return -1;
+            if (!s->f) return -1;
+        }
         size_t k = s->left < n ? (size_t)s->left : n;
         if (fwrite(p, 1, k, s->f) != k) { fclose(s->f); s->f = NULL; remove(s->part); snprintf(s->why, s->whyLen, "Erro ao gravar %s (falta espaço?)", s->rel); s->fail = 1; return -1; }
         s->crc = crcUpd(s->crc, p, k); s->left -= k; p += k; n -= k; s->done += (long long)k;
