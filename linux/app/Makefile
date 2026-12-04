@@ -4,7 +4,7 @@
 #   make app0 DEST=dir   -> dir/ no formato do /app0 do PS4 (lume, assets/, sce_module/ para os cores)
 #
 # Processador do PC da sala (Pentium G2030): x86-64-v2 (SSE4.2), SEM AVX. Nunca use -march=ivybridge (liga AVX).
-# Dependências: SDL2, libcurl, ALSA, BearSSL 0.6 (a mesma versão de ps4/vendor/bearssl).
+# Dependências: SDL2, libcurl, ALSA, stb (stb_image), BearSSL 0.6 (a mesma versão de ps4/vendor/bearssl).
 
 ROOT   := $(abspath $(CURDIR)/../..)
 PS4    := $(ROOT)/ps4
@@ -26,14 +26,14 @@ TORRENT_FLAGS := -I$(PS4)/torrent/include -fexceptions
 LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) -lbearssl -lpthread -ldl
 
 APP_C    := $(wildcard $(SRC)/*.c)
-APP_CXX  := $(wildcard $(SRC)/*.cpp) $(PS4)/_common/png.cpp
+APP_CXX  := $(wildcard $(SRC)/*.cpp)
 TORRENT  := $(filter-out %/shim.cpp,$(wildcard $(PS4)/torrent/src/*.cpp))
-COMPAT   := $(CURDIR)/compat/orbis_linux.cpp
+COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
 
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o
 
 all: $(OUT)/lume
 
@@ -67,3 +67,7 @@ clean:
 	rm -rf $(OUT)
 
 .PHONY: all app0 clean
+
+$(OUT)/obj/compat/stb_image_impl.o: $(CURDIR)/compat/stb_image_impl.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
