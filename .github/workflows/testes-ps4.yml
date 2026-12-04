@@ -34,3 +34,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado não compilou' }
           & "$t\test_estados.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado falhou' }
+          clang ps4/tests/test_velocidade.c -I ps4/SDL2 -o "$t\test_velocidade.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade não compilou' }
+          & "$t\test_velocidade.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade falhou' }

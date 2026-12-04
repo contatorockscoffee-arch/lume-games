@@ -44,6 +44,7 @@
 #include "lume_unzip.h"
 #include "lume_update.h"
 #include "lume_capas.h"
+#include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
 #include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
 #include "bearssl.h"
 #include "../torrent/include/lume_torrent_bridge.hpp"   // 2.4.1: magnet/.torrent (BEP-9, trackers HTTP/UDP, DHT)
@@ -208,6 +209,7 @@ struct Dl {
     char url[640], file[320], note[300], contentId[40];   // file: PKG = só o nome; ROM = caminho completo (começa com '/')
     long long got, total; float speed; int eta;
     int task; volatile int cancel; volatile int pause;
+    LumeSlowWatch sw;   // 2.4.9: vigia de velocidade do download (dura todas as tentativas)
     int via; uint32_t since; bool sawBusy;   // instalação: 0 = Bgft (task), 1 = AppInstUtil (pelo Content ID); since = início (ms)
 };
 static Dl dls[256]; static int nDl = 0;
@@ -624,6 +626,8 @@ static int tlsHeaders(void* u, int status, long long clen) {
         t->resumed = t->base > 0 && status == 206;
     }
     if (!t->f) { t->writeErr = true; return 1; }
+    // 2.4.9: cada conexão reinicia a janela do vigia. 200 a um Range não reconecta por lentidão.
+    lume_sw_start(&t->d->sw, (long long)SDL_GetTicks(), !(t->base > 0 && status == 200));
     char pcid[40] = ""; uint64_t psz = 0;
     bool pkgTotal = readPkgHeader(t->part, pcid, &psz) && psz > 0;
     // Nunca anexe um 206 que não corresponda ao ponto salvo. Sem esta trava,
@@ -657,10 +661,11 @@ static int tlsConsume(TlsDl* t, const unsigned char* b, size_t n) {
     uint32_t now = SDL_GetTicks();
     if (now - t->lastT >= 500) {
         float sp = (t->got - t->lastGot) / 1048576.f / ((now - t->lastT) / 1000.f);
-        // Não derrube uma conexão viva só porque o CDN reduziu a taxa. O
-        // watchdog anterior abortava o socket a cada 15 s e criava o loop
-        // "baixa, volta ao início" observado no PS4. Quedas reais (EOF/erro
-        // de rede) continuam usando Range sobre o .part existente.
+        // O watchdog antigo abortava o socket a cada 15 s e criava o loop
+        // "baixa, volta ao início". Desde a 2.4.9 quem decide é o vigia de
+        // lume_velocidade.h (média de 10 s, 30 s abaixo de 30% da melhor
+        // marca, espera que dobra quando reconectar não ajuda), sempre
+        // retomando por Range no mesmo .part.
         if (sp > t->peakSpeed) t->peakSpeed = sp;
         t->lowSince = 0;
         SDL_LockMutex(dlMtx);
@@ -673,6 +678,7 @@ static int tlsConsume(TlsDl* t, const unsigned char* b, size_t n) {
         // stdio buffer ahead of the on-disk .part size.
         fflush(t->f);
         t->lastGot = t->got; t->lastT = now;
+        if (lume_sw_sample(&d->sw, (long long)now, t->got - t->base)) { t->slowAbort = true; return 1; }
     }
     return 0;
 }
@@ -741,7 +747,7 @@ static int downloadPkgTls(const char* url, const char* path, Dl* d, char* why, i
     int result;
     if (d->cancel) result = 1;
     else if (d->pause) result = 5;
-    else if (t.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 15 s; reconectando do ponto atual"); result = 3; }
+    else if (t.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 30 s; reconectando do ponto atual"); result = 3; }
     else if (t.rangeMismatch) { snprintf(why, whyLen, "O Archive respondeu um trecho Range incompatível; parcial preservado"); result = 3; }
     else if (t.notPkg) { snprintf(why, whyLen, "O servidor respondeu, mas não com um PKG (item não existe lá?)"); result = 2; }
     else if (r >= 200 && r < 300 && t.discard > 0) { snprintf(why, whyLen, "A resposta terminou antes do ponto parcial; tentando novamente"); result = 3; }
@@ -1226,7 +1232,7 @@ static int dlWorker(void*) {
                 snprintf(partPath, sizeof partPath, "%s.part", resumePath);
                 if (readPkgHeader(partPath, pcid, &psz) && psz > 0) next->total = (long long)psz;
             }
-            next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0;
+            next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; memset(&next->sw, 0, sizeof next->sw);
             snprintf(next->note, sizeof next->note, partial > 0 ? "Retomando parcial" : "Conectando...");
             next->changed = true; dlDirty = 1;
         }
@@ -1674,6 +1680,7 @@ static int romHeaders(void* u, int status, long long clen) {
     c->discard = status == 200 && c->base > 0 ? c->base : 0;
     c->expected = clen > 0 ? (status == 206 ? c->base + clen : clen) : 0;
     SDL_LockMutex(dlMtx); c->d->total = clen > 0 ? (status == 206 ? c->base + clen : clen) : 0; c->d->got = c->base; SDL_UnlockMutex(dlMtx);
+    lume_sw_start(&c->d->sw, (long long)SDL_GetTicks(), !(c->base > 0 && status == 200));
     return 0;
 }
 static int romData(void* u, const unsigned char* b, size_t n) {
@@ -1707,6 +1714,7 @@ static int romData(void* u, const unsigned char* b, size_t n) {
         d->changed = true;
         SDL_UnlockMutex(dlMtx);
         c->lastGot = c->got; c->lastT = now;
+        if (lume_sw_sample(&d->sw, (long long)now, c->got)) { c->slowAbort = true; return 1; }
     }
     return 0;
 }
@@ -1736,7 +1744,7 @@ static int downloadRom(const char* url, const char* path, Dl* d, char* why, int 
     int result;
     if (d->cancel) { result = 1; }
     else if (d->pause) { result = 5; }
-    else if (c.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 15 s; reconectando do ponto atual"); result = 3; }
+    else if (c.slowAbort) { snprintf(why, whyLen, "Velocidade baixa por 30 s; reconectando do ponto atual"); result = 3; }
     else if (c.html) { snprintf(why, whyLen, "%s entregou uma página, não o arquivo (link vencido ou pede login?); parcial preservado", host); result = 2; }
     else if (c.writeErr) { snprintf(why, whyLen, "Erro ao gravar em %s (erro %d; falta espaço?)", path, errno); result = 4; }
     else if (r == 416 && c.base > 0) { snprintf(why, whyLen, "%s recusou a retomada (HTTP 416); parcial preservado", host); result = 2; }
@@ -1792,7 +1800,7 @@ static int romWorker(void*) {
         Dl* next = nullptr;
         SDL_LockMutex(dlMtx);
         for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i])) next = &dls[i];
-        if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
+        if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; memset(&next->sw, 0, sizeof next->sw); snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
         SDL_UnlockMutex(dlMtx);
         if (!next) { SDL_Delay(400); continue; }
 
@@ -1828,7 +1836,8 @@ static int romWorker(void*) {
                     break;
                 }
                 if (result != 3 || next->cancel || next->pause) break;
-                attempt++;
+                // 2.4.9: reconexão por lentidão não é falha: volta na hora, sem esperar.
+                if (strstr(why, "Velocidade baixa")) attempt = 0; else attempt++;
             }
         }
         char note[300] = "";
