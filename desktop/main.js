@@ -240,6 +240,7 @@ ipcMain.handle('archive-auth-status',async()=>{
 });
 
 let lastExtractedFolder;
+function sevenZipPath(){return app.isPackaged?path.join(process.resourcesPath,'7zip','7z.exe'):path.join(__dirname,'vendor','7zip-full','7z.exe')}
 const extractedFolders=new Set(),reservedPaths=new Set();
 let awakeId=null;
 ipcMain.on?.('queue-activity',(_event,active)=>{
@@ -350,10 +351,7 @@ ipcMain.handle('download-extract',async(_event,{id,names,urls,jobId,directory})=
     const staging=path.join(folder,'Extração em andamento');
     await fsp.mkdir(staging);
     send('transfer-progress',{jobId,phase:'extract',done:0,percent:null});
-    const tool=app.isPackaged
-      ?path.join(process.resourcesPath,'7zip','7z.exe')
-      :path.join(__dirname,'vendor','7zip-full','7z.exe');
-    await extractArchive(tool,path.join(volumes,filenames[0]),staging);
+    await extractArchive(sevenZipPath(),path.join(volumes,filenames[0]),staging);
     await fsp.rename(staging,destination);
     lastExtractedFolder=destination;
     extractedFolders.add(destination);
@@ -411,7 +409,8 @@ registerFtpExplorer({ipcMain,dialog,getWindow:()=>mainWindow,connect:connectFtp,
 registerFtpManager({ipcMain,shell,app,connect:connectFtp,send});
 // 2.2.0: Remote Play dentro do Lume (remote-play.js + vendor/remote-play/lume-rp-host.exe).
 registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
-registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow});
+// 2.9.7: torrent de compactado pode extrair ao terminar (mesmo 7-Zip do download direto).
+registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder)});
 // 2.7.0: capas que faltam na Loja (cache no PC + relatório) e descrições curtas lidas do tools/descrever-jogos.
 // Com perfil de teste (LUME_HOMEBREW_USER_DATA) o relatório fica dentro do perfil, não em Documentos\Lume.
 createLojaCovers({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,

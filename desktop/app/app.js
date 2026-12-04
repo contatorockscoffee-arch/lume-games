@@ -136,16 +136,17 @@ function getFtpForm(){return{host:$('#ftpHost').value.trim(),port:Number($('#ftp
 function populateFtp(){const c=loadFtp();$('#ftpHost').value=c.host||'';$('#ftpPort').value=c.port||2121;$('#ftpUser').value=c.user||'anonymous';$('#ftpPassword').value=c.password||'';$('#ftpPath').value=c.remotePath||'/data/pkg';$('#openFtp').classList.toggle('configured',Boolean(c.host))}
 function setFtpStatus(text,ok){const node=$('#ftpStatus');node.textContent=text;node.style.color=ok?'#50fa7b':'#ff9ca5'}
 function fileUrl(item,file){return file.url||safeDownloadUrl(item.archiveId||item.id,file.name)}
-async function downloadDesktop(item,file){
+async function downloadDesktop(item,file,options={}){
   if(/^magnet:\?/i.test(String(file?.url||''))){
+    const extract=Boolean(options.extrair);   // 2.9.7: compactado com "Extrair ao terminar" (catalog-tools.js)
     try{
       const classification=typeof catalogPlatforms!=='undefined'?catalogPlatforms.classify(item):null;
       const library=classification?.kind==='rom'?await window.desktop.libraryInfo():null;
       const consoleId=classification?.platforms?.[0]||'outros';
       // Jogos/PKG usam a pasta escolhida em Configurações; ROMs usam a biblioteca de ROMs.
       const directory=library?.root?library.root.replace(/[\\/]$/,'')+'\\roms\\'+consoleId:(typeof preferredDownloadDirectory==='function'?preferredDownloadDirectory():undefined);
-      await window.desktop.torrentAdd({magnet:file.url,directory,item:{id:item.id,title:item.title,kind:classification?.kind||'game',platform:consoleId}});
-      showToast(classification?.kind==='rom'?'ROM adicionada à fila de torrents e será salva na pasta de ROMs.':'Torrent adicionado à fila.');return
+      await window.desktop.torrentAdd({magnet:file.url,directory,extract,item:{id:item.id,title:item.title,kind:classification?.kind||'game',platform:consoleId}});
+      showToast(classification?.kind==='rom'?'ROM adicionada à fila de torrents e será salva na pasta de ROMs.':extract?'Torrent adicionado à fila; extrai sozinho ao terminar.':'Torrent adicionado à fila.');return
     }
     catch(error){showToast(error.message||'Não foi possível iniciar o torrent.',true);return}
   }

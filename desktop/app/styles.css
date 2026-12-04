@@ -539,6 +539,12 @@ body>footer{margin-top:auto}
 /* Loja: filtros de console sempre visíveis */
 .console-chips{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin:-.4rem 0 1rem}
 .console-chips[hidden]{display:none}
+/* 2.9.7: categorias da loja escolhida (Loja PKG / Compactados) */
+.category-chips{margin:-.4rem 0 .9rem}
+.category-chips[hidden]{display:none}
+.torrent-note{color:var(--muted);margin:.6rem 0 0;overflow-wrap:anywhere}
+.extrair-opcao{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;margin:.8rem 0 0}
+.category-chips .filter-chip{font-size:.88rem}
 .console-chips-label{color:var(--muted);font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin-right:.2rem}
 #lojaToolbar .bulk-download-tools{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
 #lojaToolbar .bulk-download-tools .ghost-button,#lojaToolbar .bulk-download-tools .primary-button{min-height:38px;padding:.35rem .8rem;font-size:.85rem}
