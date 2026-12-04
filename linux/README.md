@@ -16,7 +16,8 @@ como o resto do Lume.
 **Tela: projetor Dell 1210S, SVGA 800x600, 4:3.** Pelo que sei ele só tem entradas VGA, S-Video e vídeo composto (sem HDMI): confirmar olhando o painel de trás.
 
 - O mini PC liga **direto na VGA do projetor**, sem conversor. O PC Core 2 liga na **VGA da GT 9400** (ou na VGA da própria placa-mãe), também sem conversor.
-- O som não passa pelo vídeo: sai da placa-mãe, em cabo P2 para a entrada de áudio do projetor ou para caixas.
+- O som não passa pelo vídeo: sai da **saída P2 (verde) da placa-mãe** para o **receiver**, com cabo P2→RCA ou P2→P2 conforme a entrada dele (o projetor só fica com a imagem).
+  Testar com `amixer sset Master unmute` e `amixer sset Master 80%`, depois `speaker-test -c 2 -t sine -l 1` (a placa-mãe do HDA costuma vir muda). Se não sair som, ver `aplay -l` e `amixer scontents` no relatório: o nome do controle muda de placa para placa.
 - A resolução de trabalho é **800x600**, bem menor que o 1080p do app do PS4. A interface do Lume em Linux precisa ser desenhada para 800x600 em 4:3, com fontes grandes. Jogos em 4:3 preenchem a tela sem faixas.
 - Com tão poucos pixels, a placa de vídeo importa pouco: o que decide é a CPU. Vale testar primeiro o vídeo da própria placa-mãe do Core 2 e só usar a GT 9400 se for preciso (ela gasta mais energia e esquenta).
 

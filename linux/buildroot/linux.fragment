@@ -44,3 +44,11 @@ CONFIG_VFAT_FS=m
 CONFIG_EXFAT_FS=m
 CONFIG_NLS_CODEPAGE_437=m
 CONFIG_NLS_ISO8859_1=m
+
+# Áudio da placa-mãe (saída P2 para o receiver): codecs mais comuns em placas Core 2 e Atom.
+# Sem o codec certo o driver genérico (da base) costuma funcionar, mas com menos ajustes.
+CONFIG_SND_HDA_CODEC_REALTEK=m
+CONFIG_SND_HDA_CODEC_ANALOG=m
+CONFIG_SND_HDA_CODEC_SIGMATEL=m
+CONFIG_SND_HDA_CODEC_VIA=m
+CONFIG_SND_HDA_CODEC_CONEXANT=m

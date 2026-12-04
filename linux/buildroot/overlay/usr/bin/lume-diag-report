@@ -29,6 +29,7 @@ run ls -l /dev/dri /dev/fb0 /dev/input
 command -v fbset >/dev/null 2>&1 && run fbset -i
 command -v modetest >/dev/null 2>&1 && run modetest -c
 command -v aplay >/dev/null 2>&1 && run aplay -l
+command -v amixer >/dev/null 2>&1 && run amixer scontents
 command -v sensors >/dev/null 2>&1 && run sensors
 run ip addr
 run lsmod

@@ -54,7 +54,7 @@ jobs:
           cfg=$(ls "$out"/build/linux-*/.config | head -n 1)
           faltou=0
           for s in CONFIG_DRM_I915=y CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m \
-                   CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_DRM_NOUVEAU=m; do
+                   CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SND_HDA_INTEL=y; do
             grep -qxF "$s" "$cfg" || { echo "kernel sem $s"; faltou=1; }
           done
           [ "$faltou" -eq 0 ] || exit 1
