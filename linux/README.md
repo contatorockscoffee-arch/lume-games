@@ -13,6 +13,8 @@ como o resto do Lume.
 | Vídeo | Intel GMA 3150 na placa, só VGA | GeForce 9400 GT (etiqueta `PV-T94G-ZAH2 V1.4`: 550 MHz, 1 GB DDR2, saídas VGA, DVI e S-Video (VGA confirmada pelo dono; a etiqueta lista só TV e DVI), PCIe), driver `nouveau` |
 | Disco | SSD de 240 GB (e um segundo disco, a definir) | a definir |
 
+**Decisão (03/12/2026): a máquina da sala é o PC Core 2 Duo, com foco em PS1 e nos sistemas leves** (8 e 16 bits, Game Boy/GBA, e N64/PSP só se der no teste). **PS2 está fora**: pede uma CPU bem mais forte (nível Haswell ou melhor). O mini PC Atom fica como reserva.
+
 **Tela: projetor Dell 1210S, SVGA 800x600, 4:3.** Pelo que sei ele só tem entradas VGA, S-Video e vídeo composto (sem HDMI): confirmar olhando o painel de trás.
 
 - O mini PC liga **direto na VGA do projetor**, sem conversor. O PC Core 2 liga na **VGA da GT 9400** (ou na VGA da própria placa-mãe), também sem conversor.
@@ -81,6 +83,6 @@ Buildroot fixado na tag `2025.02`. O Buildroot oficial não tem RetroArch nem co
 
 ## Próximas etapas
 
-1. Com o relatório do hardware em mãos: PS1 (core `pcsx_rearmed`) medido no D525.
-2. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64.
-3. Instalador no SSD e segundo disco de ROMs.
+1. Com o relatório do hardware do Core 2 Duo em mãos: PS1 (core `pcsx_rearmed`) medido nele. Depois, compilar para o processador dela: `core2` serve em todos os Core 2; `penryn` só nos de 45 nm (SSE4.1).
+2. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64, desenhado para 800x600 em 4:3.
+3. Instalador no disco e segundo disco de ROMs.
