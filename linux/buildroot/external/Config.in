@@ -1,0 +1,3 @@
+source "$BR2_EXTERNAL_LUME_PATH/package/lume/Config.in"
+source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-pcsx-rearmed/Config.in"
+source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-snes9x2010/Config.in"

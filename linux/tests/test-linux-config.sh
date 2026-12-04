@@ -38,7 +38,7 @@ tem() { grep -qxF "$1" "$OUT"; }
 nao_tem() { ! grep -qE "$1" "$OUT"; }
 
 tem 'BR2_TARGET_GENERIC_GETTY_PORT="tty3"' && ok "login de emergencia na tela 3" || falha "getty deveria ser tty3"
-tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="200M"' && ok "raiz de 200M" || falha "tamanho da raiz"
+tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="1G"' && ok "raiz de 1G (Lume, cores e /data)" || falha "tamanho da raiz deveria ser 1G"
 tem 'BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y' && ok "speaker-test ligado (teste de som)" || falha "speaker-test deveria estar ligado"
 tem 'BR2_PACKAGE_DROPBEAR=y' && ok "dropbear ligado (trocou o 'is not set')" || falha "dropbear deveria estar ligado"
 nao_tem '^# BR2_PACKAGE_DROPBEAR is not set' && ok "sem linha 'is not set' do dropbear" || falha "sobrou 'is not set' do dropbear"
@@ -48,6 +48,32 @@ tem "BR2_ROOTFS_OVERLAY=\"$LX/overlay\"" && ok "overlay apontando para o reposit
 tem "BR2_ROOTFS_POST_BUILD_SCRIPT=\"$LX/post-build.sh\"" && ok "post-build do repositorio" || falha "post-build"
 tem "BR2_ROOTFS_POST_SCRIPT_ARGS=\"-c $LX/genimage.cfg\"" && ok "genimage do repositorio" || falha "genimage"
 tem "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=\"$LX/linux.fragment\"" && ok "fragmento do kernel" || falha "fragmento do kernel"
+
+# --- Lume na imagem: app, cores, vídeo, processador sem AVX, instalador do SSD ---
+for k in BR2_x86_x86_64_v2 BR2_TOOLCHAIN_BUILDROOT_GLIBC BR2_TOOLCHAIN_BUILDROOT_CXX \
+         BR2_PACKAGE_LUME BR2_PACKAGE_LUME_CORE_PCSX_REARMED BR2_PACKAGE_LUME_CORE_SNES9X2010 \
+         BR2_PACKAGE_SDL2_KMSDRM BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU BR2_PACKAGE_MESA3D_GBM \
+         BR2_PACKAGE_LIBCURL_OPENSSL BR2_PACKAGE_CA_CERTIFICATES BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS; do
+    tem "$k=y" && ok "$k" || falha "defconfig sem $k=y"
+done
+nao_tem '^BR2_x86_(ivybridge|sandybridge|corei7_avx|core_avx2|x86_64_v3)=y' && ok "processador sem AVX" || falha "alvo com AVX (o Pentium G2030 não tem)"
+EXT="$LX/external"
+for f in external.desc external.mk Config.in package/lume/lume.mk package/lume-core-pcsx-rearmed/lume-core-pcsx-rearmed.mk package/lume-core-snes9x2010/lume-core-snes9x2010.mk; do
+    [ -f "$EXT/$f" ] && ok "external: $f" || falha "falta linux/buildroot/external/$f"
+done
+grep -q '^name: LUME$' "$EXT/external.desc" && ok "external se chama LUME (BR2_EXTERNAL_LUME_PATH)" || falha "external.desc deveria ter name: LUME"
+for p in lume lume-core-pcsx-rearmed lume-core-snes9x2010; do
+    grep -q "package/$p/Config.in" "$EXT/Config.in" && ok "Config.in inclui $p" || falha "Config.in do external sem $p"
+done
+grep -q 'sce_module/lume_pcsx_rearmed.prx' "$EXT/package/lume-core-pcsx-rearmed/lume-core-pcsx-rearmed.mk" && grep -q '"PCSX ReARMed", "pcsx_rearmed"' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && ok "core PS1 com o nome que o Lume procura" || falha "nome do core PS1 diferente do MODS do lume_retro.cpp"
+grep -q 'sce_module/lume_snes9x2010.prx' "$EXT/package/lume-core-snes9x2010/lume-core-snes9x2010.mk" && grep -q '"Snes9x 2010", "snes9x2010"' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && ok "core SNES com o nome que o Lume procura" || falha "nome do core SNES diferente do MODS do lume_retro.cpp"
+grep -q 'S95lume' "$LX/post-build.sh" && grep -q 'lume-instalar-ssd' "$LX/post-build.sh" && grep -q 'mkdir -p "$TARGET_DIR/data"' "$LX/post-build.sh" \
+    && ok "post-build: permissões do S95lume/instalador e pasta /data" || falha "post-build sem S95lume, lume-instalar-ssd ou /data"
+# o instalador nunca apaga sem a confirmação explícita
+sh "$LX/overlay/usr/bin/lume-instalar-ssd" /dev/nao-existe >/dev/null 2>&1 && falha "lume-instalar-ssd rodou sem --apagar-tudo" || ok "lume-instalar-ssd exige --apagar-tudo"
+sh "$LX/overlay/usr/bin/lume-instalar-ssd" /dev/nao-existe --apagar-tudo >/dev/null 2>&1 && falha "lume-instalar-ssd aceitou disco que não existe" || ok "lume-instalar-ssd recusa disco que não existe"
 
 # --- o boot acha a raiz pelo PARTUUID: grub.cfg e genimage.cfg têm que concordar ---
 SIG=$(sed -n 's/^[[:space:]]*disk-signature = 0x\([0-9a-fA-F]\{8\}\).*/\1/p' "$LX/genimage.cfg" | tr 'A-F' 'a-f')
@@ -62,7 +88,8 @@ if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/
 
 # --- sintaxe dos scripts ---
 for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report" \
-         "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio"; do
+         "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio" \
+         "$LX/overlay/etc/init.d/S95lume" "$LX/overlay/usr/bin/lume-instalar-ssd"; do
     sh -n "$f" && ok "sintaxe: ${f#$REPO/}" || falha "sintaxe: ${f#$REPO/}"
 done
 

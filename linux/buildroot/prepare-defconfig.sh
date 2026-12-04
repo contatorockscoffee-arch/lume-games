@@ -31,7 +31,7 @@ setcfg BR2_TARGET_GENERIC_HOSTNAME '"lume-diag"'
 setcfg BR2_TARGET_GENERIC_ISSUE '"Lume - imagem de diagnostico"'
 # A tela 1 (VGA) fica para o painel do Lume; o login de emergencia fica na tela 3 (Alt+F3).
 setcfg BR2_TARGET_GENERIC_GETTY_PORT '"tty3"'
-setcfg BR2_TARGET_ROOTFS_EXT2_SIZE '"200M"'
+# (tamanho do disco: ver a parte do Lume, no fim)
 
 # Nossos arquivos
 setcfg BR2_ROOTFS_OVERLAY "\"$LX/overlay\""
@@ -61,5 +61,31 @@ for k in \
     BR2_PACKAGE_HTOP BR2_PACKAGE_STRESS_NG BR2_PACKAGE_FBSET BR2_PACKAGE_LM_SENSORS \
     BR2_PACKAGE_LIBDRM BR2_PACKAGE_LIBDRM_INSTALL_TESTS
 do
+    setcfg "$k" y
+done
+
+# ---- Lume (linux/app) e os emuladores ------------------------------------------------------------
+# Processador do PC da sala (Pentium G2030): x86-64-v2 (SSE4.2), sem AVX. O mini PC Atom (sem SSE4) não
+# roda mais esta imagem.
+setcfg BR2_x86_x86_64_v2 y
+# glibc e C++: o Lume e os cores usam C++ e threads
+setcfg BR2_TOOLCHAIN_BUILDROOT_GLIBC y
+setcfg BR2_TOOLCHAIN_BUILDROOT_CXX y
+# Espaço para o Lume, os cores e os primeiros jogos (/data fica no mesmo disco)
+setcfg BR2_TARGET_ROOTFS_EXT2_SIZE '"1G"'
+# Vídeo: SDL2 desenhando direto na tela (KMS/DRM), com o Mesa da GeForce (nouveau)
+for k in \
+    BR2_PACKAGE_MESA3D BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU \
+    BR2_PACKAGE_MESA3D_OPENGL_EGL BR2_PACKAGE_MESA3D_OPENGL_ES BR2_PACKAGE_MESA3D_GBM \
+    BR2_PACKAGE_SDL2 BR2_PACKAGE_SDL2_KMSDRM BR2_PACKAGE_SDL2_OPENGLES \
+    BR2_PACKAGE_ALSA_LIB \
+    BR2_PACKAGE_OPENSSL BR2_PACKAGE_LIBCURL BR2_PACKAGE_LIBCURL_OPENSSL BR2_PACKAGE_CA_CERTIFICATES \
+    BR2_PACKAGE_BEARSSL BR2_PACKAGE_STB \
+    BR2_PACKAGE_LUME BR2_PACKAGE_LUME_CORE_PCSX_REARMED BR2_PACKAGE_LUME_CORE_SNES9X2010
+do
+    setcfg "$k" y
+done
+# Instalar no SSD (lume-instalar-ssd): sfdisk e mkfs.ext4; o grub-install já vem da base (GRUB2_INSTALL_TOOLS)
+for k in BR2_PACKAGE_UTIL_LINUX BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS BR2_TARGET_GRUB2_INSTALL_TOOLS; do
     setcfg "$k" y
 done

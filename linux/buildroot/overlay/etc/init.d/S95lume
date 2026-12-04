@@ -1,0 +1,36 @@
+#!/bin/sh
+# Abre o Lume na tela no boot e o reabre se ele fechar. O log fica em /data/lume.log.
+# Para não abrir (manutenção pelo SSH): crie /data/lume-desligado.
+# Nos primeiros segundos a tela 1 mostra o IP (S99lume-diag) para o acesso remoto.
+
+PIDFILE=/var/run/lume.pid
+
+laco() {
+    sleep 10   # tempo de ver o IP na tela antes do Lume ocupar a tela
+    while [ ! -e /data/lume-desligado ]; do
+        echo "=== $(date) abrindo o Lume" >> /data/lume.log
+        HOME=/root SDL_VIDEODRIVER=kmsdrm /app0/lume >> /data/lume.log 2>&1
+        echo "=== $(date) o Lume fechou ($?)" >> /data/lume.log
+        sleep 3
+    done
+}
+
+case "${1:-}" in
+    start)
+        [ -x /app0/lume ] || exit 0
+        mkdir -p /data
+        # o log não cresce sem fim: guarda só o fim do anterior
+        [ -f /data/lume.log ] && tail -c 2000000 /data/lume.log > /data/lume.log.1 && mv /data/lume.log.1 /data/lume.log
+        laco &
+        echo $! > "$PIDFILE"
+        ;;
+    stop)
+        [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+        killall lume 2>/dev/null
+        sleep 1
+        ;;
+    restart) "$0" stop; "$0" start ;;
+    *) echo "uso: $0 {start|stop|restart}"; exit 1 ;;
+esac
+exit 0

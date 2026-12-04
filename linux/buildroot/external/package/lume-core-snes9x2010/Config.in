@@ -1,0 +1,6 @@
+config BR2_PACKAGE_LUME_CORE_SNES9X2010
+	bool "lume-core-snes9x2010 (SNES)"
+	depends on BR2_PACKAGE_LUME
+	help
+	  Core libretro Snes9x 2010 (Super Nintendo), instalado como
+	  /app0/sce_module/lume_snes9x2010.prx (o nome que o Lume procura).

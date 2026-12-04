@@ -126,6 +126,21 @@ As pastas são as do PS4: o app fica em `/app0` (`lume`, `assets/`, `sce_module/
 **Compilar:** GitHub > Actions > **Linux - compilar o Lume** (roda sozinho em PR que mexe em `linux/app` ou `ps4/SDL2`). Ele confere que não há
 instrução AVX e abre o Lume sem rede numa tela virtual em 800x600, 1360x768 e 1920x1080; as fotos ficam em **Artifacts** (`lume-linux-telas`).
 
+**Na imagem:** o Buildroot compila o Lume e os cores pelo `linux/buildroot/external` (pacotes `lume`, `lume-core-pcsx-rearmed` para PS1 e
+`lume-core-snes9x2010` para SNES; cada core vira `/app0/sce_module/lume_<core>.prx`). O sistema todo é `x86-64-v2` (sem AVX), com glibc,
+Mesa (nouveau) e SDL2 desenhando direto na tela (KMS/DRM). O mini PC Atom (sem SSE4) não roda mais esta imagem.
+No boot, a tela 1 mostra o IP por 10 segundos e o `S95lume` abre o Lume (e reabre se ele fechar); log em `/data/lume.log`.
+Para manutenção sem o Lume na tela: `touch /data/lume-desligado` e `/etc/init.d/S95lume stop`.
+
+**Instalar no SSD (apaga o disco inteiro):** com o PC ligado pelo pendrive, pelo SSH:
+
+```
+lume-instalar-ssd /dev/sda --apagar-tudo
+```
+
+Ele recusa o disco de onde o sistema está rodando, particiona o SSD (uma partição ext4), copia o sistema com os dados de `/data`, instala o GRUB
+e dá ao SSD uma assinatura própria. Depois: desligar, tirar o pendrive e ligar.
+
 ## Próximas etapas
 
 1. Testar controles (Xbox/PS3/PS4) no USB: no relatório de 04/12 só havia mouse e teclado.
