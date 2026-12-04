@@ -6,22 +6,47 @@ como o resto do Lume.
 
 ## Equipamento
 
-| | Mini PC | PC Core 2 Duo |
+| | Mini PC (reserva) | PC da sala (medido pelo `lume-diag-report` em 04/12/2026) |
 |---|---|---|
-| Processador | Atom D525, 1,8 GHz, 2 núcleos | Core 2 Duo (modelo a confirmar pelo relatório) |
-| Memória | 4 GB DDR3 | 4 GB DDR2 |
-| Vídeo | Intel GMA 3150 na placa, só VGA | GeForce 9400 GT (etiqueta `PV-T94G-ZAH2 V1.4`: 550 MHz, 1 GB DDR2, saídas VGA, DVI e S-Video (VGA confirmada pelo dono; a etiqueta lista só TV e DVI), PCIe), driver `nouveau` |
-| Disco | SSD de 240 GB (e um segundo disco, a definir) | a definir |
+| Processador | Atom D525, 1,8 GHz, 2 núcleos | **Intel Pentium G2030**, 3,0 GHz, 2 núcleos (Ivy Bridge): SSE4.1/4.2, **sem AVX** |
+| Memória | 4 GB DDR3 | **8 GB** |
+| Placa-mãe | ASRock AD525PV3 | chipset Intel H61; vídeo Intel HD do processador desligado (a placa usa a GeForce) |
+| Vídeo | Intel GMA 3150 na placa, só VGA | **GeForce GT 440** (GF108, Fermi, 512 MB), driver `nouveau` funcionando; saídas HDMI, DVI e DisplayPort |
+| Som | — | Intel HDA com codec VIA: **saída P2 funcionando** (vinha muda); HDMI da GeForce também detectado |
+| Rede | — | Realtek RTL8105e, 100 Mbps, funcionando |
+| Disco | SSD de 240 GB (e um segundo disco, a definir) | SSD de 120 GB (`P4-120`, já particionado: não mexer sem combinar) |
 
-**Decisão (03/12/2026): a máquina da sala é o PC Core 2 Duo, com foco em PS1 e nos sistemas leves** (8 e 16 bits, Game Boy/GBA, e N64/PSP só se der no teste). **PS2 está fora**: pede uma CPU bem mais forte (nível Haswell ou melhor). O mini PC Atom fica como reserva.
+**Decisão (03/12/2026, corrigida em 04/12): a máquina da sala é o PC Pentium G2030 + GT 440** (o README dizia Core 2 Duo; o relatório mostrou outro processador, mais novo e mais rápido). O mini PC Atom fica como reserva.
 
-**Tela: projetor Dell 1210S, SVGA 800x600, 4:3.** Pelo que sei ele só tem entradas VGA, S-Video e vídeo composto (sem HDMI): confirmar olhando o painel de trás.
+**Compilar para ele:** `-march=x86-64-v2 -mtune=ivybridge`. **Nunca `-march=ivybridge`**: liga AVX, que o Pentium não tem, e o programa trava com "instrução ilegal".
 
-- O mini PC liga **direto na VGA do projetor**, sem conversor. O PC Core 2 liga na **VGA da GT 9400** (ou na VGA da própria placa-mãe), também sem conversor.
-- O som não passa pelo vídeo: sai da **saída P2 (verde) da placa-mãe** para o **receiver**, com cabo P2→RCA ou P2→P2 conforme a entrada dele (o projetor só fica com a imagem).
-  Testar com `amixer sset Master unmute` e `amixer sset Master 80%`, depois `speaker-test -c 2 -t sine -l 1` (a placa-mãe do HDA costuma vir muda). Se não sair som, ver `aplay -l` e `amixer scontents` no relatório: o nome do controle muda de placa para placa.
-- A resolução de trabalho é **800x600**, bem menor que o 1080p do app do PS4. A interface do Lume em Linux precisa ser desenhada para 800x600 em 4:3, com fontes grandes. Jogos em 4:3 preenchem a tela sem faixas.
-- Com tão poucos pixels, a placa de vídeo importa pouco: o que decide é a CPU. Vale testar primeiro o vídeo da própria placa-mãe do Core 2 e só usar a GT 9400 se for preciso (ela gasta mais energia e esquenta).
+### Consoles que dá para colocar (a medir no PC)
+
+Estimativa para o G2030 + GT 440; cada linha só vale depois de medida no PC (velocidade cheia, som sem falha).
+
+| Situação esperada | Consoles (core libretro) |
+|---|---|
+| Rodam com folga | Atari 2600/7800/Lynx, NES, SNES, Master System/Mega Drive/Game Gear/Sega CD/32X (`genesis_plus_gx`, `picodrive`), PC Engine/CD (`mednafen_pce_fast`), Game Boy/Color/Advance (`gambatte`, `mgba`), Neo Geo Pocket, WonderSwan, Virtual Boy, MSX, ColecoVision, arcade (`fbneo`, `mame2003_plus`), **PS1** (`pcsx_rearmed`) |
+| Devem rodar, conferir jogo a jogo | **Nintendo 64** (`mupen64plus_next`, vídeo GLideN64 em OpenGL), Nintendo DS (`melonds`), 3DO (`opera`), **PSP** (`ppsspp`), Dreamcast (`flycast`) |
+| Provavelmente lentos | Saturn (`mednafen_saturn` pede CPU forte), GameCube/Wii (`dolphin`), **PS2** (`pcsx2`): poucos jogos leves, se tanto |
+| Fora | PS3, Switch e consoles mais novos |
+
+N64, PSP e Dreamcast dependem da placa de vídeo. Com o `nouveau` a GT 440 fica presa no clock mais baixo (o `nouveau` não sobe o clock das Fermi) e não tem Vulkan;
+para tirar o máximo dela a opção é o driver da NVIDIA da série 390 (o último que aceita Fermi), que pede servidor X e ajuste para o kernel 6.1. Fica como experimento: medir N64/PSP com os dois drivers e ficar com o melhor.
+
+### Tela e som são configuráveis
+
+- **Tela:** a interface do Lume em Linux tem que se ajustar a qualquer resolução e formato. 800x600 em 4:3 (projetor), 1360x768 ou 1920x1080 em 16:9 (TV LG no HDMI, que é o que está ligado agora) e outras.
+  A tela de **Configurações** do Lume escolhe a resolução, e os jogos 4:3 ganham faixas laterais em tela 16:9, sem esticar (ou esticar, se o usuário escolher).
+- **Som:** padrão na **saída P2** (receiver), com o HDMI como opção. Na imagem isso já é o comando `lume-audio p2` / `lume-audio hdmi` (a escolha fica em `/etc/lume-audio` e volta a cada boot);
+  as Configurações do Lume vão chamar esse mesmo comando.
+
+**Tela principal: projetor Dell 1210S, SVGA 800x600, 4:3** (só VGA, S-Video e composto). Hoje o PC está ligado por HDMI numa TV LG (1360x768); a interface tem que funcionar nas duas (ver "Tela e som são configuráveis").
+
+- O mini PC liga **direto na VGA do projetor**. A GT 440 não tem saída VGA própria: a **DVI-I** dela leva sinal analógico, então um adaptador passivo DVI-I→VGA liga no projetor sem conversor ativo.
+- O som não passa pelo vídeo: sai da **saída P2 (verde) da placa-mãe** para o **receiver**, com cabo P2→RCA ou P2→P2 conforme a entrada dele. A placa vinha muda; o `lume-audio` liga o volume no boot.
+  Teste: `speaker-test -c 2 -t sine -l 1`. Se não sair som, ver `lume-audio status`, `aplay -l` e `amixer scontents`.
+- No projetor a resolução é **800x600**, bem menor que o 1080p do app do PS4: fontes grandes e nada que dependa de tela larga. Jogos 4:3 preenchem a tela sem faixas.
 
 ## Etapa 1 — imagem de diagnóstico (esta pasta)
 
@@ -75,7 +100,7 @@ Regras do repositório (`CLAUDE.md`): mudança por PR, nada publicado fora dos w
 | `buildroot/prepare-defconfig.sh` | parte da defconfig oficial `pc_x86_64_bios_defconfig` e aplica o que é nosso (sem chave repetida) |
 | `buildroot/linux.fragment` | kernel: console na tela depois do i915, controles (Xbox/PS3/PS4), Bluetooth, SATA, FAT/exFAT |
 | `buildroot/genimage.cfg`, `buildroot/grub.cfg` | disco com BIOS (a placa não tem UEFI); a raiz é achada por `PARTUUID`, não por `/dev/sda`, para o boot funcionar com o SSD ligado |
-| `buildroot/overlay/` | arquivos copiados para dentro do sistema: SSH, painel com o IP na tela 1, `lume-diag-report` |
+| `buildroot/overlay/` | arquivos copiados para dentro do sistema: SSH, painel com o IP na tela 1, `lume-diag-report`, saída de som (`lume-audio`, `S30lume-audio`) |
 | `buildroot/post-build.sh` | menu de boot e permissões |
 | `tests/test-linux-config.sh` | testa a montagem da configuração sem rede, com dados inventados; roda no workflow |
 
@@ -83,6 +108,8 @@ Buildroot fixado na tag `2025.02`. O Buildroot oficial não tem RetroArch nem co
 
 ## Próximas etapas
 
-1. Com o relatório do hardware do Core 2 Duo em mãos: PS1 (core `pcsx_rearmed`) medido nele. Depois, compilar para o processador dela: `core2` serve em todos os Core 2; `penryn` só nos de 45 nm (SSE4.1).
-2. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64, desenhado para 800x600 em 4:3.
-3. Instalador no disco e segundo disco de ROMs.
+1. Testar controles (Xbox/PS3/PS4) no USB: no relatório de 04/12 só havia mouse e teclado.
+2. RetroArch na imagem, compilado com `-march=x86-64-v2 -mtune=ivybridge`, e medir os consoles da tabela "Consoles que dá para colocar", começando por PS1 e N64.
+3. Driver da GeForce: medir N64/PSP com `nouveau` e com o NVIDIA 390 e ficar com o melhor.
+4. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64, com a interface ajustável a qualquer resolução e formato (800x600 4:3 até 1080p 16:9) e Configurações de tela e som.
+5. Instalador no disco e segundo disco de ROMs.

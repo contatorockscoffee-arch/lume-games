@@ -1,0 +1,72 @@
+#!/bin/sh
+# Escolhe a saída de som: P2 da placa-mãe (padrão, vai para o receiver) ou HDMI da placa de vídeo.
+# A escolha fica guardada em /etc/lume-audio e é reaplicada a cada boot (S30lume-audio).
+# Uso: lume-audio p2 | hdmi | aplicar | status
+# O Lume vai chamar este mesmo comando pela tela de Configurações.
+#
+# Para os testes: LUME_AUDIO_ETC troca a pasta /etc e APLAY_L aponta para um arquivo com a saída do "aplay -l".
+
+ETC=${LUME_AUDIO_ETC:-/etc}
+ESCOLHA="$ETC/lume-audio"
+CONF="$ETC/asound.conf"
+
+lista_placas() {
+    if [ -n "${APLAY_L:-}" ]; then cat "$APLAY_L"; else aplay -l 2>/dev/null; fi
+}
+
+# "card 0: PCH [HDA Intel PCH], device 0: Generic Analog [...]" -> "PCH 0"
+placa_analogica() {
+    lista_placas | sed -n 's/^card [0-9]*: \([^ ]*\) \[.*device \([0-9]*\): .*Analog.*/\1 \2/p' | head -n 1
+}
+placa_hdmi() {
+    lista_placas | sed -n 's/^card [0-9]*: \([^ ]*\) \[.*device \([0-9]*\): .*\(HDMI\|Digital\).*/\1 \2/p' | head -n 1
+}
+
+grava_conf() { # $1 = placa, $2 = device, $3 = nome da saída
+    cat > "$CONF" <<EOF
+# Gerado por lume-audio ($3). Não edite: rode "lume-audio p2" ou "lume-audio hdmi".
+pcm.!default {
+    type plug
+    slave.pcm "hw:$1,$2"
+}
+ctl.!default {
+    type hw
+    card $1
+}
+EOF
+}
+
+# A placa-mãe costuma subir muda: liga o volume da saída analógica.
+desmuta() {
+    [ -n "${APLAY_L:-}" ] && return 0
+    for c in Master Front Headphone Speaker 'Line Out' PCM; do
+        amixer -q -c "$1" sset "$c" 80% unmute 2>/dev/null
+    done
+    return 0
+}
+
+usa() { # $1 = p2 | hdmi
+    case "$1" in
+        p2)   ALVO=$(placa_analogica); NOME="saida P2 da placa-mae" ;;
+        hdmi) ALVO=$(placa_hdmi);      NOME="HDMI da placa de video" ;;
+        *)    echo "uso: lume-audio p2 | hdmi | aplicar | status" >&2; return 2 ;;
+    esac
+    if [ -z "$ALVO" ]; then
+        echo "lume-audio: nenhuma placa de som para $NOME" >&2
+        return 1
+    fi
+    set -- "$1" $ALVO
+    grava_conf "$2" "$3" "$1"
+    echo "$1" > "$ESCOLHA"
+    [ "$1" = p2 ] && desmuta "$2"
+    echo "Som na $NOME (hw:$2,$3)"
+}
+
+case "${1:-status}" in
+    p2|hdmi) usa "$1" ;;
+    aplicar) usa "$(cat "$ESCOLHA" 2>/dev/null || echo p2)" ;;
+    status)  echo "Saida escolhida: $(cat "$ESCOLHA" 2>/dev/null || echo 'p2 (padrao)')"
+             echo "P2:   $(placa_analogica || true)"
+             echo "HDMI: $(placa_hdmi || true)" ;;
+    *)       echo "uso: lume-audio p2 | hdmi | aplicar | status" >&2; exit 2 ;;
+esac

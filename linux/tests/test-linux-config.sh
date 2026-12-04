@@ -61,14 +61,43 @@ grep -q 'DROPBEAR_ARGS="[^"]*-s' "$LX/overlay/etc/default/dropbear" && ok "dropb
 if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/linux" >/dev/null 2>&1; then falha "ha chave privada dentro de linux/"; else ok "nenhuma chave privada em linux/"; fi
 
 # --- sintaxe dos scripts ---
-for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report"; do
+for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report" \
+         "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio"; do
     sh -n "$f" && ok "sintaxe: ${f#$REPO/}" || falha "sintaxe: ${f#$REPO/}"
 done
 
 # --- o fragmento do kernel traz o que a tela e os controles precisam ---
-for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_LEDS_CLASS_MULTICOLOR=y CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m; do
+for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_LEDS_CLASS_MULTICOLOR=y CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SND_HDA_CODEC_HDMI=m CONFIG_SND_DYNAMIC_MINORS=y; do
     grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
 done
+
+# --- saída de som: P2 por padrão, HDMI selecionável (aplay -l do PC de teste: Pentium G2030 + GT 440) ---
+grep -q 'S30lume-audio' "$LX/post-build.sh" && grep -q 'usr/bin/lume-audio' "$LX/post-build.sh" \
+    && ok "post-build dá permissão ao lume-audio" || falha "post-build sem chmod do lume-audio/S30lume-audio"
+cat > "$T/aplay-l" <<'EOF'
+**** List of PLAYBACK Hardware Devices ****
+card 0: PCH [HDA Intel PCH], device 0: Generic Analog [Generic Analog]
+  Subdevices: 1/1
+card 1: NVidia [HDA NVidia], device 3: Generic Digital [Generic Digital]
+  Subdevices: 1/1
+card 1: NVidia [HDA NVidia], device 7: Generic Digital [Generic Digital]
+  Subdevices: 1/1
+EOF
+mkdir -p "$T/etc"
+LA="$LX/overlay/usr/bin/lume-audio"
+export LUME_AUDIO_ETC="$T/etc" APLAY_L="$T/aplay-l"
+sh "$LA" aplicar >/dev/null
+grep -q 'hw:PCH,0' "$T/etc/asound.conf" && ok "lume-audio: sem escolha guardada usa a P2 (hw:PCH,0)" || falha "lume-audio: padrão deveria ser hw:PCH,0"
+sh "$LA" hdmi >/dev/null
+grep -q 'hw:NVidia,3' "$T/etc/asound.conf" && [ "$(cat "$T/etc/lume-audio")" = hdmi ] \
+    && ok "lume-audio hdmi: hw:NVidia,3 e escolha guardada" || falha "lume-audio hdmi: esperado hw:NVidia,3 e /etc/lume-audio=hdmi"
+sh "$LA" aplicar >/dev/null
+grep -q 'hw:NVidia,3' "$T/etc/asound.conf" && ok "lume-audio aplicar mantém a escolha (HDMI) no boot" || falha "lume-audio aplicar perdeu a escolha"
+sh "$LA" p2 >/dev/null
+grep -q 'hw:PCH,0' "$T/etc/asound.conf" && ok "lume-audio p2 volta para a placa-mãe" || falha "lume-audio p2 não voltou para hw:PCH,0"
+grep -v 'Analog' "$T/aplay-l" > "$T/aplay-sem-p2"
+APLAY_L="$T/aplay-sem-p2" sh "$LA" p2 >/dev/null 2>&1 && falha "lume-audio p2 sem placa analógica deveria falhar" || ok "lume-audio p2 sem placa analógica avisa e falha"
+unset LUME_AUDIO_ETC APLAY_L
 
 echo
 if [ "$FALHAS" -eq 0 ]; then echo "TODOS OS TESTES PASSARAM"; else echo "$FALHAS FALHA(S)"; exit 1; fi
