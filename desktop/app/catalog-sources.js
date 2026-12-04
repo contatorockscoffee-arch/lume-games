@@ -334,6 +334,12 @@ const tipoDaOpcao=item=>lumeAgrupamento.tipoPorKind(platformOf(item).kind);
 const regrasGrupo={
   plataformas:item=>platformOf(item).platforms,
   chavesNome:item=>{
+    // 2.9.9: ROM junta só com ROM do mesmo console, pelo nome sem etiquetas (lumeAgrupamento.chaveRom)
+    const info=platformOf(item);
+    if(info.kind==='rom'){
+      const consoleRom=window.lumeConsolesLoja?.consoleDoItem(item,info)||(info.platforms||[]).find(p=>p!=='unknown'&&p!=='multi')||'';
+      return [item.serial?'serial:'+item.serial:'',lumeAgrupamento.chaveRom(item.title,consoleRom)].filter(Boolean);
+    }
     const title=matchTitle(lumeAgrupamento.semRegiao(item.title)),preferred=matchTitle(lumeAgrupamento.semRegiao(item.providerTitle||item.title));
     return [item.serial?'serial:'+item.serial:'',title?'title:'+title:'',preferred?'preferred:'+preferred:''].filter(Boolean);
   },
