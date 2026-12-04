@@ -78,6 +78,7 @@ jobs:
           node test/test-botoes-295.js
           node test/test-estados-295.js
           node test/test-compactados-297.js
+          node test/test-velocidade-296.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

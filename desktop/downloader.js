@@ -10,10 +10,11 @@ const fs=require('fs');
 const fsp=fs.promises;
 const {Readable,Transform}=require('stream');
 const {pipeline}=require('node:stream/promises');
+const {createSlowWatch}=require('./velocidade');
 
 const RETRY_DELAYS=[2000,5000,10000,20000,30000];
 const STALL_MS=60000;
-const SPEED_SAMPLE_MS=5000;
+const SPEED_SAMPLE_MS=1000;
 const SPEED_LOW_RATIO=0.30;
 const SPEED_LOW_FOR_MS=15000;
 const SPEED_MIN_PROGRESS=1024*1024;
@@ -87,7 +88,7 @@ function totalFromResponse(response,existing){
 
 function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DELAYS,stallMs=STALL_MS}){
   // Uma tentativa: baixa (ou retoma) url para partial. Lança DownloadError com retryable=true em quedas.
-  async function attempt({url,partial,infoFile,isPackage,checkHtml,progress,userSignal}){
+  async function attempt({url,partial,infoFile,isPackage,checkHtml,progress,userSignal,slowWatch=createSlowWatch()}){
     const host0=new URL(url).hostname;
     const info=await readPartInfo(infoFile);
     let existing=await partSize(partial);
@@ -104,7 +105,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
     const translate=(error,host)=>{
       if(userSignal?.aborted)return userSignal.reason||abortError();
       if(stalled)return new DownloadError('O servidor '+host+' parou de enviar dados por '+Math.round(stallMs/1000)+' s.',{retryable:true,host});
-      if(slow)return new DownloadError('A velocidade do servidor '+host+' caiu abaixo de 30%; reconectando do ponto salvo.',{retryable:true,host});
+      if(slow)return Object.assign(new DownloadError('A velocidade de '+host+' caiu para menos de 30% do normal; reconectando do ponto salvo.',{retryable:true,host}),{slow:true});
       if(error instanceof DownloadError)return error;
       if(isNetworkError(error))return new DownloadError('O servidor '+host+': '+describeNetworkError(error)+'.',{retryable:true,host});
       return error;
@@ -159,23 +160,13 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
       const total=totalFromResponse(response,existing);
       await writePartInfo(infoFile,{url,total});
       let done=existing,lastUpdate=0,checked=existing>=4||!isPackage,head=Buffer.alloc(0);
-      let sampleBytes=0,lastSampleAt=Date.now(),peakSpeed=0,lowSince=0;
+      // 2.9.6: reconexão por lentidão (velocidade.js), também no Archive. O vigia guarda a
+      // melhor velocidade do download inteiro e a espera entre reconexões (slowWatch vem de
+      // withRetries e sobrevive às tentativas). Resposta 200 a um Range não reconecta por
+      // lentidão: cada reconexão baixaria de novo o trecho já salvo.
+      slowWatch.start(Date.now(),{canReconnect:!(existing&&response.status===200)});
       const speedSample=()=>{
-        const now=Date.now();
-        const elapsed=Math.max(.1,(now-lastSampleAt)/1000);
-        const current=sampleBytes/elapsed;
-        sampleBytes=0;lastSampleAt=now;
-        if(current>peakSpeed)peakSpeed=current;
-        if(done-existing<SPEED_MIN_PROGRESS||peakSpeed<16*1024){lowSince=0;return}
-        // 2.8.5: no Internet Archive a velocidade oscila muito; derrubar a conexão a cada
-        // queda fazia reconectar sem parar (e, quando o Archive devolve 200 em vez de 206,
-        // rebaixar o trecho já salvo antes de avançar). Lá só a queda real (60 s sem dados)
-        // reconecta, igual ao PS4.
-        if(isArchiveHost(host)||isArchiveHost(host0)){lowSince=0;return}
-        if(current<peakSpeed*SPEED_LOW_RATIO){
-          if(!lowSince)lowSince=now;
-          if(now-lowSince>=SPEED_LOW_FOR_MS){slow=true;controller.abort(new Error('slow'))}
-        }else lowSince=0;
+        if(slowWatch.sample(Date.now(),done-existing)){slow=true;controller.abort(new Error('slow'))}
       };
       speedTimer=setInterval(speedSample,SPEED_SAMPLE_MS);
       // Em uma resposta 200 após uma retomada, o corpo começa no byte zero.
@@ -200,7 +191,6 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
           }
         }
         done+=chunk.length;
-        sampleBytes+=chunk.length;
         const now=Date.now();
         if(now-lastUpdate>=200){lastUpdate=now;publish()}
         callback(null,chunk);
@@ -232,6 +222,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
 
   // Várias tentativas no mesmo servidor, sempre retomando do .part.
   async function withRetries(options){
+    options={slowWatch:createSlowWatch(),...options};
     for(let retry=0;;retry++){
       const before=await partSize(options.partial);
       try{return await attempt(options)}
@@ -240,7 +231,8 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
         // 2.8.7: se a conexão caiu depois de baixar algo (ex.: servidor que corta a cada
         // N minutos), reconecta rápido em vez de esperar cada vez mais.
         if(await partSize(options.partial)>before+SPEED_MIN_PROGRESS)retry=0;
-        const wait=retryDelays[Math.min(retry,retryDelays.length-1)]||30000;
+        // Reconexão por lentidão não é falha: volta na hora.
+        const wait=error.slow?250:(retryDelays[Math.min(retry,retryDelays.length-1)]||30000);
         options.onRetry?.({attempt:retry+1,max:'∞',waitSeconds:Math.round(wait/1000),reason:error.message});
         await sleep(wait,options.userSignal);
       }
@@ -293,4 +285,4 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
   return {download,attempt};
 }
 
-module.exports={createDownloader,pkgZoneUrl,DownloadError,RETRY_DELAYS,STALL_MS,SPEED_SAMPLE_MS,SPEED_LOW_RATIO,SPEED_LOW_FOR_MS};
+module.exports={createDownloader,createSlowWatch,pkgZoneUrl,DownloadError,RETRY_DELAYS,STALL_MS,SPEED_SAMPLE_MS,SPEED_LOW_RATIO,SPEED_LOW_FOR_MS};
