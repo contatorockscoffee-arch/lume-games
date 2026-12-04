@@ -315,6 +315,28 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     assert.strictEqual(morto.varredura.situacao, 'sem resposta');
   });
 
+  await caso('Zerar a Loja: pede confirmação duas vezes e publica um catálogo vazio (fontes antigas saem)', async () => {
+    const chamadas = [], aplicados = [];
+    let respostas = [true, true];
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar: c => aplicados.push(c) },
+        desktop: { cloudCatalog: async (acao, args) => { chamadas.push([acao, args]); return { versao: 1, total: 0 }; } } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: { open: () => ({}) }, localStorage: { getItem: () => null, setItem() {} },
+      confirm: () => respostas.shift(), setTimeout: () => 0, clearTimeout() {} };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
+    respostas = [true, false];
+    await ctx.window.lumeAdminUi.zerar();
+    assert.strictEqual(chamadas.length, 0, 'desistiu na segunda pergunta: nada publicado');
+    respostas = [true, true];
+    await ctx.window.lumeAdminUi.zerar();
+    assert.strictEqual(JSON.stringify(chamadas), JSON.stringify([['publicar', { base: 0, itens: [] }]]));
+    assert.strictEqual(JSON.stringify(aplicados), JSON.stringify([{ versao: 1, itens: [] }]));
+    // e com a versão 1 vazia a Loja aplica o catálogo oficial (zerado) e tira as fontes padrão
+    const l = loja({ resposta: { versao: 1, itens: [] } });
+    assert.strictEqual(await l.O.carregar(), true);
+    assert.strictEqual(JSON.stringify(l.ctx.state.items.map(i => i.id)), JSON.stringify(['m1']), 'só o catálogo que a própria pessoa adicionou');
+  });
+
   console.log('\nLigações no app');
   const ler = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   await caso('index.html: admin-catalogo e catalogo-oficial depois do catalog-sources; admin-ui depois do owner-capas', () => {
