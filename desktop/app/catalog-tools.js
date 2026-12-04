@@ -121,9 +121,14 @@ settingsDialog.addEventListener('close',()=>{
 
 const downloadOne=downloadDesktop;
 downloadDesktop=async function(item,file){
+  // 2.9.7: a caixa "Extrair ao terminar o download" do painel (compactados-ui.js) decide; sem ela, a preferência.
+  // Lido antes de qualquer await: o painel fecha logo depois do clique.
+  const extrair=typeof window.lumeDeveExtrair==='function'?window.lumeDeveExtrair(item,file):preferences.autoExtract!==false;
+  // Torrent não passa pelo download direto: o motor de torrent extrai quando terminar.
+  if(/^magnet:\?/i.test(String(file?.url||'')))return downloadOne(item,file,{extrair});
   let names;
   try{
-    if(preferences.autoExtract!==false)names=archiveVolumes(item.files,file);
+    if(extrair)names=archiveVolumes(item.files,file);
   }catch(error){showToast(error.message);return}
   if(!names)return downloadOne(item,file);
   if(!await allowRepeatDownload(item))return;

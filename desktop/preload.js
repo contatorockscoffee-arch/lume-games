@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('desktop',{
   readLumeV2Catalog:source=>ipcRenderer.invoke('read-lume-v2-catalog',source),
   torrentAdd:job=>ipcRenderer.invoke('torrent-add',job),
   torrentList:()=>ipcRenderer.invoke('torrent-list'),
+  torrentOpenExtracted:id=>ipcRenderer.invoke('torrent-open-extracted',id),
   torrentPause:id=>ipcRenderer.invoke('torrent-pause',id),
   torrentResume:id=>ipcRenderer.invoke('torrent-resume',id),
   torrentRemove:id=>ipcRenderer.invoke('torrent-remove',id),
