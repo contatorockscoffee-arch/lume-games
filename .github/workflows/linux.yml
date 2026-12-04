@@ -45,7 +45,8 @@ jobs:
           make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DEFCONFIG="$RUNNER_TEMP/lume_diag_defconfig" defconfig
 
       - name: Compilar (a primeira vez leva mais de uma hora)
-        run: make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" -j"$(nproc)"
+        # HOSTCC em C11: o gcc novo do runner usa C23 por padrão e o m4 1.4.19 (ferramenta do host) não compila assim.
+        run: make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" HOSTCC="gcc -std=gnu11" -j"$(nproc)"
 
       - name: Conferir o resultado
         run: |
