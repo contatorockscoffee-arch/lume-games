@@ -65,7 +65,7 @@ for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/
 done
 
 # --- o fragmento do kernel traz o que a tela e os controles precisam ---
-for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y; do
+for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_DRM_NOUVEAU=m; do
     grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
 done
 

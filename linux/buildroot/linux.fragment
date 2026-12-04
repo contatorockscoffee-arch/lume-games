@@ -8,6 +8,9 @@ CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 CONFIG_FONTS=y
 CONFIG_FONT_8x16=y
 
+# Placa de vídeo NVIDIA antiga (ex.: GeForce 9400 GT), com o driver livre nouveau
+CONFIG_DRM_NOUVEAU=m
+
 # Disco SATA do mini PC (ata_piix já vem da base)
 CONFIG_SATA_AHCI=y
 
