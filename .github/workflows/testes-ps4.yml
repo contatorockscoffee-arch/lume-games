@@ -38,3 +38,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade não compilou' }
           & "$t\test_velocidade.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade falhou' }
+          clang ps4/tests/test_oficial.c -I ps4/SDL2 -o "$t\test_oficial.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial não compilou' }
+          & "$t\test_oficial.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial falhou' }

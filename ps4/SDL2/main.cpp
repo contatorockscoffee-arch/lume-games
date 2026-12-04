@@ -45,6 +45,7 @@
 #include "lume_update.h"
 #include "lume_capas.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
+#include "lume_oficial.h"    // 2.4.9: catálogo oficial publicado pelo dono no desktop
 #include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
 #include "bearssl.h"
 #include "../torrent/include/lume_torrent_bridge.hpp"   // 2.4.1: magnet/.torrent (BEP-9, trackers HTTP/UDP, DHT)
@@ -64,6 +65,8 @@ std::stringstream debugLogStream;
 #define VERSION   LUME_VERSION_STR
 #define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/latest"
 #define UPDATE_CONTENT_ID "IV0000-LUME00003_00-LUMERETRO0000000"
+#define CATALOGO_OFICIAL_URL "https://lume-api-production-1838468f.up.railway.app/catalog/ps4/"
+#define CATALOGO_OFICIAL_MARCA DATA_DIR "/oficial-estado.json"   // {"versao":N}: o PS4 usa só o catálogo oficial
 
 extern "C" void* lume_alloc(size_t n) { return malloc(n); }
 extern "C" void  lume_free(void* p) { free(p); }
@@ -2413,7 +2416,37 @@ static int workerMain(void*) {
     // (thread reiniciada só para as capas da tela: as listas já foram atualizadas nesta abertura)
     if (!coversOnly) setStatus("Atualizando o catálogo padrão\xE2\x80\xA6");
     int feedsOk = coversOnly ? 1 : 0;
-    for (int f = 0; f < NFEEDS && !coversOnly; f++) {
+    // 2.4.9: catálogo oficial (publicado pelo dono no desktop). Vale na próxima abertura, como as outras listas.
+    bool oficial = false;
+    if (!coversOnly) {
+        int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
+        int guardada = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); if (guardada < 0) guardada = 0;
+        int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
+        int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
+        int acao = lume_oficial_decide(servidor, guardada);
+        if (acao == 2) { remove(CATALOGO_OFICIAL_MARCA); printf("[lume] catalogo oficial: nada publicado, listas de antes\n"); }
+        if (acao == 1) {
+            setStatus("Atualizando o catálogo do Lume\xE2\x80\xA6");
+            int ok = 0;
+            for (int i = 0; i < LUME_OFICIAL_N; i++) {
+                char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
+                int jl = 0; uint8_t* json = httpGet(url, &jl, 16 * 1024 * 1024);
+                if (!json || json[0] != '{') { free(json); continue; }
+                char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
+                char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
+                int oldLen = 0; char* old = readFile(path, &oldLen);
+                if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
+                free(old);
+                lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
+                free(json); ok++;
+            }
+            // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
+            if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); oficial = true; feedsOk = 1; }
+            printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
+        }
+        if (!oficial && guardada > 0 && acao != 2) oficial = true;   // sem resposta ou lista faltando: fica o oficial guardado
+    }
+    for (int f = 0; f < NFEEDS && !coversOnly && !oficial; f++) {
         while (coverPaused) SDL_Delay(100);   // jogo aberto: a rede e o processador ficam para o emulador
         if (!FEEDS[f].url || !FEEDS[f].url[0]) continue; // fonte embutida no pacote
         int len = 0; uint8_t* json = httpGet(FEEDS[f].url, &len, 8 * 1024 * 1024);
@@ -2848,7 +2881,17 @@ int main(int, char**) {
     lume_set_rom_resolver(lume_retro_sys_for);
     { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
     lume_begin_catalog();
-    for (int f = 0; f < NFEEDS; f++) {
+    int versaoOficial = 0;
+    { int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml); if (marca) { versaoOficial = lume_oficial_versao(marca, ml); free(marca); } }
+    if (versaoOficial > 0) {
+        for (int i = 0; i < LUME_OFICIAL_N; i++) {
+            char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
+            int len = 0; snprintf(path, sizeof path, DATA_DIR "/%s", nome); char* json = readFile(path, &len);
+            if (json) { int n = lume_add_feed(json, len, LUME_OFICIAL_LISTAS[i].kind); printf("[lume] oficial %s: %d itens\n", LUME_OFICIAL_LISTAS[i].nome, n); free(json); }
+        }
+        printf("[lume] catalogo oficial v%d (listas antigas desligadas)\n", versaoOficial);
+    }
+    for (int f = 0; f < NFEEDS && versaoOficial <= 0; f++) {
         int len = 0; char* json = nullptr;
         snprintf(path, sizeof path, DATA_DIR "/%s", FEEDS[f].name); json = readFile(path, &len);
         if (!json) { snprintf(path, sizeof path, ASSETS "misc/%s", FEEDS[f].name); json = readFile(path, &len); }

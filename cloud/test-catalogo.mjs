@@ -104,6 +104,33 @@ try{
   await startServer({LUME_ADMIN_IDS:donoId});
   r=await call('GET','/catalog');
   step('depois de reiniciar o servidor o catálogo continua',r.data.versao===4&&r.data.itens.length===2&&r.data.itens[0].capa===capaUrl,r.data);
+
+  // PS4: mesmo catálogo no formato que o app do PS4 lê, uma lista por tipo
+  r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:4,itens:[
+    item(1,{capa:capaUrl,versao:'1.00'}),
+    item(2,{tipo:'atualizacao',versao:'1.05'}),
+    item(3,{tipo:'dlc'}),
+    item(4,{console:'ps2',codigo:'SLUS99999'}),
+    item(5,{loja:'roms',console:'snes',codigo:'',arquivo:'Rom Teste.sfc',link:'https://example.com/Rom%20Teste.sfc',fonte:'link',capa:'https://example.com/c.webp'}),
+    item(6,{loja:'compactados',formato:'7z',arquivo:'Jogo Teste 6.7z'}),
+    item(7,{tipo:'emulador',nome:'Emulador Teste'}),
+  ]}});
+  step('dono publica a lista com todos os tipos',r.status===200&&r.data.versao===5,r.data);
+  r=await call('GET','/catalog/ps4/estado.json');
+  step('PS4: estado diz a versão e as listas',r.status===200&&r.data.versao===5&&r.data.listas.includes('roms')&&!r.data.listas.includes('compactados'),r.data);
+  const lista=async n=>(await call('GET','/catalog/ps4/'+n+'.json')).data;
+  const jogos=await lista('jogos'),upd=await lista('atualizacoes'),dlc=await lista('dlc'),ps2=await lista('ps2'),roms=await lista('roms'),emu=await lista('emuladores');
+  const um=(f,n)=>Object.values(f.DATA||{})[n||0]||{};
+  step('PS4 jogos: só o jogo base de PS4, com código, versão e capa com endereço completo',Object.keys(jogos.DATA).length===1&&um(jogos).name==='Jogo Teste 1'&&um(jogos).title_id==='CUSA99991'&&um(jogos).version==='1.00'&&/^http:\/\/localhost:\d+\/catalog\/capa\/[0-9a-f]{64}\.png$/.test(um(jogos).cover_url||''),jogos);
+  step('PS4 atualizações e DLC em listas separadas',Object.keys(upd.DATA).length===1&&um(upd).version==='1.05'&&Object.keys(dlc.DATA).length===1,{upd,dlc});
+  step('PS4 PS2 em PKG na lista ps2',Object.keys(ps2.DATA).length===1&&um(ps2).title_id==='SLUS99999',ps2);
+  step('PS4 ROMs com console e nome do arquivo (capa webp fica de fora: o PS4 não abre)',Object.keys(roms.DATA)[0]==='https://example.com/Rom%20Teste.sfc'&&um(roms).console==='snes'&&um(roms).file==='Rom Teste.sfc'&&!('cover_url' in um(roms)),roms);
+  step('PS4 emuladores separados; compactado não vai para nenhuma lista do PS4',Object.keys(emu.DATA).length===1&&!JSON.stringify([jogos,upd,dlc,ps2,roms,emu]).includes('Jogo Teste 6'),emu);
+  r=await call('GET','/catalog/ps4/nada.json');
+  step('PS4: lista desconhecida 404',r.status===404,r.status);
+  r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:5,itens:[]}});
+  const vazio=await lista('jogos');
+  step('Loja zerada: PS4 recebe versão 6 com listas vazias',r.data.versao===6&&vazio.versao===6&&Object.keys(vazio.DATA).length===0,vazio);
 }catch(e){failures++;console.log('FALHA',e.stack)}
 finally{server?.kill();await sleep(200);fs.rmSync(dir,{recursive:true,force:true})}
 console.log(failures?`${failures} falha(s)`:'test-catalogo: ok');
