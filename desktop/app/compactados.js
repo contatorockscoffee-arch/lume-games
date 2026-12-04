@@ -35,6 +35,8 @@
   const cache=typeof WeakMap!=='undefined'?new WeakMap():null;
   function ehCompactado(item){
     if(!item||typeof item!=='object')return false;
+    // 2.9.6: card do catálogo oficial já diz a loja (o dono decidiu na Administração).
+    if(item.lojaOficial)return item.lojaOficial==='compactados';
     const hit=cache&&cache.get(item);
     if(hit&&hit.files===item.files)return hit.valor;
     const nomes=nomesDoItem(item);

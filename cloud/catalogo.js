@@ -41,6 +41,7 @@ export function normalizarItem(bruto, i = 0) {
   if (tamanho < 0 || !Number.isFinite(tamanho)) throw erro(400, `${n}: tamanho inválido.`);
   return {
     id, nome, loja, tipo, fonte, link,
+    arquivo: texto(bruto.arquivo, 300),
     console: texto(bruto.console, 20).toLowerCase(),
     codigo: texto(bruto.codigo, 24).toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
     versao: texto(bruto.versao, 16),
@@ -79,7 +80,8 @@ export function criarCatalogo({ pasta }) {
     if (cache) return cache;
     let dados;
     try { dados = JSON.parse(await fsp.readFile(atualArq, 'utf8')); } catch { dados = { versao: 0, atualizado: null, itens: [] }; }
-    const corpo = Buffer.from(JSON.stringify(dados));
+    // Público: sem o id da conta que publicou.
+    const corpo = Buffer.from(JSON.stringify({ versao: dados.versao, atualizado: dados.atualizado, itens: dados.itens }));
     cache = { dados, corpo, gzip: zlib.gzipSync(corpo), etag: `"cat-${dados.versao}"` };
     return cache;
   }

@@ -27,7 +27,7 @@ async function call(method,route,{token,body,raw,headers={}}={}){
   return {status:r.status,data,headers:r.headers};
 }
 const MAG='magnet:?xt=urn:btih:'+'0'.repeat(40);
-const item=(n,extra={})=>({id:'teste-'+n,nome:'Jogo Teste '+n,loja:'pkg',tipo:'jogo',console:'ps4',codigo:'CUSA9999'+n,link:MAG+'&dn=Jogo%20Teste%20'+n+'.pkg',tamanho:1000*n,formato:'pkg',...extra});
+const item=(n,extra={})=>({id:'teste-'+n,nome:'Jogo Teste '+n,arquivo:'Jogo Teste '+n+'.pkg',loja:'pkg',tipo:'jogo',console:'ps4',codigo:'CUSA9999'+n,link:MAG+'&dn=Jogo%20Teste%20'+n+'.pkg',tamanho:1000*n,formato:'pkg',...extra});
 const PNG=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3,4]);
 
 try{
@@ -57,8 +57,8 @@ try{
 
   r=await call('GET','/catalog');
   const etag=r.headers.get('etag');
-  step('todo mundo lê o catálogo publicado (sem login)',r.status===200&&r.data.versao===1&&r.data.itens.length===3&&r.data.itens[1].loja==='compactados',r.data);
-  step('itens normalizados (código em maiúsculas, fonte deduzida)',r.data.itens[0].codigo==='CUSA99991'&&r.data.itens[0].fonte==='torrent'&&r.data.itens[1].fonte==='link',r.data.itens);
+  step('todo mundo lê o catálogo publicado (sem login), sem o id de quem publicou',r.status===200&&r.data.versao===1&&!('por' in r.data)&&r.data.itens.length===3&&r.data.itens[1].loja==='compactados',r.data);
+  step('itens normalizados (código em maiúsculas, fonte deduzida)',r.data.itens[0].codigo==='CUSA99991'&&r.data.itens[0].arquivo==='Jogo Teste 1.pkg'&&r.data.itens[0].fonte==='torrent'&&r.data.itens[1].fonte==='link',r.data.itens);
   r=await call('GET','/catalog',{headers:{'if-none-match':etag}});
   step('ETag: sem mudança responde 304',r.status===304,r.status);
   const gz=await fetch(base+'/catalog',{headers:{'accept-encoding':'gzip'}});

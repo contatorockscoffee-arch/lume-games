@@ -740,3 +740,20 @@ body:not(.owner-on) .owner-only{display:none!important}
 .emu-btn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.35rem .8rem;margin-bottom:.5rem}
 .emu-btn-grid label{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem .5rem;border-radius:8px;background:rgba(255,255,255,.04);font-size:.82rem;font-weight:700}
 .emu-btn-grid label small{display:block;color:#ffcf6b;font-weight:700}
+
+/* 2.9.6: Administração do catálogo (modo dono) */
+.adm-dialog{width:min(1400px,calc(100vw - 1.4rem))}
+.adm-grupo{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:.45rem .6rem}
+.adm-grupo>b{font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:.2rem}
+.adm-grupo .ghost-button,.adm-grupo .pc-button,.adm-grupo .primary-button,.adm-grupo .danger-button{min-height:38px;padding:.35rem .85rem}
+.adm-lista{min-height:16rem}
+.adm-row{display:grid;grid-template-columns:auto 48px minmax(12rem,1fr) 5.5rem 8.5rem 8.5rem 7rem 6rem 5rem 6.5rem auto;gap:.55rem;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:.35rem .55rem}
+.adm-row select{background:#07101f;border:1px solid #304a6b;border-radius:8px;color:#fff;padding:.35rem .4rem;min-width:0}
+.adm-col{font-size:.8rem;color:#dfe8f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-acoes{display:flex;gap:.3rem}
+.adm-acoes button{min-height:34px!important;padding:.25rem .6rem!important;font-size:.8rem}
+.adm-conferir{color:#ffc46b}
+.adm-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:.6rem;overflow:auto}
+.adm-form input,.adm-form select{background:#07101f;border:1px solid #304a6b;border-radius:8px;color:#fff;padding:.55rem .7rem}
+.adm-row .oc-badge:empty{visibility:hidden}
+@media (max-width:1100px){.adm-row{grid-template-columns:auto 48px minmax(0,1fr) auto auto;}.adm-row .adm-col{display:none}}

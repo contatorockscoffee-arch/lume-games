@@ -18,6 +18,7 @@ const {createDownloader}=require('./downloader');
 const {registerRetroScheme,createRetro}=require('./retro');
 const {createCloudSync}=require('./cloud-sync');
 const {createLojaCovers}=require('./loja-covers');
+const {registerAdminCatalogo}=require('./admin-catalogo-main');
 const {createLojaInfo}=require('./loja-info');
 const {createOwnerCovers}=require('./owner-covers');
 const {createCapasPacote}=require('./capas-pacote');
@@ -413,6 +414,8 @@ registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
 registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder)});
 // 2.7.0: capas que faltam na Loja (cache no PC + relatório) e descrições curtas lidas do tools/descrever-jogos.
 // Com perfil de teste (LUME_HOMEBREW_USER_DATA) o relatório fica dentro do perfil, não em Documentos\Lume.
+// 2.9.6: Administração do catálogo oficial (só modo dono): planilha, varredura de links e capas.
+registerAdminCatalogo({ipcMain,dialog,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true});
 createLojaCovers({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,
   documentsDir:process.env.LUME_HOMEBREW_USER_DATA?()=>path.join(app.getPath('userData'),'relatorios'):undefined});
 // 2.7.0: descrição curta em português buscada na Wikipédia (pt; se só houver em inglês, fica para o Claude Code traduzir).
