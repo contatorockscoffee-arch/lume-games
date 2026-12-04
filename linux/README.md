@@ -10,12 +10,12 @@ como o resto do Lume.
 |---|---|---|
 | Processador | Atom D525, 1,8 GHz, 2 núcleos | Core 2 Duo (modelo a confirmar pelo relatório) |
 | Memória | 4 GB DDR3 | 4 GB DDR2 |
-| Vídeo | Intel GMA 3150 na placa, só VGA | GeForce 9400 GT (etiqueta `PV-T94G-ZAH2 V1.4`: 550 MHz, 1 GB DDR2, saídas DVI e S-Video, PCIe), driver `nouveau` |
+| Vídeo | Intel GMA 3150 na placa, só VGA | GeForce 9400 GT (etiqueta `PV-T94G-ZAH2 V1.4`: 550 MHz, 1 GB DDR2, saídas VGA, DVI e S-Video (VGA confirmada pelo dono; a etiqueta lista só TV e DVI), PCIe), driver `nouveau` |
 | Disco | SSD de 240 GB (e um segundo disco, a definir) | a definir |
 
 **Tela: projetor Dell 1210S, SVGA 800x600, 4:3.** Pelo que sei ele só tem entradas VGA, S-Video e vídeo composto (sem HDMI): confirmar olhando o painel de trás.
 
-- O mini PC liga **direto na VGA do projetor**, sem conversor. O PC Core 2 precisa de um adaptador **DVI→VGA** (só funciona se o DVI da placa for DVI-I, com sinal analógico) ou da VGA da própria placa-mãe.
+- O mini PC liga **direto na VGA do projetor**, sem conversor. O PC Core 2 liga na **VGA da GT 9400** (ou na VGA da própria placa-mãe), também sem conversor.
 - O som não passa pelo vídeo: sai da placa-mãe, em cabo P2 para a entrada de áudio do projetor ou para caixas.
 - A resolução de trabalho é **800x600**, bem menor que o 1080p do app do PS4. A interface do Lume em Linux precisa ser desenhada para 800x600 em 4:3, com fontes grandes. Jogos em 4:3 preenchem a tela sem faixas.
 - Com tão poucos pixels, a placa de vídeo importa pouco: o que decide é a CPU. Vale testar primeiro o vídeo da própria placa-mãe do Core 2 e só usar a GT 9400 se for preciso (ela gasta mais energia e esquenta).
