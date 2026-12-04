@@ -337,8 +337,88 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     assert.strictEqual(JSON.stringify(l.ctx.state.items.map(i => i.id)), JSON.stringify(['m1']), 'só o catálogo que a própria pessoa adicionou');
   });
 
+  console.log('\nJuntar cards e sem limite de links (2.9.7)');
+  // IndexedDB de mentira (o rascunho do admin-ui.js passa por ele)
+  const idbFalso = () => {
+    const kv = new Map();
+    const req = r => { const o = { result: r }; return o; };
+    return { open() { const r = {}; setTimeout(() => { r.result = { transaction() { const t = { objectStore: () => ({ get: k => req(kv.get(k)), put: (v, k) => { kv.set(k, v); return req(); }, delete: k => req(kv.delete(k)) }) }; setTimeout(() => t.oncomplete && t.oncomplete()); return t; } }; r.onsuccess && r.onsuccess(); }); return r; } };
+  };
+  const adminUi = async (itens) => {
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog: async () => ({ versao: 3, itens }) } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: idbFalso(), localStorage: { getItem: () => null, setItem() {} },
+      setTimeout, clearTimeout, confirm: () => true };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
+    await ctx.window.lumeAdminUi.carregar(true);
+    return ctx.window.lumeAdminUi;
+  };
+  const jogo = (n, extra = {}) => ({ id: 'teste-' + n, nome: 'Jogo Teste ' + n, arquivo: 'Jogo Teste ' + n + '.pkg', link: mag('Jogo Teste ' + n + '.pkg', n), loja: 'pkg', tipo: 'jogo', fonte: 'torrent', console: 'ps4', codigo: '', versao: '', formato: 'pkg', tamanho: 1000 * n, capa: '', ...extra });
+  await caso('juntar: os links escolhidos viram um card com o nome e a foto escolhidos; juntar de novo aumenta o mesmo card', async () => {
+    const U = await adminUi([jogo(1, { capa: 'https://example.com/a.jpg' }), jogo(2, { tipo: 'dlc' }), jogo(3), jogo(4)]);
+    const [a, b, c, d] = U.rascunho.itens;
+    const g = U.juntar([a, b], { nome: 'Card Teste', capa: 'https://example.com/escolhida.jpg' });
+    assert.ok(/^g[a-z0-9]+$/.test(g), g);
+    assert.strictEqual(JSON.stringify([a, b].map(x => [x.grupo, x.grupoNome, x.capa])), JSON.stringify([[g, 'Card Teste', 'https://example.com/escolhida.jpg'], [g, 'Card Teste', 'https://example.com/escolhida.jpg']]));
+    assert.ok(!c.grupo && !d.grupo);
+    assert.strictEqual(U.juntar([b, c], { nome: 'Card Teste' }), g, 'quem já está num card leva o novo para o mesmo card');
+    assert.strictEqual(c.grupo, g);
+    assert.strictEqual(c.capa, '', 'sem foto escolhida de novo, a capa de cada link fica');
+    const servidor = U.rascunho.itens.map(A.paraServidor);
+    assert.strictEqual(servidor.filter(x => x.grupo === g && x.grupoNome === 'Card Teste').length, 3);
+    assert.ok(!('grupo' in servidor[3]));
+    const cards = A.paraCards({ itens: servidor });
+    assert.strictEqual(cards.length, 2, '3 links juntados + 1 sozinho = 2 cards');
+    const card = cards.find(x => x.grupo === g);
+    assert.strictEqual(JSON.stringify([card.title, card.cover, card.files.length, card.totalSize, card.contentKind]), JSON.stringify(['Card Teste', 'https://example.com/escolhida.jpg', 3, 6000, 'game']));
+    assert.strictEqual(A.diferenca(servidor.map(x => ({ ...x, grupo: undefined, grupoNome: undefined })), servidor).mudam, 3, 'juntar conta como mudança para publicar');
+  });
+  await caso('separar: tira o link do card; card que fica com um link só deixa de ser card', async () => {
+    const U = await adminUi([jogo(1), jogo(2), jogo(3)]);
+    const [a, b, c] = U.rascunho.itens;
+    const g = U.juntar([a, b, c], { nome: 'Card Teste' });
+    U.separar(a);
+    assert.ok(!a.grupo && b.grupo === g && c.grupo === g);
+    U.separar(b);
+    assert.ok(!b.grupo && !c.grupo && !c.grupoNome, 'sobrou um: volta a ser link normal');
+  });
+  await caso('planilha exportada leva Card e Grupo; importar de volta mantém o card juntado', () => {
+    const it = { ...jogo(1), grupo: 'gteste', grupoNome: 'Card Teste' };
+    const linha = A.linhaDoItem(it);
+    assert.strictEqual(linha.Grupo + '|' + linha.Card, 'gteste|Card Teste');
+    const r = A.importar({ colunas: A.COLUNAS, linhas: [linha, A.linhaDoItem(jogo(2))] });
+    assert.strictEqual(JSON.stringify(r.itens.map(x => [x.grupo || '', x.grupoNome || ''])), JSON.stringify([['gteste', 'Card Teste'], ['', '']]));
+  });
+  await caso('sem limite: planilha com 50 mil linhas entra inteira (xlsx → rascunho → cards)', () => {
+    const N = 50000, t0 = Date.now();
+    const linhas = Array.from({ length: N }, (_, i) => A.linhaDoItem(jogo(i + 1, { codigo: 'CUSA' + String(i).padStart(5, '0') })));
+    const buf = P.escreverXlsx(A.COLUNAS, linhas);
+    const lida = P.lerPlanilha(buf, 'grande.xlsx');
+    const r = A.importar(lida);
+    assert.strictEqual(lida.linhas.length, N);
+    assert.strictEqual(r.itens.length, N, 'nenhum link cortado');
+    assert.strictEqual(A.paraCards({ itens: r.itens.map(A.paraServidor) }).length, N);
+    const s = (Date.now() - t0) / 1000;
+    assert.ok(s < 60, 'demorou ' + s + ' s');
+    console.log('      (' + N + ' linhas, xlsx de ' + Math.round(buf.length / 1048576) + ' MB, ' + s.toFixed(1) + ' s)');
+  });
+
   console.log('\nLigações no app');
   const ler = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  await caso('Administração é uma aba de tela cheia do cabeçalho (só modo dono), não uma janela', () => {
+    const html = ler('app/index.html'), nav = ler('app/nav.js'), ui = ler('app/admin-ui.js');
+    assert.ok(/<button id="openAdmin" class="nav-link owner-only"[^>]*data-view="admin"/.test(html), 'botão no cabeçalho, escondido fora do modo dono');
+    assert.ok(/<section id="adminPage" class="library-section admin-page"/.test(html));
+    assert.ok(/admin:\{page:'#adminPage',tab:'admin'\}/.test(nav) && nav.includes("'#adminPage'];"), 'nav.js conhece a aba');
+    assert.ok(!ui.includes("createElement('dialog');dlg.className") && !/dlg\.showModal\(\)/.test(ui), 'a Administração não abre mais em janela');
+    assert.ok(ui.includes("lumeNav?.onChange(view=>{if(view==='admin')entrar()})"));
+    assert.ok(/if\(!window\.lumeOwner\?\.enabled\)\{[^}]*lumeNav\?\.show\('loja'\)/.test(ui), 'fora do modo dono volta para a Loja');
+  });
+  await caso('publicar manda o catálogo em gzip, sem limite de 64 MB na planilha', () => {
+    const cs = ler('cloud-sync.js');
+    assert.ok(/case 'publicar':\{[\s\S]*gzipSync[\s\S]*'content-encoding':'gzip'/.test(cs));
+    assert.ok(!ler('admin-catalogo-main.js').includes('64 * 1024 * 1024'));
+  });
   await caso('index.html: admin-catalogo e catalogo-oficial depois do catalog-sources; admin-ui depois do owner-capas', () => {
     const html = ler('app/index.html'), pos = n => html.indexOf('<script src="' + n + '"');
     for (const n of ['admin-catalogo.js', 'catalogo-oficial.js', 'admin-ui.js']) assert.ok(pos(n) > 0, n);

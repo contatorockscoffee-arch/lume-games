@@ -131,6 +131,32 @@ try{
   r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:5,itens:[]}});
   const vazio=await lista('jogos');
   step('Loja zerada: PS4 recebe versão 6 com listas vazias',r.data.versao===6&&vazio.versao===6&&Object.keys(vazio.DATA).length===0,vazio);
+
+  // 2.9.7: cards juntados pelo dono (grupo) e catálogo grande em gzip
+  r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:6,itens:[
+    item(1,{grupo:'gteste1',grupoNome:'Card Teste'}),
+    item(2,{codigo:'',grupo:'gteste1',grupoNome:'Card Teste'}),
+    item(3,{grupo:'Inválido!'}),
+  ]}});
+  step('grupo com caracteres inválidos é recusado',r.status===400&&/grupo/.test(r.data.error||''),r.data);
+  r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:6,itens:[
+    item(1,{grupo:'gteste1',grupoNome:'Card Teste'}),
+    item(2,{codigo:'',grupo:'gteste1',grupoNome:'Card Teste'}),
+    item(3),
+  ]}});
+  const pub=(await call('GET','/catalog')).data;
+  const j2=await lista('jogos');
+  const nomes=Object.values(j2.DATA).map(e=>e.name+'|'+(e.title_id||''));
+  step('card juntado: servidor guarda grupo e nome; PS4 recebe o mesmo nome e o mesmo código no grupo',r.status===200&&pub.itens[0].grupo==='gteste1'&&pub.itens[1].grupoNome==='Card Teste'&&!('grupo' in pub.itens[2])
+    &&nomes.filter(n=>n==='Card Teste|CUSA99991').length===2&&nomes.includes('Jogo Teste 3|CUSA99993'),{pub:pub.itens,nomes});
+  const N=60000;
+  const muitos=Array.from({length:N},(_,i)=>item(i+10,{link:MAG.slice(0,-12)+String(i).padStart(12,'0')+'&dn=Jogo%20Teste%20'+i+'.pkg',capa:'https://example.com/capas/CUSA'+String(i).padStart(5,'0')+'.jpg'}));
+  const gzMuitos=zlib.gzipSync(Buffer.from(JSON.stringify({base:7,itens:muitos})));
+  r=await call('PUT','/admin/catalog',{token:dono.token,raw:gzMuitos,headers:{"content-type":"application/json","content-encoding":"gzip"}});
+  const grande=(await call('GET','/catalog')).data;
+  step(N+' links em gzip ('+Math.round(gzMuitos.length/1048576)+' MB comprimido): publica inteiro, sem cortar',r.status===200&&r.data.total===N&&grande.itens.length===N,{status:r.status,data:r.data});
+  r=await call('PUT','/admin/catalog',{token:dono.token,raw:Buffer.from('nao e gzip'),headers:{'content-type':'application/json','content-encoding':'gzip'}});
+  step('gzip quebrado: 400',r.status===400,r);
 }catch(e){failures++;console.log('FALHA',e.stack)}
 finally{server?.kill();await sleep(200);fs.rmSync(dir,{recursive:true,force:true})}
 console.log(failures?`${failures} falha(s)`:'test-catalogo: ok');

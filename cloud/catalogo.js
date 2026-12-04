@@ -37,6 +37,8 @@ export function normalizarItem(bruto, i = 0) {
   if (!FONTES.includes(fonte)) throw erro(400, `${n}: fonte deve ser ${FONTES.join(', ')}.`);
   const capa = texto(bruto.capa, 1000);
   if (capa && !/^https:\/\/[^\s]+$/i.test(capa) && !/^\/catalog\/capa\/[0-9a-f]{64}\.(?:jpg|png|webp)$/.test(capa)) throw erro(400, `${n}: capa precisa ser https ou uma capa enviada.`);
+  const grupo = texto(bruto.grupo, 80);
+  if (grupo && !/^[a-z0-9][a-z0-9._-]*$/i.test(grupo)) throw erro(400, `${n}: grupo inválido.`);
   const tamanho = Number(bruto.tamanho) || 0;
   if (tamanho < 0 || !Number.isFinite(tamanho)) throw erro(400, `${n}: tamanho inválido.`);
   return {
@@ -48,6 +50,8 @@ export function normalizarItem(bruto, i = 0) {
     formato: texto(bruto.formato, 12).toLowerCase().replace(/^\./, ''),
     tamanho: Math.round(tamanho),
     capa,
+    // 2.9.7: cards juntados pelo dono. Itens com o mesmo grupo viram um card só, com o nome e a capa escolhidos.
+    ...(grupo ? { grupo, grupoNome: texto(bruto.grupoNome, 200) || nome } : {}),
   };
 }
 
@@ -152,11 +156,15 @@ export const FEEDS_PS4 = {
 export function feedPs4(dados, nome, base = '') {
   const filtro = FEEDS_PS4[nome];
   const DATA = {};
+  // Card juntado: o PS4 agrupa por código + console, então o grupo inteiro leva o mesmo código e o mesmo nome.
+  const grupos = new Map();
+  for (const it of (dados && dados.itens) || []) if (it.grupo && it.codigo && !grupos.has(it.grupo)) grupos.set(it.grupo, it.codigo);
   for (const it of (dados && dados.itens) || []) {
     if (!filtro || !filtro(it) || DATA[it.link]) continue;
     const capa = /^\/catalog\/capa\//.test(it.capa || '') ? base + it.capa : (it.capa || '');
-    const e = { name: it.nome, size: it.tamanho || 0 };
-    if (it.codigo) e.title_id = it.codigo;
+    const e = { name: (it.grupo && it.grupoNome) || it.nome, size: it.tamanho || 0 };
+    const codigo = it.codigo || (it.grupo && grupos.get(it.grupo)) || '';
+    if (codigo) e.title_id = codigo;
     if (it.versao) e.version = it.versao;
     if (capa && !/\.webp$/i.test(capa)) e.cover_url = capa;      // o PS4 só abre PNG e JPEG
     if (nome === 'roms') { e.console = it.console || ''; if (it.arquivo) e.file = it.arquivo; }
@@ -195,7 +203,13 @@ export async function rotasCatalogo({ req, res, url, catalogo, auth, isAdmin, js
   const por = quem.user.id;
   if (req.method === 'GET' && url.pathname === '/admin/catalog/historico') { json(res, 200, { versoes: await catalogo.historico() }); return true; }
   if (req.method === 'PUT' && url.pathname === '/admin/catalog') {
-    const entrada = JSON.parse((await rawBody(req, 64 * 1024 * 1024)).toString('utf8') || '{}');
+    // Sem limite prático de links: o desktop manda o catálogo em gzip (links comprimem muito).
+    let corpo = await rawBody(req, 512 * 1024 * 1024);
+    if (/\bgzip\b/i.test(String(req.headers['content-encoding'] || ''))) {
+      try { corpo = zlib.gunzipSync(corpo, { maxOutputLength: 1024 * 1024 * 1024 }); }
+      catch { json(res, 400, { error: 'Catálogo comprimido inválido.' }); return true; }
+    }
+    const entrada = JSON.parse(corpo.toString('utf8') || '{}');
     try { json(res, 200, await catalogo.publicar({ base: entrada.base, itens: entrada.itens, por })); }
     catch (e) { json(res, e.status || 400, { error: e.message, versao: e.versao }); }
     return true;

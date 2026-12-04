@@ -1,4 +1,5 @@
-// 2.9.6 — MODO DONO: janela "Administração do catálogo".
+// 2.9.6 — MODO DONO: "Administração do catálogo". 2.9.7: virou uma aba de tela cheia (cabeçalho: Administração),
+// com "Juntar em um card" (vários links num card só, com o nome e a capa escolhidos) e sem limite de links.
 // Tudo num lugar só: lista link a link (com miniatura da capa), importar planilha, exportar planilha (rascunho ou a
 // Loja atual), varredura dos links, capas (procurar, imagem do PC, link, fontes de capa do dono) e publicar para todos.
 // O rascunho fica neste PC (IndexedDB) até publicar. Publicar troca o catálogo oficial no servidor (só a conta dona).
@@ -8,10 +9,10 @@
   const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const msgErro=e=>String(e&&e.message||e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');
-  const PAGINA=100;
+  const LOTE=200;               // linhas desenhadas por vez; rolar até o fim mostra mais (sem limite de links)
   const LOJAS=[['','Todas'],['pkg','Loja PKG'],['compactados','Compactados'],['roms','ROMs']];
   const TIPOS=Object.entries(A.TIPO_TEXTO);
-  const SITUACOES=[['','Todas as situações'],['conferir','Conferir tipo'],['nao','Não varrido'],['encontrado','Encontrado'],['sem resposta','Sem resposta'],['erro','Erro'],['semcapa','Sem capa']];
+  const SITUACOES=[['','Todos'],['conferir','Conferir tipo'],['semcapa','Sem capa'],['nao','Não varridos'],['encontrado','Varridos ok'],['sem resposta','Sem resposta'],['erro','Com erro'],['juntados','Cards juntados']];
 
   // ---------------------------------------------------------------- rascunho (IndexedDB: cabe catálogo grande)
   const idb=(()=>{
@@ -32,41 +33,46 @@
   const urlDaFonte=(modelo,it)=>String(modelo).replace(/\{codigo\}/g,encodeURIComponent(it.codigo||'')).replace(/\{nome\}/g,encodeURIComponent(it.nome||'')).replace(/\{console\}/g,encodeURIComponent(it.console||''));
 
   // ---------------------------------------------------------------- estado da janela
-  let dlg=null,filtro={loja:'',console:'',tipo:'',situacao:'',q:'',pagina:0},selecionados=new Set();
+  let dlg=null,filtro={loja:'',console:'',tipo:'',situacao:'',q:'',grupo:''},selecionados=new Set(),mostrar=LOTE;
+  const filtroVazio=()=>!filtro.loja&&!filtro.console&&!filtro.tipo&&!filtro.situacao&&!filtro.q.trim()&&!filtro.grupo;
+  let porGrupo=new Map();       // grupo → itens (refeito a cada desenho)
   let varrendo=null;            // {parar:false, feitos, total}
   const capaDe=it=>O.capaCompleta(it.capa)||'';
   const situacaoDe=it=>it.varredura?.situacao||'nao';
-  function visiveis(){
-    const q=filtro.q.trim().toLowerCase();
-    return rascunho.itens.filter(it=>{
-      if(filtro.loja&&it.loja!==filtro.loja)return false;
-      if(filtro.console&&it.console!==filtro.console)return false;
-      if(filtro.tipo&&it.tipo!==filtro.tipo)return false;
-      if(filtro.situacao==='conferir'&&it.certeza!=='baixa')return false;
-      if(filtro.situacao==='semcapa'&&it.capa)return false;
-      if(filtro.situacao&&!['conferir','semcapa'].includes(filtro.situacao)&&situacaoDe(it)!==filtro.situacao)return false;
-      if(q&&!(String(it.nome).toLowerCase().includes(q)||String(it.arquivo||'').toLowerCase().includes(q)||String(it.codigo||'').toLowerCase().includes(q)))return false;
+  const passa=(it,f,q)=>{
+      if(f.grupo&&it.grupo!==f.grupo)return false;
+      if(f.situacao==='juntados'&&!it.grupo)return false;
+      if(f.loja&&it.loja!==f.loja)return false;
+      if(f.console&&it.console!==f.console)return false;
+      if(f.tipo&&it.tipo!==f.tipo)return false;
+      if(f.situacao==='conferir'&&it.certeza!=='baixa')return false;
+      if(f.situacao==='semcapa'&&it.capa)return false;
+      if(f.situacao&&!['conferir','semcapa','juntados'].includes(f.situacao)&&situacaoDe(it)!==f.situacao)return false;
+      if(q&&!(String(it.nome).toLowerCase().includes(q)||String(it.grupoNome||'').toLowerCase().includes(q)||String(it.arquivo||'').toLowerCase().includes(q)||String(it.codigo||'').toLowerCase().includes(q)))return false;
       return true;
-    });
-  }
+  };
+  function visiveis(){const q=filtro.q.trim().toLowerCase();return rascunho.itens.filter(it=>passa(it,filtro,q))}
   function resumo(){
-    const d=A.diferenca(publicado.itens,rascunho.itens.map(A.paraServidor));
+    const d=pendente();
     const por={pkg:0,compactados:0,roms:0};for(const it of rascunho.itens)por[it.loja]=(por[it.loja]||0)+1;
     const conferir=rascunho.itens.filter(it=>it.certeza==='baixa').length;
+    const juntos=porGrupo.size;
     return 'Publicado: versão '+publicado.versao+' · Rascunho: '+rascunho.itens.length+' links (Loja PKG '+por.pkg+' · Compactados '+por.compactados+' · ROMs '+por.roms+')'
-      +(conferir?' · '+conferir+' para conferir':'')+(d.entram||d.saem||d.mudam?' · Não publicado: +'+d.entram+' −'+d.saem+' ~'+d.mudam:' · Igual ao publicado');
+      +(conferir?' · '+conferir+' para conferir':'')+(juntos?' · '+juntos+' cards juntados':'')+(d.entram||d.saem||d.mudam?' · Não publicado: +'+d.entram+' −'+d.saem+' ~'+d.mudam:' · Igual ao publicado');
   }
+  const pendente=()=>A.diferenca(publicado.itens,rascunho.itens.map(A.paraServidor));
 
   // ---------------------------------------------------------------- desenho
   function linhaHtml(it){
     const capa=capaDe(it);
     const sit=situacaoDe(it);
     const badge=it.certeza==='baixa'?'<span class="oc-badge adm-conferir" title="'+esc(it.motivo||'tipo incerto')+'">conferir</span>'
-      :sit==='encontrado'?'<span class="oc-badge oc-com">ok</span>':sit==='sem resposta'?'<span class="oc-badge oc-sem">sem resposta</span>':sit==='erro'?'<span class="oc-badge oc-sem" title="'+esc(it.varredura?.erro||'')+'">erro</span>':'<span class="oc-badge"></span>';
-    return '<div class="adm-row" data-id="'+esc(it.id)+'">'
+      :sit==='encontrado'?'<span class="oc-badge oc-com">ok</span>':sit==='sem resposta'?'<span class="oc-badge oc-sem">sem resposta</span>':sit==='erro'?'<span class="oc-badge oc-sem" title="'+esc(it.varredura?.erro||'')+'">erro</span>':'<span class="oc-badge adm-nao">não varrido</span>';
+    return '<div class="adm-row'+(selecionados.has(it.id)?' adm-marcada':'')+'" data-id="'+esc(it.id)+'">'
       +'<input type="checkbox" class="adm-sel focusable"'+(selecionados.has(it.id)?' checked':'')+' aria-label="Selecionar">'
       +(capa?'<img class="oc-thumb" loading="lazy" src="'+esc(capa)+'" alt="">':'<div class="oc-thumb oc-thumb-vazio">sem capa</div>')
-      +'<div class="oc-name"><b title="'+esc(it.nome)+'">'+esc(it.nome)+'</b><small title="'+esc(it.arquivo||it.link)+'">'+esc(it.arquivo||A.nomeDoLink(it.link)||it.link)+'</small></div>'
+      +'<div class="oc-name"><b title="'+esc(it.nome)+'">'+esc(it.nome)+'</b><small title="'+esc(it.arquivo||it.link)+'">'+esc(it.arquivo||A.nomeDoLink(it.link)||it.link)+'</small>'
+      +(it.grupo?'<button type="button" class="adm-card-tag focusable" data-a="grupo" title="Mostrar só os links deste card">Card: '+esc(it.grupoNome||it.nome)+' · '+((porGrupo.get(it.grupo)||[]).length||1)+' links</button>':'')+'</div>'
       +'<span class="adm-col">'+esc(String(it.console||'—').toUpperCase())+'</span>'
       +'<select class="adm-loja focusable" aria-label="Loja">'+LOJAS.slice(1).map(([v,l])=>'<option value="'+v+'"'+(v===it.loja?' selected':'')+'>'+l+'</option>').join('')+'</select>'
       +'<select class="adm-tipo focusable" aria-label="Tipo">'+TIPOS.map(([v,l])=>'<option value="'+v+'"'+(v===it.tipo?' selected':'')+'>'+l+'</option>').join('')+'</select>'
@@ -74,24 +80,62 @@
       +'<span class="adm-col">'+esc(A.mostrarTamanho(it.tamanho)||'—')+'</span>'
       +'<span class="adm-col">'+esc({torrent:'Torrent',archive:'Archive',link:'Link'}[it.fonte]||'')+'</span>'
       +badge
-      +'<span class="adm-acoes"><button type="button" class="ghost-button focusable" data-a="capa">Capa</button><button type="button" class="ghost-button focusable" data-a="editar">Editar</button><button type="button" class="ghost-button focusable" data-a="varrer">Varrer</button><button type="button" class="danger-button focusable" data-a="remover">Remover</button></span>'
+      +'<span class="adm-acoes"><button type="button" class="ghost-button focusable" data-a="capa">Capa</button><button type="button" class="ghost-button focusable" data-a="editar">Editar</button><button type="button" class="ghost-button focusable" data-a="varrer">Varrer</button>'
+      +(it.grupo?'<button type="button" class="ghost-button focusable" data-a="separar" title="Tirar este link do card juntado">Separar</button>':'')+'<button type="button" class="danger-button focusable" data-a="remover">Remover</button></span>'
       +'</div>';
   }
+  // Contagem de cada botão de filtro, já com os outros filtros aplicados (o número diz o que vai aparecer ao clicar).
+  function contar(campo,valores){
+    const q=filtro.q.trim().toLowerCase(),f={...filtro,[campo]:''},n=Object.fromEntries(valores.map(v=>[v,0]));
+    for(const it of rascunho.itens){
+      if(!passa(it,f,q))continue;
+      n['']++;
+      if(campo==='loja'){if(it.loja in n)n[it.loja]++}
+      else for(const v of valores)if(v&&passa(it,{...f,situacao:v},''))n[v]++;
+    }
+    return n;
+  }
+  const fmt=n=>Number(n||0).toLocaleString('pt-BR');
   function pintar(){
     if(!dlg||!rascunho)return;
-    const lista=visiveis(),paginas=Math.max(1,Math.ceil(lista.length/PAGINA));
-    filtro.pagina=Math.min(filtro.pagina,paginas-1);
+    porGrupo=new Map();for(const it of rascunho.itens)if(it.grupo){const g=porGrupo.get(it.grupo);if(g)g.push(it);else porGrupo.set(it.grupo,[it])}
+    const lista=visiveis();
+    $('#admGrupoBar',dlg).hidden=!filtro.grupo;
+    if(filtro.grupo){const g=porGrupo.get(filtro.grupo)||[];$('#admGrupoNome',dlg).textContent='Mostrando só o card "'+(g[0]?.grupoNome||'')+'" ('+g.length+' links)'}
     $('#admResumo',dlg).textContent=resumo();
+    const d=pendente(),mud=d.entram+d.saem+d.mudam;
+    $('#admPublicar',dlg).textContent=mud?'Publicar para todos ('+fmt(mud)+(mud===1?' mudança)':' mudanças)'):'Publicado';
+    $('#admPublicar',dlg).classList.toggle('adm-sem-mudanca',!mud);
+    // botões de filtro com o número de cada um
+    const nl=contar('loja',LOJAS.map(x=>x[0]));
+    for(const b of $$('#admLojas [data-l]',dlg)){b.classList.toggle('active',b.dataset.l===filtro.loja);b.querySelector('em').textContent=fmt(nl[b.dataset.l])}
+    const ns=contar('situacao',SITUACOES.map(x=>x[0]));
+    for(const b of $$('#admSituacoes [data-s]',dlg)){b.classList.toggle('active',b.dataset.s===filtro.situacao);b.querySelector('em').textContent=fmt(ns[b.dataset.s]);b.hidden=Boolean(b.dataset.s)&&!ns[b.dataset.s]&&b.dataset.s!==filtro.situacao}
     const consoles=[...new Set(rascunho.itens.map(it=>it.console).filter(Boolean))].sort();
-    const sc=$('#admConsole',dlg);const atual=sc.value;
-    sc.innerHTML='<option value="">Todos os consoles</option>'+consoles.map(c=>'<option value="'+esc(c)+'">'+esc(c.toUpperCase())+'</option>').join('');
-    sc.value=consoles.includes(atual)?atual:'';
-    $('#admLista',dlg).innerHTML=lista.length?lista.slice(filtro.pagina*PAGINA,(filtro.pagina+1)*PAGINA).map(linhaHtml).join('')
-      :'<p class="item-count">'+(rascunho.itens.length?'Nada com esses filtros.':'O rascunho está vazio. Importe uma planilha ou traga o catálogo atual da Loja.')+'</p>';
-    $('#admPagina',dlg).textContent=lista.length+' na lista · página '+(filtro.pagina+1)+' de '+paginas+(selecionados.size?' · '+selecionados.size+' selecionados':'');
-    $('#admPrev',dlg).disabled=filtro.pagina<=0;$('#admNext',dlg).disabled=filtro.pagina>=paginas-1;
-    $('#admRemoverSel',dlg).disabled=!selecionados.size;
+    const sc=$('#admConsole',dlg);
+    sc.innerHTML='<option value="">Console: todos</option>'+consoles.map(c=>'<option value="'+esc(c)+'">'+esc(c.toUpperCase())+'</option>').join('');
+    sc.value=consoles.includes(filtro.console)?filtro.console:'';
+    $('#admTipo',dlg).value=filtro.tipo;
+    $('#admLimpar',dlg).hidden=filtroVazio();
+    // lista: as primeiras linhas; rolar até o fim (ou "Mostrar mais") desenha as próximas
+    mostrar=Math.max(LOTE,Math.min(mostrar,lista.length));
+    $('#admLista',dlg).innerHTML=lista.length?lista.slice(0,mostrar).map(linhaHtml).join('')
+      :'<div class="adm-vazio">'+(rascunho.itens.length?'Nenhum link com esses filtros. <button type="button" class="ghost-button focusable" data-a="limpar">Limpar filtros</button>':'O rascunho está vazio. Use <b>Planilha › Importar</b> ou <b>Planilha › Trazer Loja atual</b>.')+'</div>';
+    const vis=Math.min(mostrar,lista.length);
+    $('#admPagina',dlg).textContent=lista.length?'Mostrando '+fmt(vis)+' de '+fmt(lista.length)+' links'+(filtroVazio()?'':' (filtrados de '+fmt(rascunho.itens.length)+')'):'';
+    $('#admMais',dlg).hidden=vis>=lista.length;
+    $('#admMais',dlg).textContent='Mostrar mais '+fmt(Math.min(LOTE*5,lista.length-vis));
+    $('#admTodos',dlg).checked=lista.length>0&&lista.every(it=>selecionados.has(it.id));
+    pintarSelecao(lista.length);
     $('#admVarrer',dlg).hidden=Boolean(varrendo);$('#admParar',dlg).hidden=!varrendo;
+  }
+  function pintarSelecao(total){
+    const n=selecionados.size,bar=$('#admSelBar',dlg);
+    bar.hidden=!n;
+    $('#admSelN',dlg).textContent=fmt(n)+(n===1?' link selecionado':' links selecionados');
+    $('#admSelTodos',dlg).hidden=!total||n>=total;
+    $('#admSelTodos',dlg).textContent='Selecionar todos os '+fmt(total)+' da lista';
+    $('#admJuntar',dlg).disabled=n<2&&!(n===1&&filtro.grupo);
   }
   const aviso=t=>{if(dlg)$('#admMsg',dlg).textContent=t};
 
@@ -301,7 +345,8 @@
     grade(achados);
     $('#admCapaMsg',capaDlg).textContent=achados.length?achados.length+' opções. Clique para usar.':'';
   }
-  function usarCapa(url){capaItem.capa=url;marcar();pintar();$('#admCapaAtual',capaDlg).src=O.capaCompleta(url);$('#admCapaMsg',capaDlg).textContent='Capa escolhida (vale para todos depois de publicar).'}
+  const doCard=it=>it.grupo?rascunho.itens.filter(x=>x.grupo===it.grupo):[it];
+  function usarCapa(url){for(const x of doCard(capaItem))x.capa=url;marcar();pintar();$('#admCapaAtual',capaDlg).src=O.capaCompleta(url);$('#admCapaMsg',capaDlg).textContent='Capa escolhida (vale para todos depois de publicar).'}
   function abrirCapa(it){
     capaItem=it;
     if(!capaDlg){
@@ -317,7 +362,7 @@
       $('#admCapaBusca',capaDlg).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();procurarCapa()}};
       $('#admCapaGrade',capaDlg).onclick=e=>{const b=e.target.closest('.oc-card');if(!b)return;const c=$('#admCapaGrade',capaDlg)._achados[Number(b.dataset.i)];if(c)usarCapa(c.url)};
       $('#admCapaUsarLink',capaDlg).onclick=()=>{const u=$('#admCapaLink',capaDlg).value.trim();if(!/^https:\/\/\S+$/i.test(u)){$('#admCapaMsg',capaDlg).textContent='Use um link https://';return}usarCapa(u)};
-      $('#admCapaTirar',capaDlg).onclick=()=>{capaItem.capa='';marcar();pintar();$('#admCapaAtual',capaDlg).removeAttribute('src');$('#admCapaMsg',capaDlg).textContent='Sem capa.'};
+      $('#admCapaTirar',capaDlg).onclick=()=>{for(const x of doCard(capaItem))x.capa='';marcar();pintar();$('#admCapaAtual',capaDlg).removeAttribute('src');$('#admCapaMsg',capaDlg).textContent='Sem capa.'};
       $('#admCapaPc',capaDlg).onclick=async()=>{
         try{
           const f=await window.desktop.adminCapaArquivo();if(!f||f.canceled)return;
@@ -327,8 +372,8 @@
         }catch(e){$('#admCapaMsg',capaDlg).textContent=msgErro(e)}
       };
     }
-    $('#admCapaTitulo',capaDlg).textContent='Capa: '+it.nome;
-    $('#admCapaBusca',capaDlg).value=it.nome;$('#admCapaLink',capaDlg).value='';$('#admCapaMsg',capaDlg).textContent='';
+    $('#admCapaTitulo',capaDlg).textContent='Capa: '+(it.grupo?'card "'+(it.grupoNome||it.nome)+'" (vale para os '+doCard(it).length+' links)':it.nome);
+    $('#admCapaBusca',capaDlg).value=it.grupo?it.grupoNome||it.nome:it.nome;$('#admCapaLink',capaDlg).value='';$('#admCapaMsg',capaDlg).textContent='';
     const atual=capaDe(it);if(atual)$('#admCapaAtual',capaDlg).src=atual;else $('#admCapaAtual',capaDlg).removeAttribute('src');
     grade([]);capaDlg.showModal();procurarCapa();
   }
@@ -356,38 +401,111 @@
     marcar();pintar();aviso('Capas automáticas: '+achou+' de '+sem.length+' encontradas.');
   }
 
-  // ---------------------------------------------------------------- janela
+  // ---------------------------------------------------------------- juntar cards
+  // Os selecionados viram um card só na Loja (desktop e PS4): o dono escolhe o nome e a foto do card.
+  const novoGrupo=itens=>{const ja=itens.find(it=>it.grupo);return ja?ja.grupo:'g'+A.idDoLink(itens.map(it=>it.id).sort().join('|')).replace(/^l/,'')};
+  function juntar(itens,{nome,capa}){
+    if(itens.length<1)return null;
+    const grupo=novoGrupo(itens);
+    // quem já estava em outro card juntado vem com o card inteiro
+    const outros=new Set(itens.map(it=>it.grupo).filter(g=>g&&g!==grupo));
+    const todos=rascunho.itens.filter(it=>itens.includes(it)||it.grupo===grupo||outros.has(it.grupo));
+    for(const it of todos){it.grupo=grupo;it.grupoNome=String(nome||'').trim().slice(0,200)||it.grupoNome||it.nome;if(capa!==undefined)it.capa=capa}
+    marcar();return grupo;
+  }
+  function separar(it){
+    const g=it.grupo;if(!g)return;
+    delete it.grupo;delete it.grupoNome;
+    const resto=rascunho.itens.filter(x=>x.grupo===g);
+    if(resto.length===1){delete resto[0].grupo;delete resto[0].grupoNome}
+    if(filtro.grupo===g&&resto.length<2)filtro.grupo='';
+    marcar();
+  }
+  let juntarDlg=null;
+  function abrirJuntar(){
+    let itens=rascunho.itens.filter(it=>selecionados.has(it.id));
+    if(filtro.grupo)itens=[...new Set([...itens,...rascunho.itens.filter(it=>it.grupo===filtro.grupo)])];
+    if(itens.length<2){aviso('Selecione pelo menos 2 links para juntar.');return}
+    if(!juntarDlg){
+      juntarDlg=document.createElement('dialog');juntarDlg.className='dialog oc-dialog oc-pick adm-juntar';
+      juntarDlg.innerHTML='<form method="dialog" class="oc-shell"><button type="button" class="dialog-close focusable" data-x aria-label="Fechar">×</button><h2>Juntar em um card</h2>'
+        +'<p class="item-count" id="admJuntarInfo"></p>'
+        +'<label class="settings-field"><span>Nome do card</span><input class="focusable" id="admJuntarNome" list="admJuntarNomes"></label><datalist id="admJuntarNomes"></datalist>'
+        +'<b>Foto do card</b><div class="oc-grade" id="admJuntarCapas"></div>'
+        +'<div class="oc-bar"><input id="admJuntarLink" class="focusable" placeholder="ou cole um link https:// de imagem"></div>'
+        +'<p class="item-count">Depois de juntar, o botão "Capa" de qualquer link do card procura outra foto ou usa uma imagem do PC (vale para o card inteiro).</p>'
+        +'<div class="oc-bar"><button type="submit" class="primary-button focusable" value="ok">Juntar</button><button type="submit" class="ghost-button focusable" value="cancel">Cancelar</button></div></form>';
+      document.body.append(juntarDlg);
+      $('[data-x]',juntarDlg).onclick=()=>juntarDlg.close('cancel');
+      $('#admJuntarCapas',juntarDlg).onclick=e=>{const b=e.target.closest('.oc-card');if(!b)return;$$('.oc-card',juntarDlg).forEach(x=>x.classList.toggle('adm-escolhida',x===b))};
+    }
+    const capas=[...new Set(itens.map(it=>it.capa).filter(Boolean))];
+    const principal=[...itens].sort((a,b)=>(b.tipo==='jogo')-(a.tipo==='jogo')||(Number(b.tamanho)||0)-(Number(a.tamanho)||0))[0];
+    $('#admJuntarInfo',juntarDlg).textContent=itens.length+' links viram um card só na Loja (desktop e PS4). Cada link continua baixando separado dentro do card.';
+    $('#admJuntarNome',juntarDlg).value=itens.find(it=>it.grupoNome)?.grupoNome||principal.nome;
+    $('#admJuntarNomes',juntarDlg).innerHTML=[...new Set(itens.map(it=>it.nome))].map(n=>'<option value="'+esc(n)+'">').join('');
+    $('#admJuntarLink',juntarDlg).value='';
+    $('#admJuntarCapas',juntarDlg).innerHTML=capas.map((c,i)=>'<button type="button" class="oc-card focusable'+(c===principal.capa||(!principal.capa&&!i)?' adm-escolhida':'')+'" data-c="'+esc(c)+'"><img loading="lazy" src="'+esc(O.capaCompleta(c))+'" alt=""><span>'+esc(itens.find(it=>it.capa===c)?.nome||'')+'</span></button>').join('')
+      +'<button type="button" class="oc-card focusable'+(capas.length?'':' adm-escolhida')+'" data-c=""><div class="oc-thumb oc-thumb-vazio">sem capa</div><span>Sem foto</span></button>';
+    juntarDlg.onclose=()=>{
+      if(juntarDlg.returnValue!=='ok')return;
+      const link=$('#admJuntarLink',juntarDlg).value.trim();
+      if(link&&!/^https://S+$/i.test(link)){aviso('A foto precisa ser um link https://');return}
+      const escolhida=$('.oc-card.adm-escolhida',juntarDlg);
+      const capa=link||(escolhida?escolhida.dataset.c:principal.capa||'');
+      const g=juntar(itens,{nome:$('#admJuntarNome',juntarDlg).value,capa});
+      selecionados.clear();if($('#admTodos',dlg))$('#admTodos',dlg).checked=false;
+      filtro.grupo=g;mostrar=LOTE;
+      aviso('Card "'+(itens[0].grupoNome)+'" com '+rascunho.itens.filter(it=>it.grupo===g).length+' links. Publique para valer para todos.');
+      pintar();
+    };
+    juntarDlg.returnValue='';juntarDlg.showModal();
+  }
+
+  // ---------------------------------------------------------------- aba
   function montar(){
-    dlg=document.createElement('dialog');dlg.className='dialog oc-dialog adm-dialog';dlg.id='adminCatalogoDialog';
-    dlg.innerHTML='<div class="oc-shell"><button type="button" class="dialog-close focusable" data-x aria-label="Fechar">×</button>'
-      +'<h2>Administração do catálogo</h2><p id="admResumo" class="item-count"></p>'
-      +'<div class="oc-bar adm-grupo"><b>Planilha</b><button type="button" class="pc-button focusable" id="admImportar">Importar planilha…</button>'
-      +'<select id="admDestino" class="focusable" aria-label="Destino"><option value="">Tudo da planilha</option><option value="loja">Só Loja (PKG e Compactados)</option><option value="roms">Só ROMs</option></select>'
-      +'<select id="admModo" class="focusable" aria-label="Como juntar"><option value="juntar">Juntar ao rascunho</option><option value="substituir">Trocar o rascunho</option></select>'
-      +'<button type="button" class="ghost-button focusable" id="admExportar">Exportar rascunho…</button>'
-      +'<button type="button" class="ghost-button focusable" id="admExportarLoja">Exportar Loja atual…</button>'
-      +'<button type="button" class="ghost-button focusable" id="admTrazerLoja">Trazer Loja atual para o rascunho</button></div>'
-      +'<div class="oc-bar adm-grupo"><b>Varredura</b><select id="admEscopo" class="focusable" aria-label="O que varrer"><option value="tudo">Todo o rascunho</option><option value="lista">Só a lista filtrada</option><option value="selecionados">Só os selecionados</option></select>'
-      +'<label class="settings-check"><input type="checkbox" id="admSoIncompletos" class="focusable" checked> só os incompletos</label>'
-      +'<button type="button" class="pc-button focusable" id="admVarrer">Varrer links</button><button type="button" class="danger-button focusable" id="admParar" hidden>Parar</button>'
-      +'<b>Capas</b><button type="button" class="ghost-button focusable" id="admCapasAuto">Procurar capas que faltam</button><button type="button" class="ghost-button focusable" id="admFontesCapa">Fontes de capa…</button></div>'
-      +'<div class="oc-bar adm-grupo"><b>Publicar</b><button type="button" class="primary-button focusable" id="admPublicar">Publicar para todos…</button>'
-      +'<button type="button" class="ghost-button focusable" id="admHistorico">Histórico / desfazer…</button><button type="button" class="danger-button focusable" id="admZerar">Zerar a Loja para todos…</button><button type="button" class="ghost-button focusable" id="admRecarregar">Recarregar do servidor</button></div>'
-      +'<div class="oc-bar"><div class="filter-chips" id="admLojas">'+LOJAS.map(([v,l],i)=>'<button type="button" class="chip'+(i?'':' active')+'" data-l="'+v+'">'+l+'</button>').join('')+'</div>'
+    dlg=$('#adminPage');
+    if(!dlg){dlg=document.createElement('section');dlg.id='adminPage';dlg.className='library-section admin-page';dlg.hidden=true;($('footer')?.before?$('footer').before(dlg):document.body.append(dlg))}
+    const menu=(rotulo,corpo)=>'<details class="adm-menu"><summary class="ghost-button focusable">'+rotulo+' <span aria-hidden="true">▾</span></summary><div class="adm-pop">'+corpo+'</div></details>';
+    const op=(id,txt,cls='ghost-button',extra='')=>'<button type="button" class="'+cls+' focusable" id="'+id+'"'+extra+'>'+txt+'</button>';
+    dlg.innerHTML='<div class="adm-shell">'
+      +'<header class="adm-topo"><div class="adm-titulo"><span class="kicker">MODO DONO</span><h2 id="adminHeading">Administração do catálogo</h2><p id="admResumo" class="item-count"></p></div>'
+      +'<div class="adm-topo-acoes">'
+      +menu('Planilha','<label class="adm-campo"><span>Importar para</span><select id="admDestino" class="focusable"><option value="">Tudo da planilha</option><option value="loja">Só Loja (PKG e Compactados)</option><option value="roms">Só ROMs</option></select></label>'
+        +'<label class="adm-campo"><span>Se já houver links</span><select id="admModo" class="focusable"><option value="juntar">Juntar ao rascunho</option><option value="substituir">Trocar o rascunho inteiro</option></select></label>'
+        +op('admImportar','Escolher planilha e importar…','pc-button')+'<hr>'
+        +op('admExportar','Exportar rascunho para Excel…')+op('admExportarLoja','Exportar Loja atual para Excel…')+op('admTrazerLoja','Trazer Loja atual para o rascunho'))
+      +menu('Varredura','<label class="adm-campo"><span>O que varrer</span><select id="admEscopo" class="focusable"><option value="tudo">Todo o rascunho</option><option value="lista">Só a lista filtrada</option><option value="selecionados">Só os selecionados</option></select></label>'
+        +'<label class="settings-check"><input type="checkbox" id="admSoIncompletos" class="focusable" checked> só os incompletos (sem código, tamanho ou tipo certo)</label>'
+        +op('admVarrer','Varrer links','pc-button'))
+      +op('admParar','Parar varredura','danger-button',' hidden')
+      +menu('Capas',op('admCapasAuto','Procurar capas que faltam')+op('admFontesCapa','Fontes de capa…'))
+      +menu('Mais',op('admHistorico','Histórico / desfazer…')+op('admRecarregar','Recarregar do servidor')+'<hr>'+op('admZerar','Zerar a Loja para todos…','danger-button'))
+      +op('admPublicar','Publicar para todos','primary-button')
+      +'</div></header>'
+      +'<p id="admMsg" class="adm-msg" aria-live="polite"></p>'
+      +'<div class="adm-filtros">'
+      +'<label class="adm-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="admBusca" type="search" class="focusable" placeholder="Buscar por nome, arquivo ou código (CUSA…)"></label>'
       +'<select id="admConsole" class="focusable" aria-label="Console"></select>'
-      +'<select id="admTipo" class="focusable" aria-label="Tipo"><option value="">Todos os tipos</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
-      +'<select id="admSituacao" class="focusable" aria-label="Situação">'+SITUACOES.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
-      +'<input id="admBusca" class="focusable" placeholder="Buscar por nome, arquivo ou código"></div>'
-      +'<div class="oc-bar"><label class="settings-check"><input type="checkbox" id="admTodos" class="focusable"> selecionar a página</label>'
-      +'<button type="button" class="danger-button focusable" id="admRemoverSel" disabled>Remover selecionados</button>'
-      +'<select id="admTipoSel" class="focusable" aria-label="Mudar tipo dos selecionados"><option value="">Mudar tipo dos selecionados…</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
-      +'<span id="admPagina" class="item-count"></span></div>'
-      +'<p id="admMsg" class="item-count" aria-live="polite"></p>'
-      +'<div class="oc-lista adm-lista" id="admLista"></div>'
-      +'<div class="oc-bar oc-pag"><button type="button" class="ghost-button focusable" id="admPrev">‹ Anterior</button><button type="button" class="ghost-button focusable" id="admNext">Próxima ›</button></div>'
-      +'<p class="item-count oc-aviso">O rascunho fica só neste PC até você publicar. Publicar vale para todos os usuários do Lume (desktop agora; PS4 numa próxima versão).</p></div>';
-    document.body.append(dlg);
-    $('[data-x]',dlg).onclick=()=>dlg.close();
+      +'<select id="admTipo" class="focusable" aria-label="Tipo"><option value="">Tipo: todos</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
+      +op('admLimpar','Limpar filtros','ghost-button',' hidden')+'</div>'
+      +'<div class="adm-chips"><span class="adm-rot">Loja</span><div class="filter-chips" id="admLojas">'+LOJAS.map(([v,l])=>'<button type="button" class="chip focusable" data-l="'+v+'">'+l+' <em></em></button>').join('')+'</div></div>'
+      +'<div class="adm-chips"><span class="adm-rot">Mostrar</span><div class="filter-chips" id="admSituacoes">'+SITUACOES.map(([v,l])=>'<button type="button" class="chip focusable" data-s="'+v+'">'+l+' <em></em></button>').join('')+'</div></div>'
+      +'<div class="adm-grupo-bar" id="admGrupoBar" hidden><span id="admGrupoNome"></span>'+op('admGrupoSair','Ver todos os links')+'</div>'
+      +'<div class="adm-selbar" id="admSelBar" hidden><b id="admSelN"></b>'+op('admSelTodos','Selecionar todos','link-button')
+      +op('admJuntar','Juntar em um card…','pc-button',' title="Os links selecionados viram um card só na Loja"')
+      +'<select id="admTipoSel" class="focusable" aria-label="Mudar tipo dos selecionados"><option value="">Mudar tipo para…</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
+      +op('admRemoverSel','Remover','danger-button')+op('admSelLimpar','Cancelar seleção','link-button')+'</div>'
+      +'<div class="adm-row adm-cab" aria-hidden="true"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada"><span>Capa</span><span>Nome / arquivo</span><span>Console</span><span>Loja</span><span>Tipo</span><span>Código</span><span>Tamanho</span><span>Fonte</span><span>Situação</span><span></span></div>'
+      +'<div class="adm-lista" id="admLista"></div>'
+      +'<div class="adm-rodape"><span id="admPagina" class="item-count"></span>'+op('admMais','Mostrar mais')+'</div>'
+      +'<p class="item-count oc-aviso">O rascunho fica só neste PC até você publicar. Publicar vale para todos os usuários do Lume (desktop e PS4). Não há limite de links.</p></div>';
+    // menus: abre um por vez e fecha ao escolher
+    for(const d of $$('.adm-menu',dlg)){
+      d.addEventListener('toggle',()=>{if(d.open)for(const o of $$('.adm-menu',dlg))if(o!==d)o.open=false});
+      d.addEventListener('click',e=>{if(e.target.closest('.adm-pop button'))d.open=false});
+    }
+    const filtrou=()=>{mostrar=LOTE;pintar()};
     $('#admImportar',dlg).onclick=importarPlanilha;
     $('#admExportar',dlg).onclick=exportarRascunho;
     $('#admExportarLoja',dlg).onclick=exportarLoja;
@@ -400,45 +518,60 @@
     $('#admHistorico',dlg).onclick=historico;
     $('#admZerar',dlg).onclick=zerar;
     $('#admRecarregar',dlg).onclick=()=>{if(!rascunho.alterado||confirm('Descartar o rascunho deste PC e carregar o que está publicado?'))carregar(true)};
-    $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtro.pagina=0;$$('#admLojas .chip',dlg).forEach(x=>x.classList.toggle('active',x===b));pintar()};
-    $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtro.pagina=0;pintar()};
-    $('#admTipo',dlg).onchange=e=>{filtro.tipo=e.target.value;filtro.pagina=0;pintar()};
-    $('#admSituacao',dlg).onchange=e=>{filtro.situacao=e.target.value;filtro.pagina=0;pintar()};
-    let t=null;$('#admBusca',dlg).oninput=e=>{clearTimeout(t);t=setTimeout(()=>{filtro.q=e.target.value;filtro.pagina=0;pintar()},150)};
-    $('#admPrev',dlg).onclick=()=>{filtro.pagina--;pintar()};$('#admNext',dlg).onclick=()=>{filtro.pagina++;pintar()};
-    $('#admTodos',dlg).onchange=e=>{for(const row of $$('.adm-row',dlg)){if(e.target.checked)selecionados.add(row.dataset.id);else selecionados.delete(row.dataset.id)}pintar()};
+    $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtrou()};
+    $('#admSituacoes',dlg).onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;filtro.situacao=filtro.situacao===b.dataset.s?'':b.dataset.s;filtrou()};
+    $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtrou()};
+    $('#admTipo',dlg).onchange=e=>{filtro.tipo=e.target.value;filtrou()};
+    const limpar=()=>{filtro={loja:'',console:'',tipo:'',situacao:'',q:'',grupo:''};$('#admBusca',dlg).value='';filtrou()};
+    $('#admLimpar',dlg).onclick=limpar;
+    let t=null;$('#admBusca',dlg).oninput=e=>{clearTimeout(t);t=setTimeout(()=>{filtro.q=e.target.value;filtrou()},150)};
+    $('#admJuntar',dlg).onclick=abrirJuntar;
+    $('#admGrupoSair',dlg).onclick=()=>{filtro.grupo='';filtrou()};
+    $('#admMais',dlg).onclick=()=>{mostrar+=LOTE*5;pintar()};
+    // rolou até o fim da lista: desenha mais sozinho
+    let rolando=0;window.addEventListener('scroll',()=>{if(rolando)return;rolando=setTimeout(()=>{rolando=0;const b=$('#admMais',dlg);if(dlg.hidden||b.hidden)return;if(b.getBoundingClientRect().top<innerHeight+600){mostrar+=LOTE;pintar()}},80)},{passive:true});
+    const todosDaLista=marcar=>{for(const it of visiveis()){if(marcar)selecionados.add(it.id);else selecionados.delete(it.id)}pintar()};
+    $('#admTodos',dlg).onchange=e=>todosDaLista(e.target.checked);
+    $('#admSelTodos',dlg).onclick=()=>todosDaLista(true);
+    $('#admSelLimpar',dlg).onclick=()=>{selecionados.clear();pintar()};
     $('#admRemoverSel',dlg).onclick=()=>{
       if(!selecionados.size||!confirm('Tirar '+selecionados.size+' links do rascunho? (Só sai para todos depois de publicar.)'))return;
-      rascunho.itens=rascunho.itens.filter(it=>!selecionados.has(it.id));selecionados.clear();$('#admTodos',dlg).checked=false;marcar();pintar();
+      rascunho.itens=rascunho.itens.filter(it=>!selecionados.has(it.id));selecionados.clear();marcar();pintar();
     };
     $('#admTipoSel',dlg).onchange=e=>{const v=e.target.value;e.target.value='';if(!v||!selecionados.size)return;
       for(const it of rascunho.itens)if(selecionados.has(it.id)){it.tipo=v;it.certeza='alta';it.motivo='editado'}marcar();pintar()};
     const lista=$('#admLista',dlg);
     lista.onchange=e=>{
       const row=e.target.closest('.adm-row');if(!row)return;const it=rascunho.itens.find(x=>x.id===row.dataset.id);if(!it)return;
-      if(e.target.classList.contains('adm-sel')){if(e.target.checked)selecionados.add(it.id);else selecionados.delete(it.id);$('#admPagina',dlg).textContent=$('#admPagina',dlg).textContent.replace(/ · \d+ selecionados$/,'')+(selecionados.size?' · '+selecionados.size+' selecionados':'');$('#admRemoverSel',dlg).disabled=!selecionados.size;return}
+      if(e.target.classList.contains('adm-sel')){if(e.target.checked)selecionados.add(it.id);else selecionados.delete(it.id);row.classList.toggle('adm-marcada',e.target.checked);pintarSelecao(visiveis().length);return}
       if(e.target.classList.contains('adm-tipo')){it.tipo=e.target.value;it.certeza='alta';it.motivo='editado';marcar();pintar()}
       if(e.target.classList.contains('adm-loja')){it.loja=e.target.value;it.lojaDita=true;marcar();pintar()}
     };
     lista.onclick=async e=>{
-      const b=e.target.closest('[data-a]');if(!b)return;const it=rascunho.itens.find(x=>x.id===b.closest('.adm-row').dataset.id);if(!it)return;
+      const b=e.target.closest('[data-a]');if(!b)return;
+      if(b.dataset.a==='limpar'){limpar();return}
+      const it=rascunho.itens.find(x=>x.id===b.closest('.adm-row')?.dataset.id);if(!it)return;
       if(b.dataset.a==='remover'){rascunho.itens=rascunho.itens.filter(x=>x!==it);selecionados.delete(it.id);marcar();pintar()}
       else if(b.dataset.a==='editar')editar(it);
       else if(b.dataset.a==='capa')abrirCapa(it);
       else if(b.dataset.a==='varrer')varrerLista([it]);
+      else if(b.dataset.a==='separar'){separar(it);pintar()}
+      else if(b.dataset.a==='grupo'){filtro.grupo=it.grupo;filtrou()}
     };
   }
-  async function abrir(){
-    if(!window.lumeOwner?.enabled){if(typeof showToast==='function')showToast('A Administração do catálogo é só do modo dono.');return}
-    if(!dlg)montar();
-    dlg.showModal();
+  // Abre a aba (cabeçalho: Administração). Fora do modo dono volta para a Loja.
+  async function entrar(){
+    if(!window.lumeOwner?.enabled){if(typeof showToast==='function')showToast('A Administração do catálogo é só do modo dono.');window.lumeNav?.show('loja');return}
+    if(!dlg||!$('#admLista',dlg))montar();
     if(!rascunho)await carregar(false);else pintar();
   }
-  // Botão na barra da Loja (só aparece com o modo dono: classe owner-only).
+  function abrir(){if(window.lumeNav&&window.lumeNav.current!=='admin')window.lumeNav.show('admin');else entrar()}
+  window.lumeNav?.onChange(view=>{if(view==='admin')entrar()});
+  // Atalho na barra da Loja (só aparece com o modo dono: classe owner-only).
   (function botao(){
     const barra=$('#lojaToolbar');if(!barra||$('#adminCatalogoAbrir'))return;
     const b=document.createElement('button');b.type='button';b.id='adminCatalogoAbrir';b.className='ghost-button focusable owner-only';b.textContent='Administração';
     b.onclick=abrir;barra.append(b);
   })();
-  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,get rascunho(){return rascunho},get publicado(){return publicado}};
+  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,juntar,separar,get rascunho(){return rascunho},get publicado(){return publicado}};
 })();

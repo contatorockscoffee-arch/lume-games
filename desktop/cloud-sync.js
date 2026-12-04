@@ -118,7 +118,11 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     switch(action){
       case 'ler':return await call('GET','/catalog',{auth:false,timeout:60000});
       case 'historico':return await call('GET','/admin/catalog/historico');
-      case 'publicar':return await call('PUT','/admin/catalog',{body:{base:Number(args.base)||0,itens:Array.isArray(args.itens)?args.itens:[]},timeout:180000});
+      case 'publicar':{
+        // Sem limite de links: vai em gzip (dezenas de milhares de links cabem em poucos MB).
+        const corpo=require('zlib').gzipSync(Buffer.from(JSON.stringify({base:Number(args.base)||0,itens:Array.isArray(args.itens)?args.itens:[]})));
+        return await call('PUT','/admin/catalog',{body:corpo,headers:{'content-type':'application/json','content-encoding':'gzip'},timeout:900000});
+      }
       case 'desfazer':return await call('POST','/admin/catalog/desfazer',{body:{versao:Number(args.versao)||0}});
       case 'capa':{
         const tipo=String(args.tipo||'').toLowerCase().replace('jpeg','jpg');
