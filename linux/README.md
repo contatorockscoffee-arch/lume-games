@@ -1,0 +1,50 @@
+# Lume Linux (mini PC)
+
+Linux mínimo para rodar o Lume direto no mini PC (placa ASRock AD525PV3: Atom D525, 4 GB de RAM, vídeo Intel GMA 3150, só VGA),
+sem sistema por baixo e usado só com controle. Montado com o [Buildroot](https://buildroot.org) e gerado pelo GitHub Actions,
+como o resto do Lume.
+
+## Etapa 1 — imagem de diagnóstico (esta pasta)
+
+Ainda não tem o Lume. Serve para descobrir, no hardware de verdade, o que funciona (vídeo, rede, disco, áudio, controles)
+antes de portar o app do PS4 para Linux. Traz kernel, rede, SSH só com chave e ferramentas de medição.
+
+**Gerar:** GitHub > Actions > **Linux - gerar imagem de diagnóstico** > *Run workflow*. Também roda sozinho em PR que mexe em `linux/`.
+A primeira execução leva mais de uma hora (compila toolchain e kernel). O resultado sai em **Artifacts**: `lume-diag.img.xz`
+e o hash `.sha256`. Nada é publicado.
+
+**Gravar no pendrive:** [Balena Etcher](https://etcher.balena.io/) aceita o `.img.xz` direto. Pendrive de 1 GB ou mais.
+
+**Ligar:** cabo de rede no roteador, VGA na TV/monitor, boot pelo pendrive. A tela 1 mostra o IP do mini PC.
+Login de emergência no teclado: Alt+F3, usuário `root`.
+
+**Acesso remoto:**
+
+```
+ssh -i <chave-privada> root@<IP da tela>
+lume-diag-report
+```
+
+- Só entra com chave. A chave pública está em `buildroot/overlay/root/.ssh/authorized_keys`; a privada **nunca** vai para o repositório.
+- A chave do SSH não tem nada a ver com a `LUME_SIGNING_KEY` (assinatura das atualizações), que não é tocada.
+- O dropbear gera as chaves do servidor a cada boot, então o SSH avisa que a identidade mudou: use `-o UserKnownHostsFile=/dev/null`.
+- Esta imagem é só para a bancada: SSH como root fica na rede local e some quando o Lume entrar.
+
+## Como a imagem é montada
+
+| Arquivo | Para quê |
+|---|---|
+| `buildroot/prepare-defconfig.sh` | parte da defconfig oficial `pc_x86_64_bios_defconfig` e aplica o que é nosso (sem chave repetida) |
+| `buildroot/linux.fragment` | kernel: console na tela depois do i915, controles (Xbox/PS3/PS4), Bluetooth, SATA, FAT/exFAT |
+| `buildroot/genimage.cfg`, `buildroot/grub.cfg` | disco com BIOS (a placa não tem UEFI); a raiz é achada por `PARTUUID`, não por `/dev/sda`, para o boot funcionar com o SSD ligado |
+| `buildroot/overlay/` | arquivos copiados para dentro do sistema: SSH, painel com o IP na tela 1, `lume-diag-report` |
+| `buildroot/post-build.sh` | menu de boot e permissões |
+| `tests/test-linux-config.sh` | testa a montagem da configuração sem rede, com dados inventados; roda no workflow |
+
+Buildroot fixado na tag `2025.02`. O Buildroot oficial não tem RetroArch nem cores libretro: eles entram na próxima etapa como pacotes nossos.
+
+## Próximas etapas
+
+1. Com o relatório do hardware em mãos: PS1 (core `pcsx_rearmed`) medido no D525.
+2. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64.
+3. Instalador no SSD e segundo disco de ROMs.

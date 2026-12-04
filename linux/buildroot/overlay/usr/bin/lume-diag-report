@@ -1,0 +1,34 @@
+#!/bin/sh
+# Relatório do hardware: vídeo, rede, disco, áudio, controles e CPU. Só lê, não muda nada.
+
+run() {
+    echo
+    echo "=== $*"
+    "$@" 2>&1 || true
+}
+
+echo "Lume - relatorio de diagnostico"
+
+run uname -a
+run free -m
+run nproc
+echo
+echo "=== CPU"
+grep -m1 'model name' /proc/cpuinfo
+grep -m1 '^flags' /proc/cpuinfo
+
+run lspci -nn
+run lsusb
+run cat /proc/partitions
+
+echo
+echo "=== Mensagens do kernel sobre video, rede, disco, audio e USB"
+dmesg | grep -iE 'i915|drm|fb0|framebuffer|firmware|r8169|eth0|hda|snd|ata[0-9]|sd[a-z]:|usb|joystick|hid'
+
+run ls -l /dev/dri /dev/fb0 /dev/input
+command -v fbset >/dev/null 2>&1 && run fbset -i
+command -v modetest >/dev/null 2>&1 && run modetest -c
+command -v aplay >/dev/null 2>&1 && run aplay -l
+command -v sensors >/dev/null 2>&1 && run sensors
+run ip addr
+run lsmod
