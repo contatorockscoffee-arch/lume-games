@@ -2102,7 +2102,7 @@ static void forgetCoverJobs(int fromGame) {
 // em covers/ continuam como estavam.
 #define COVER_MINI_DIR "/data/lume-retro/covers-mini"
 #define MINI_MAGIC 0x314D504Cu   // "LPM1"
-#define DEC_CAP 16384            // mesmo limite do catálogo (GAME_CAP)
+#define DEC_CAP LUME_GAME_CAP    // mesmo limite do catálogo (GAME_CAP)
 #define DEC_QCAP 192
 #define DEC_RCAP 12
 #define MINI_QCAP 24
@@ -2430,7 +2430,7 @@ static int workerMain(void*) {
             int ok = 0;
             for (int i = 0; i < LUME_OFICIAL_N; i++) {
                 char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
-                int jl = 0; uint8_t* json = httpGet(url, &jl, 16 * 1024 * 1024);
+                int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
                 if (!json || json[0] != '{') { free(json); continue; }
                 char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
                 char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);

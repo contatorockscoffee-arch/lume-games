@@ -47,6 +47,8 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
 // na ordem em que os cards aparecem. ids de 0 a LUME_SYS_MAX-1.
 #define LUME_SYS_MAX 64
+// 2.5.0: máximo de itens (catálogo + listas de ROMs + biblioteca). Era 16384; o catálogo oficial não tem limite de links.
+#define LUME_GAME_CAP 131072
 // name: "Super Nintendo"; label: "SUPER NINTENDO"; shortName: "SNES" (selo); rgb: 0xRRGGBB;
 // coreName: "Snes9x 2010" (nullptr = console desligado, sem card); folder: pasta mostrada ao usuário ("snes").
 void lume_register_system(int sys, const char* name, const char* label, const char* shortName, uint32_t rgb,

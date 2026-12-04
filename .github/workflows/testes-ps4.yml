@@ -42,3 +42,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial não compilou' }
           & "$t\test_oficial.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial falhou' }
+
+      - name: Extrator de .7z (Loja de compactados) com .7z de verdade
+        shell: pwsh
+        run: ./ps4/tests/test_7z.ps1

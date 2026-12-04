@@ -578,14 +578,14 @@ static const char* SORT_NAME[NSORT] = {"A\xE2\x80\x93Z", "Z\xE2\x80\x93" "A", "M
 
 static int zone = Z_GRID, filterSel = 0, rowSel = 0, sortMode = 0;
 // Barra A–Z: 0 = "#" (números e símbolos), 1..26 = A..Z. letterFirst = primeira posição em vis[] de cada letra.
-static unsigned char visLetter[16384]; static int letterFirst[27];
+static unsigned char visLetter[LUME_GAME_CAP]; static int letterFirst[27];
 static int letterFlashMs = 0, letterFlash = 0;        // letra grande que aparece um instante ao pular com L2/R2
 // Teclado de busca do próprio Lume (Quadrado). kbRow/kbCol = tecla em foco; a busca filtra enquanto digita.
 static bool kbOn = false; static int kbRow = 1, kbCol = 0; static char kbBefore[128];
 // ROMs (biblioteca sob demanda): o console da aba ROMs fica carregado só enquanto ela está aberta.
 static int romSys = -1; static bool romLoading = false;
 static int tabSel[TAB_COUNT], tabFilter[TAB_COUNT];   // posição salva de cada aba de grade
-static int vis[16384], nVis = 0, sel = 0, scrollRow = 0;
+static int vis[LUME_GAME_CAP], nVis = 0, sel = 0, scrollRow = 0;
 static bool modal = false; static int modalBtn = 0;
 // Duplicatas do feed Fast (CUSA/região/edição) usam um único card e
 // continuam disponíveis como opções na janela de detalhes.
@@ -744,14 +744,14 @@ static bool searchMatch(const char* title, const char* q) {
 // de ROMs carregado). Títulos iguais têm a mesma chave. Ordenar uma aba passa a comparar dois números em vez
 // de percorrer os dois títulos letra por letra (era o que pesava em cada L1/R1 e em cada troca de seção).
 // Catálogo e ROMs nunca aparecem na mesma lista, então cada grupo tem as próprias chaves.
-static int titleKey[16384], keyIdx[16384], keyTmp[16384];
+static int titleKey[LUME_GAME_CAP], keyIdx[LUME_GAME_CAP], keyTmp[LUME_GAME_CAP];
 static unsigned keyCatGen = 0, keyRomGen = 0;
-static int groupRep[16384], groupNext[16384], groupCount[16384];
+static int groupRep[LUME_GAME_CAP], groupNext[LUME_GAME_CAP], groupCount[LUME_GAME_CAP];
 static unsigned groupCatGen = 0;
-static unsigned char gameSource[16384]; // origem do feed, independente do servidor de download
+static unsigned char gameSource[LUME_GAME_CAP]; // origem do feed, independente do servidor de download
 static void keyGroup(bool rom) {
     int n = 0;
-    for (int i = 0; i < nGames && i < 16384; i++) if (games[i].rom == rom) keyIdx[n++] = i;
+    for (int i = 0; i < nGames && i < LUME_GAME_CAP; i++) if (games[i].rom == rom) keyIdx[n++] = i;
     for (int w = 1; w < n; w *= 2) {
         for (int lo = 0; lo < n; lo += 2 * w) {
             int mid = imin(lo + w, n), hi = imin(lo + 2 * w, n), i = lo, j = mid, k = lo;
@@ -781,7 +781,7 @@ static int cmpVis(int va, int vb, int la, int lb) {
     int r = titleKey[va] - titleKey[vb]; return r ? r : va - vb;
 }
 // Ordenação estável por intercalação (rápida mesmo com listas de ROMs de milhares de itens).
-static int sortTmp[16384]; static unsigned char sortTmpL[16384];
+static int sortTmp[LUME_GAME_CAP]; static unsigned char sortTmpL[LUME_GAME_CAP];
 static void sortVis(int n) {
     ensureTitleKeys();
     for (int w = 1; w < n; w *= 2) {
@@ -913,9 +913,9 @@ static const char* sourceLabel(int i) {
     if (isTorrentUrl(games[i].sourceUrl)) return "Torrent";
     switch (gameSource[i]) { case 1: return "Archive"; case 2: return "Fast"; default: return "Outra fonte"; }
 }
-static int groupUf[16384], groupOrd[16384];
-static bool groupHasCode[16384];
-static unsigned long long groupKeyTmp[16384];
+static int groupUf[LUME_GAME_CAP], groupOrd[LUME_GAME_CAP];
+static bool groupHasCode[LUME_GAME_CAP];
+static unsigned long long groupKeyTmp[LUME_GAME_CAP];
 static int ufFind(int x) { while (groupUf[x] != x) { groupUf[x] = groupUf[groupUf[x]]; x = groupUf[x]; } return x; }
 static void ufJoin(int a, int b) { a = ufFind(a); b = ufFind(b); if (a != b) { if (a < b) groupUf[b] = a; else groupUf[a] = b; } }
 static int cmpCodeIdx(const void* a, const void* b) {
@@ -930,7 +930,7 @@ static int cmpOptionIdx(const void* a, const void* b) {
 }
 static void ensureFastGroups() {
     if (groupCatGen == catGen) return;
-    int n = nGames < 16384 ? nGames : 16384;
+    int n = nGames < LUME_GAME_CAP ? nGames : LUME_GAME_CAP;
     for (int i = 0; i < n; i++) { groupRep[i] = i; groupNext[i] = -1; groupCount[i] = 1; groupUf[i] = i; }
     // 1) mesmo código + mesmo console = mesmo jogo
     int m = 0;
@@ -993,19 +993,19 @@ static int modalGameIndex() {
 // (ROM baixada não entra aqui: ela aparece como jogo da biblioteca, depois que o app relê as pastas)
 // 2.3.7: marcado uma vez por mudança na fila (antes, cada pergunta percorria a fila inteira, e o topo
 // perguntava isso para todos os itens do catálogo a cada quadro).
-static unsigned char ownedF[16384]; static unsigned ownedQGen = 0, ownedCatGen = 0, ownedRomGen = 0;
+static unsigned char ownedF[LUME_GAME_CAP]; static unsigned ownedQGen = 0, ownedCatGen = 0, ownedRomGen = 0;
 static void ensureOwned() {
     if (ownedQGen == queueGen && ownedCatGen == catGen && ownedRomGen == romGen) return;
-    for (int i = 0; i < nGames && i < 16384; i++) ownedF[i] = 0;
+    for (int i = 0; i < nGames && i < LUME_GAME_CAP; i++) ownedF[i] = 0;
     for (int q = 0; q < nQueue; q++) {
-        int g = queue[q].game; if (g < 0 || g >= nGames || g >= 16384 || games[g].romDl) continue;
+        int g = queue[q].game; if (g < 0 || g >= nGames || g >= LUME_GAME_CAP || games[g].romDl) continue;
         if (queueFind(g) != q) continue;   // como antes: vale o primeiro registro do item na fila
         if (queue[q].state == LUME_DL_DONE || queue[q].state == LUME_DL_INSTALLED || queue[q].onDisk) ownedF[g] = 1;
     }
     ownedQGen = queueGen; ownedCatGen = catGen; ownedRomGen = romGen;
 }
 static bool ownedItem(int i) {
-    if (i < 0 || i >= 16384 || games[i].romDl) return false;
+    if (i < 0 || i >= LUME_GAME_CAP || games[i].romDl) return false;
     ensureOwned();
     return ownedF[i] != 0;
 }
@@ -1143,7 +1143,7 @@ static bool visPasses(int i, bool homeAll) {
     if (tab != TAB_LIB && searchQ[0] && !searchMatch(games[i].title, searchQ)) return false;
     return true;
 }
-static unsigned groupShown[16384], visStamp = 0;
+static unsigned groupShown[LUME_GAME_CAP], visStamp = 0;
 static void rebuildVisible(bool keepSel) {
     int cur = (keepSel && sel < nVis) ? vis[sel] : -1;
     ensureFastGroups();
@@ -1151,7 +1151,7 @@ static void rebuildVisible(bool keepSel) {
     nVis = 0; visStamp++;
     // Loja > Home: tudo menos os itens de listas de ROMs (eles têm a seção ROMs, com um console por vez)
     bool homeAll = tab == TAB_HOME && filterSel == 0;
-    for (int i = 0; i < nGames && nVis < 16384; i++) {
+    for (int i = 0; i < nGames && nVis < LUME_GAME_CAP; i++) {
         int pick = i;
         if (inGroupedCard(i)) {
             // 2.4.2: um card por jogo (código). O card usa a primeira opção do grupo
@@ -2424,7 +2424,7 @@ static void press(int b) {
 }
 
 // ---------------------------------------------------------------- catálogo: utilidades
-static const int GAME_CAP = 16384;   // catálogo (PKG + listas de ROMs) + biblioteca
+static const int GAME_CAP = LUME_GAME_CAP;   // catálogo (PKG + listas de ROMs) + biblioteca (2.5.0: era 16384)
 static const int LIB_RESERVE = 2048; // as listas param antes, para sobrar lugar para os jogos da biblioteca
 
 static void rebuildFilters() {
