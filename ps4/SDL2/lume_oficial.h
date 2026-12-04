@@ -16,6 +16,7 @@ static const LumeOficialLista LUME_OFICIAL_LISTAS[] = {
     {"ps2", LUME_FEED_PS2}, {"ps1", LUME_FEED_PS1}, {"psp", LUME_FEED_PSP},
     {"homebrew", LUME_FEED_HOMEBREW}, {"emuladores", LUME_FEED_EMULATORS}, {"temas", LUME_FEED_THEMES},
     {"roms", LUME_FEED_ROMS},
+    {"compactados", LUME_FEED_COMP},   // 2.5.0: Loja de compactados (extrai no PS4)
 };
 #define LUME_OFICIAL_N ((int)(sizeof(LUME_OFICIAL_LISTAS) / sizeof(LUME_OFICIAL_LISTAS[0])))
 

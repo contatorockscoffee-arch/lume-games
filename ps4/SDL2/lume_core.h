@@ -83,14 +83,16 @@ enum {
     LUME_FEED_FAST = 8,  // catálogo rápido separado; itens continuam sendo PKG de PS4
     LUME_FEED_DLC = 9,   // conteúdo adicional; aparece como DLC, sem misturar com jogos
     LUME_FEED_PATCH = 10, // atualizações/patches; aparecem como Patch
-    LUME_FEED_THEMES = 11 // temas oficiais; aparecem no filtro Temas
+    LUME_FEED_THEMES = 11, // temas oficiais; aparecem no filtro Temas
+    LUME_FEED_COMP = 12   // 2.5.0: Loja de compactados (.zip/.7z de PS4): baixa, extrai no PS4 e o PKG vai para a fila de instalação
 };
 // Listas de ROMs: descobre o console de um item (campo "console" e/ou nome do arquivo). -1 = ignorar o item.
 // Sem resolvedor, o núcleo compara "console" com a pasta, o nome e a sigla registrados.
 void        lume_set_rom_resolver(int (*fn)(const char* console, const char* file));
 int         lume_feed_skipped(void);                // itens da última lista de ROMs ignorados (console desconhecido)
 int         lume_game_is_romdl(int index);          // 1 = item de lista de ROMs (fila de ROMs, não de PKG)
-const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs)
+const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs ou compactado)
+int         lume_game_is_comp(int index);           // 2.5.0: 1 = item da Loja de compactados (extrai depois de baixar)
 void        lume_lists_info(const char* text);      // texto da linha "Listas de ROMs" em Configurações
 void        lume_begin_catalog(void);
 int         lume_add_feed(const char* json, int len, int kind);   // retorna itens adicionados

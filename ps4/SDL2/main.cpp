@@ -42,6 +42,8 @@
 #include "lume_retro.h"
 #include "lume_cloud.h"
 #include "lume_unzip.h"
+#include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
+#include "lume_compactados.h" // 2.5.0: nome do arquivo e formato (testados no PC)
 #include "lume_update.h"
 #include "lume_capas.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
@@ -1052,6 +1054,11 @@ static bool transientDownloadReason(const char* why) {
 // a pasta de PKGs) e o item segue o caminho normal de instalação.
 static SDL_mutex* torrentMtx = nullptr;
 
+// 2.5.0: Loja de compactados. O .zip/.7z é baixado em <pasta de PKG>/lume-compactados/<arquivo>; depois de
+// extrair, o PKG de dentro vai para a pasta de PKG e "file" passa a ser o nome dele (daí em diante é um PKG comum).
+#define COMP_DIR LUME_COMP_DIR
+static bool isCompDl(const Dl& d) { return lume_comp_eh(d.file) != 0; }
+static void compFileName(int game, char* out, int n) { lume_comp_nome(lume_game_file(game), lume_game_pkg_url(game), out, n); }
 static bool isTorrentSource(const char* u) {
     if (!u || !u[0]) return false;
     if (!strncasecmp(u, "magnet:?", 8)) return true;
@@ -1075,6 +1082,25 @@ static void findLargestPkg(const char* path, int depth, char* best, int bestLen,
         if (e->d_name[0] == '.') continue;
         char sub[600]; snprintf(sub, sizeof sub, "%s/%s", path, e->d_name);
         findLargestPkg(sub, depth + 1, best, bestLen, bestSize);
+    }
+    closedir(dir);
+}
+
+// 2.5.0: maior .7z/.zip dentro de `path` (torrent da Loja de compactados sem .pkg solto).
+static void findLargestArchive(const char* path, int depth, char* best, int bestLen, long long* bestSize) {
+    struct stat st; if (stat(path, &st) != 0) return;
+    if (S_ISREG(st.st_mode)) {
+        size_t n = strlen(path);
+        bool arch = (n > 3 && !strcasecmp(path + n - 3, ".7z")) || (n > 4 && !strcasecmp(path + n - 4, ".zip"));
+        if (arch && (long long)st.st_size > *bestSize) { *bestSize = (long long)st.st_size; snprintf(best, bestLen, "%s", path); }
+        return;
+    }
+    if (!S_ISDIR(st.st_mode) || depth > 4) return;
+    DIR* dir = opendir(path); if (!dir) return;
+    while (struct dirent* e = readdir(dir)) {
+        if (e->d_name[0] == '.') continue;
+        char sub[600]; snprintf(sub, sizeof sub, "%s/%s", path, e->d_name);
+        findLargestArchive(sub, depth + 1, best, bestLen, bestSize);
     }
     closedir(dir);
 }
@@ -1139,7 +1165,9 @@ static void torrentNote(Dl* d, const LumeTorrentStatus& st) {
 }
 
 // Retorno igual ao dos outros downloads: 0 ok, 1 cancelado, 2 falha definitiva, 5 pausado.
-static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen) {
+// 2.5.0: archOut (Loja de compactados): sem .pkg solto no torrent, devolve o maior .7z/.zip em archOut e a
+// pasta do torrent em rootOut (para apagar depois de extrair).
+static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen, char* archOut = nullptr, int archLen = 0, char* rootOut = nullptr, int rootLen = 0) {
     char saveDir[128]; snprintf(saveDir, sizeof saveDir, "%s/lume-torrent", pkgDir);
     mkdir(saveDir, 0777);
 
@@ -1192,6 +1220,11 @@ static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen) {
     char root[600]; snprintf(root, sizeof root, "%s/%s", saveDir, st.name);
     char pkg[600] = ""; long long pkgSize = 0;
     findLargestPkg(root, 0, pkg, sizeof pkg, &pkgSize);
+    if (!pkg[0] && archOut) {
+        long long asz = 0; archOut[0] = 0; findLargestArchive(root, 0, archOut, archLen, &asz);
+        if (archOut[0]) { if (rootOut) snprintf(rootOut, rootLen, "%s", root); return 0; }
+        snprintf(why, whyLen, "Torrent concluído, mas sem .pkg, .zip ou .7z (salvo em %s)", root); return 2;
+    }
     if (!pkg[0]) { snprintf(why, whyLen, "Torrent concluído, mas sem arquivo .pkg (salvo em %s)", root); return 2; }
 
     char cid[40] = ""; uint64_t hdrSize = 0;
@@ -1211,6 +1244,7 @@ static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen) {
     return 0;
 }
 
+static int downloadComp(Dl* d, char* why, int whyLen);   // 2.5.0, mais abaixo (usa downloadRom)
 static int dlWorker(void*) {
     for (;;) {
         Dl* next = nullptr;
@@ -1245,7 +1279,10 @@ static int dlWorker(void*) {
         int result = 3; char path[256]; existingLocalPath(*next, path, sizeof path);
         char why1[140] = "", why2[140] = "";
         const char* torrentSrc = next->url[0] ? next->url : lume_game_pkg_url(next->game);
-        if (isTorrentSource(torrentSrc)) {
+        if (isCompDl(*next)) {
+            // 2.5.0: Loja de compactados: baixa o .zip/.7z, extrai aqui e o PKG de dentro fica pronto para instalar.
+            result = downloadComp(next, why1, sizeof why1);
+        } else if (isTorrentSource(torrentSrc)) {
             // 2.4.1: magnet/.torrent → backend BitTorrent (sem relay, sem pkg-zone, sem Range HTTP).
             result = httpInit() ? downloadTorrent(torrentSrc, next, why1, sizeof why1) : 2;
             if (result == 2 && !why1[0]) snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
@@ -1865,6 +1902,103 @@ static int romWorker(void*) {
     return 0;
 }
 
+// ------------------------------------------------------------------ 2.5.0: Loja de compactados
+static void compProgress(long long done, long long total, const char* name, void* u) {
+    Dl* d = (Dl*)u;
+    SDL_LockMutex(dlMtx);
+    d->got = done; d->total = total; d->speed = 0; d->eta = 0;
+    snprintf(d->note, sizeof d->note, "Extraindo no PS4 (%d%%)%s%s", total > 0 ? (int)(done * 100 / total) : 0, name && *name ? ": " : "", name ? name : "");
+    d->changed = true;
+    SDL_UnlockMutex(dlMtx);
+}
+// Retorno igual ao dos outros downloads: 0 ok (d->file = PKG extraído), 1 cancelado, 2 falha, 3 rede, 5 pausado.
+static int downloadComp(Dl* d, char* why, int whyLen) {
+    char dir[160]; snprintf(dir, sizeof dir, "%s/" COMP_DIR, pkgDir); mkdir(dir, 0777);
+    char path[400]; snprintf(path, sizeof path, "%s/%s", pkgDir, d->file);
+    char part[420]; snprintf(part, sizeof part, "%s.part", path);
+    const char* src = d->url[0] ? d->url : lume_game_pkg_url(d->game);
+    char arch[600]; snprintf(arch, sizeof arch, "%s", path);
+    char torrentRoot[600] = "";
+    int result = 3;
+    if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] compactado ja baixado: %s\n", path); }   // extração anterior falhou: não baixa de novo
+    else if (!httpInit()) { snprintf(why, whyLen, "A rede do PS4 não iniciou (veja o log)"); return 2; }
+    else if (isTorrentSource(src)) {
+        arch[0] = 0;
+        result = downloadTorrent(src, d, why, whyLen, arch, sizeof arch, torrentRoot, sizeof torrentRoot);
+        if (result == 0 && !arch[0]) return 0;   // o torrent já tinha o .pkg solto: downloadTorrent moveu e acertou d->file
+    } else {
+        char relayUrl[1600] = "", relayHeaders[1400] = "";
+        bool relay = lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
+        const char* source = relay ? relayUrl : src;
+        unsigned long attempt = 0;
+        for (;;) {   // mesma retentativa da fila de ROMs: cada queda preserva o .part e continua por Range
+            if (d->cancel || d->pause) break;
+            if (attempt) { SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); d->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
+            int relayStatus = 0;
+            result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+            if (relay && (relayStatus == 409 || relayStatus == 503)) {
+                SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Relay sem sessão; tentando link direto\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
+                relay = false; source = src;
+                result = downloadRom(source, path, d, why, whyLen);
+            }
+            if (result == 5) {
+                if (d->pause || d->cancel) break;
+                snprintf(why, whyLen, "A retomada foi recusada; o parcial foi preservado para nova tentativa");
+                result = 2; break;
+            }
+            if (result != 3 || d->cancel || d->pause) break;
+            if (strstr(why, "Velocidade baixa")) attempt = 0; else attempt++;
+        }
+    }
+    if (d->cancel) return 1;
+    if (d->pause) return 5;
+    if (result != 0) return result;
+
+    // ---- extrair
+    unsigned char mg[6] = {0};
+    { FILE* f = fopen(arch, "rb"); if (f) { if (fread(mg, 1, 6, f) != 6) mg[0] = 0; fclose(f); } }
+    int fmt = lume_comp_formato(mg, 6); bool is7z = fmt == 1, isZip = fmt == 2;
+    if (!is7z && !isZip) {
+        if (!torrentRoot[0]) remove(arch);   // página de erro/arquivo estranho: baixar de novo no Tentar de novo
+        snprintf(why, whyLen, "O arquivo baixado não é .zip nem .7z (o PS4 só extrai esses; .rar extraia no PC)");
+        return 2;
+    }
+    char out[620]; snprintf(out, sizeof out, "%s.extraindo", arch);
+    removeTree(out);   // sobra de uma extração interrompida
+    SDL_LockMutex(dlMtx); d->speed = 0; d->eta = 0; snprintf(d->note, sizeof d->note, "Extraindo no PS4\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
+    char mainF[700] = "", ewhy[300] = "";
+    int n;
+    if (is7z) {
+        LumeExtrair op; memset(&op, 0, sizeof op);
+        op.progress = compProgress; op.user = d; op.cancel = &d->cancel;
+        n = lume_7z_all(arch, out, &op, mainF, sizeof mainF, ewhy, sizeof ewhy);
+    } else n = lume_unzip_all(arch, out, nullptr, nullptr, mainF, sizeof mainF, ewhy, sizeof ewhy, &d->cancel);
+    if (d->cancel) {   // cancelar apaga tudo: extração e o compactado
+        removeTree(out); if (torrentRoot[0]) removeTree(torrentRoot); else remove(arch);
+        return 1;
+    }
+    if (n < 0) { removeTree(out); snprintf(why, whyLen, "Baixou, mas não extraiu: %s", ewhy[0] ? ewhy : "erro desconhecido"); return 2; }
+    char pkg[600] = ""; long long pkgSize = 0;
+    findLargestPkg(out, 0, pkg, sizeof pkg, &pkgSize);
+    if (!pkg[0]) { removeTree(out); snprintf(why, whyLen, "O compactado não tem .pkg dentro (o PS4 só instala PKG). Ficou em %s", arch); return 2; }
+    char cid[40] = ""; uint64_t hdrSize = 0;
+    if (!readPkgHeader(pkg, cid, &hdrSize)) { removeTree(out); snprintf(why, whyLen, "O .pkg de dentro do compactado não é um PKG válido"); return 2; }
+    const char* base = strrchr(pkg, '/'); base = base ? base + 1 : pkg;
+    char dest[400]; snprintf(dest, sizeof dest, "%s/%s", pkgDir, base);
+    if (fileExists(dest)) unlink(dest);
+    if (rename(pkg, dest) != 0) { removeTree(out); snprintf(why, whyLen, "Não consegui mover o PKG para %s (erro %d)", pkgDir, errno); return 2; }
+    printf("[lume] compactado: %d arquivos extraidos, PKG %s\n", n, dest);
+    removeTree(out);
+    if (torrentRoot[0]) removeTree(torrentRoot); else remove(arch);   // libera o espaço: o PKG já está fora
+    SDL_LockMutex(dlMtx);
+    snprintf(d->file, sizeof d->file, "%s", base);
+    if (cid[0]) snprintf(d->contentId, sizeof d->contentId, "%s", cid);
+    d->got = d->total = pkgSize; d->changed = true; dlDirty = 1;
+    d->pause = 0;   // Pausar durante a extração não vale: o item agora é um PKG pronto
+    SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+
 // Jogo da biblioteca que corresponde a uma ROM baixada (-1 = ainda não está na biblioteca).
 static int libGameForRomDl(int game) {
     char p[400] = "";
@@ -1946,6 +2080,7 @@ static void handleAction(int act, int game) {
     Dl* d = dlFind(game);
     char lp[400];
     bool rom = lume_game_is_romdl(game) != 0;
+    bool comp = !rom && lume_game_is_comp(game) != 0;   // 2.5.0: Loja de compactados
     switch (act) {
         case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY:
             // 2.4.7: item que um worker ainda está baixando (ou o sistema instalando)
@@ -1954,7 +2089,7 @@ static void handleAction(int act, int game) {
                 SDL_UnlockMutex(dlMtx); lume_toast("Este download já está em andamento"); return;
             }
             if (!d && !rom) {
-                char nf[320]; makeFileName(game, nf, sizeof nf);
+                char nf[320]; if (comp) compFileName(game, nf, sizeof nf); else makeFileName(game, nf, sizeof nf);
                 for (int qi = 0; qi < nDl; qi++) {
                     const Dl& qd = dls[qi];
                     if (!qd.removed && !strcmp(qd.file, nf) && (qd.state == LUME_DL_QUEUED || qd.state == LUME_DL_DOWNLOADING || qd.state == LUME_DL_PAUSED)) {
@@ -1973,6 +2108,7 @@ static void handleAction(int act, int game) {
                 }
             }
             if (!d) { if (nDl >= 256) break; d = &dls[nDl++]; memset(d, 0, sizeof *d); d->game = game; d->task = -1; snprintf(d->url, sizeof d->url, "%s", lume_game_pkg_url(game)); if (!rom) makeFileName(game, d->file, sizeof d->file); }
+            if (comp) compFileName(game, d->file, sizeof d->file); // de novo no Tentar de novo (depois de extrair, file é o PKG)
             else if (!d->url[0]) snprintf(d->url, sizeof d->url, "%s", lume_game_pkg_url(game));
             if (rom) romDest(game, d->file, sizeof d->file); // de novo no Tentar de novo (a extração pode ter mudado o caminho)
             d->state = LUME_DL_QUEUED; d->onDisk = false; d->cancel = 0; d->pause = 0; snprintf(d->note, sizeof d->note, rom ? "Aguardando na fila de ROMs" : "Aguardando na fila"); d->changed = true; break;

@@ -114,10 +114,11 @@ try{
     item(5,{loja:'roms',console:'snes',codigo:'',arquivo:'Rom Teste.sfc',link:'https://example.com/Rom%20Teste.sfc',fonte:'link',capa:'https://example.com/c.webp'}),
     item(6,{loja:'compactados',formato:'7z',arquivo:'Jogo Teste 6.7z'}),
     item(7,{tipo:'emulador',nome:'Emulador Teste'}),
+    item(8,{loja:'compactados',formato:'rar',arquivo:'Jogo Teste 8.rar'}),
   ]}});
   step('dono publica a lista com todos os tipos',r.status===200&&r.data.versao===5,r.data);
   r=await call('GET','/catalog/ps4/estado.json');
-  step('PS4: estado diz a versão e as listas',r.status===200&&r.data.versao===5&&r.data.listas.includes('roms')&&!r.data.listas.includes('compactados'),r.data);
+  step('PS4: estado diz a versão e as listas',r.status===200&&r.data.versao===5&&r.data.listas.includes('roms')&&r.data.listas.includes('compactados'),r.data);
   const lista=async n=>(await call('GET','/catalog/ps4/'+n+'.json')).data;
   const jogos=await lista('jogos'),upd=await lista('atualizacoes'),dlc=await lista('dlc'),ps2=await lista('ps2'),roms=await lista('roms'),emu=await lista('emuladores');
   const um=(f,n)=>Object.values(f.DATA||{})[n||0]||{};
@@ -125,7 +126,9 @@ try{
   step('PS4 atualizações e DLC em listas separadas',Object.keys(upd.DATA).length===1&&um(upd).version==='1.05'&&Object.keys(dlc.DATA).length===1,{upd,dlc});
   step('PS4 PS2 em PKG na lista ps2',Object.keys(ps2.DATA).length===1&&um(ps2).title_id==='SLUS99999',ps2);
   step('PS4 ROMs com console e nome do arquivo (capa webp fica de fora: o PS4 não abre)',Object.keys(roms.DATA)[0]==='https://example.com/Rom%20Teste.sfc'&&um(roms).console==='snes'&&um(roms).file==='Rom Teste.sfc'&&!('cover_url' in um(roms)),roms);
-  step('PS4 emuladores separados; compactado não vai para nenhuma lista do PS4',Object.keys(emu.DATA).length===1&&!JSON.stringify([jogos,upd,dlc,ps2,roms,emu]).includes('Jogo Teste 6'),emu);
+  const comp=await lista('compactados');
+  step('PS4 emuladores separados; compactado só na lista compactados',Object.keys(emu.DATA).length===1&&!JSON.stringify([jogos,upd,dlc,ps2,roms,emu]).includes('Jogo Teste 6'),emu);
+  step('PS4 compactados: .7z com nome do arquivo e código; .rar fica de fora (o PS4 não abre)',Object.keys(comp.DATA).length===1&&um(comp).name==='Jogo Teste 6'&&um(comp).file==='Jogo Teste 6.7z'&&um(comp).title_id==='CUSA99996',comp);
   r=await call('GET','/catalog/ps4/nada.json');
   step('PS4: lista desconhecida 404',r.status===404,r.status);
   r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:5,itens:[]}});

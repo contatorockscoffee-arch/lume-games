@@ -33,11 +33,11 @@ int main(void) {
     int temRoms = 0, temCompactados = 0;
     for (int i = 0; i < LUME_OFICIAL_N; i++) {
         if (strcmp(LUME_OFICIAL_LISTAS[i].nome, "roms") == 0 && LUME_OFICIAL_LISTAS[i].kind == LUME_FEED_ROMS) temRoms = 1;
-        if (strcmp(LUME_OFICIAL_LISTAS[i].nome, "compactados") == 0) temCompactados = 1;
+        if (strcmp(LUME_OFICIAL_LISTAS[i].nome, "compactados") == 0 && LUME_OFICIAL_LISTAS[i].kind == LUME_FEED_COMP) temCompactados = 1;
     }
     CONFERE(temRoms, "ROMs vão para a fila de ROMs");
-    CONFERE(!temCompactados, "compactados ainda não entram no PS4");
-    CONFERE(LUME_OFICIAL_N == 10, "as 10 listas do servidor (cloud/catalogo.js FEEDS_PS4)");
+    CONFERE(temCompactados, "2.5.0: compactados vão para a Loja de compactados");
+    CONFERE(LUME_OFICIAL_N == 11, "as 11 listas do servidor (cloud/catalogo.js FEEDS_PS4)");
 
     if (falhas) { printf("%d falha(s)\n", falhas); return 1; }
     printf("test_oficial: ok\n");
