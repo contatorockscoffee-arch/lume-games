@@ -405,7 +405,8 @@ static int readStreams(Br* b, Streams7* s, char* why, int whyLen) {
         } else brSkip(b, brNum(b));
         id = br8(b);
     }
-    return b->err ? (SZ_ERR("7z: cabeçalho cortado"), -1) : 0;
+    if (b->err) { SZ_ERR("7z: cabeçalho cortado"); return -1; }
+    return 0;
 }
 
 // ------------------------------------------------------------------ decodificar um folder
@@ -498,7 +499,7 @@ static int decodeFolder(FILE* fp, const uint8_t* mem, size_t memLen, const Strea
                 if (cancel && *cancel) { SZ_ERR("Cancelado"); r = -1; break; }
                 unsigned ctl = inByte(&in);
                 if (in.eof) { SZ_ERR("O .7z está incompleto"); r = -1; break; }
-                if (ctl == 0) { r = w.total == outSize ? 0 : (SZ_ERR("O .7z está corrompido"), -1); break; }
+                if (ctl == 0) { if (w.total == outSize) r = 0; else { SZ_ERR("O .7z está corrompido"); r = -1; } break; }
                 if (ctl == 1 || ctl == 2) {   // bloco sem compressão
                     if (ctl == 1) { w.pos = w.flushed = 0; w.full = 0; needDictReset = 0; }   // (o que já saiu já foi gravado)
                     else if (needDictReset) { SZ_ERR("O .7z está corrompido"); r = -1; break; }
@@ -597,7 +598,8 @@ static int readFiles(Br* b, Arch7* a, char* why, int whyLen) {
         }
     }
     free(empty); free(emptyFile);
-    return b->err ? (SZ_ERR("7z: cabeçalho cortado"), -1) : 0;
+    if (b->err) { SZ_ERR("7z: cabeçalho cortado"); return -1; }
+    return 0;
 }
 
 typedef struct { uint8_t* p; size_t n, cap; } MemOut;

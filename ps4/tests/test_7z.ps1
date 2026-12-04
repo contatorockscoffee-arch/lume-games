@@ -5,7 +5,7 @@ $env:PATH = "C:\Program Files\LLVM\bin;C:\Program Files\7-Zip;$env:PATH"
 $t = Join-Path $env:RUNNER_TEMP 'teste-7z'
 if (Test-Path $t) { Remove-Item -Recurse -Force $t }
 New-Item -ItemType Directory -Force $t | Out-Null
-clang ps4/tests/test_7z.c -O2 -o "$t\test_7z.exe"
+clang ps4/tests/test_7z.c -O2 -D_CRT_SECURE_NO_WARNINGS -Wno-deprecated-declarations -o "$t\test_7z.exe"
 if ($LASTEXITCODE -ne 0) { throw 'teste do 7z não compilou' }
 
 # ---- arquivos originais
