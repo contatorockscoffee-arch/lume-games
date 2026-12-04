@@ -8,7 +8,18 @@
 #include <sys/stat.h>
 #ifdef _WIN32   // só para o teste no Windows (ps4/tests/test_7z.c)
 #include <direct.h>
-#define mkdir(p, m) _mkdir(p)
+#include <wchar.h>
+// No PS4 os nomes são UTF-8 direto; no Windows o fopen comum lê como ANSI, então converte para UTF-16.
+__declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned, unsigned long, const char*, int, wchar_t*, int);
+static const wchar_t* w7(const char* s, wchar_t* b) { if (!MultiByteToWideChar(65001, 0, s, -1, b, 1024)) b[0] = 0; return b; }
+static FILE* fopen7(const char* p, const char* m) { wchar_t a[1024], b[8]; w7(m, b); return _wfopen(w7(p, a), b); }
+static int remove7(const char* p) { wchar_t a[1024]; return _wremove(w7(p, a)); }
+static int rename7(const char* p, const char* q) { wchar_t a[1024], b[1024]; return _wrename(w7(p, a), w7(q, b)); }
+static int mkdir7(const char* p) { wchar_t a[1024]; return _wmkdir(w7(p, a)); }
+#define fopen fopen7
+#define remove remove7
+#define rename rename7
+#define mkdir(p, m) mkdir7(p)
 #define strcasecmp _stricmp
 #define strdup _strdup
 #define fseeko _fseeki64
