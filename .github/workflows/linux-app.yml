@@ -50,7 +50,10 @@ jobs:
             xwd -root -display :9 | convert xwd:- "$RUNNER_TEMP/fotos/lume-$tela.png" || true
             sudo kill $app 2>/dev/null || true; sleep 1; sudo pkill -f /app0/lume || true
             kill $xv 2>/dev/null || true; sleep 1
-            echo "=== $tela"; tail -n 25 "$RUNNER_TEMP/fotos/log-$tela.txt"
+            # o log guardado fica sem endereços (nada de catálogo em log público)
+            grep -v -E 'https?://' "$RUNNER_TEMP/fotos/log-$tela.txt" > "$RUNNER_TEMP/fotos/log.tmp" || true
+            mv "$RUNNER_TEMP/fotos/log.tmp" "$RUNNER_TEMP/fotos/log-$tela.txt"
+            echo "=== $tela"; grep -E '^\[linux\]' "$RUNNER_TEMP/fotos/log-$tela.txt" | head -n 20
           done
           ls -la "$RUNNER_TEMP/fotos"
           test -s "$RUNNER_TEMP/fotos/lume-800x600.png"
