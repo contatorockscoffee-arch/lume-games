@@ -45,8 +45,32 @@ jobs:
           make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DEFCONFIG="$RUNNER_TEMP/lume_diag_defconfig" defconfig
 
       - name: Compilar (a primeira vez leva mais de uma hora)
+        shell: bash
         # HOSTCC em C11: o gcc novo do runner usa C23 por padrão e o m4 1.4.19 (ferramenta do host) não compila assim.
-        run: make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" HOSTCC="gcc -std=gnu11" -j"$(nproc)"
+        # A saída vai para um arquivo: o log da tela é cortado e perdia o erro. Se falhar, mostra os erros e o fim do log.
+        run: |
+          # espaço em disco: o Buildroot com toolchain e kernel passa de 10 GB
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h "$RUNNER_TEMP"
+          log="$RUNNER_TEMP/build.log"
+          if ! make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" HOSTCC="gcc -std=gnu11" -j"$(nproc)" > "$log" 2>&1; then
+            echo "=== linhas de erro"
+            grep -nE '\*\*\*|error:|Error [0-9]|No space|Killed|cannot' "$log" | head -n 60 || true
+            echo "=== fim do log"
+            tail -n 80 "$log"
+            df -h "$RUNNER_TEMP"
+            exit 1
+          fi
+          df -h "$RUNNER_TEMP"
+
+      - name: Guardar o log da compilação
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lume-build-log
+          path: ${{ runner.temp }}/build.log
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Conferir o resultado
         run: |
