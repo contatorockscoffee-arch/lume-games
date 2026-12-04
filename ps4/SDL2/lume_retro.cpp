@@ -19,6 +19,9 @@
 #include <orbis/Pad.h>
 #include <orbis/AudioOut.h>
 #include <orbis/UserService.h>
+#ifdef LUME_LINUX
+#include "lume_linux_tela.h"   // linux/app/compat
+#endif
 
 #include "libretro.h"
 #include "lume_core.h"
@@ -1998,7 +2001,11 @@ static void presentBuffer(int idx) {
       if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; lastDw = -1; } // desligou: limpa o canto no próximo quadro
       if (hud) hudOnTarget(dst, stride, hud); }
     if (direct) { if (SDL_MUSTLOCK(ws)) SDL_UnlockSurface(ws); }
+#ifdef LUME_LINUX
+    else lume_linux_blit(stageSurf, ws);   // tela de qualquer tamanho (linux/app)
+#else
     else SDL_BlitSurface(stageSurf, nullptr, ws, nullptr);
+#endif
     uint64_t u0 = SDL_GetPerformanceCounter();
     SDL_UpdateWindowSurface(gameWin);
     uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;

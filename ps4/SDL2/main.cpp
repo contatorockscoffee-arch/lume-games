@@ -35,6 +35,9 @@
 #include <orbis/ImeDialog.h>
 #include <orbis/CommonDialog.h>
 #include <orbis/SystemService.h>
+#ifdef LUME_LINUX
+#include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
+#endif
 
 #include "lume_core.h"
 #include "lume_png.h"
@@ -2577,7 +2580,11 @@ static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw() {
     SDL_Surface* ws = SDL_GetWindowSurface(window);
+#ifdef LUME_LINUX
+    if (ws) { lume_linux_blit(frame, ws); SDL_UpdateWindowSurface(window); }   // tela de qualquer tamanho (linux/app)
+#else
     if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
+#endif
 }
 static void present() { lume_render(); presentRaw(); }
 
@@ -2789,7 +2796,11 @@ int main(int, char**) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
+#ifdef LUME_LINUX
+    window = lume_linux_create_window(FRAME_WIDTH, FRAME_HEIGHT);
+#else
     window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
+#endif
     if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
     mtx = SDL_CreateMutex();
 

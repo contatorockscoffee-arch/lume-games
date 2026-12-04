@@ -104,12 +104,32 @@ Regras do repositório (`CLAUDE.md`): mudança por PR, nada publicado fora dos w
 | `buildroot/post-build.sh` | menu de boot e permissões |
 | `tests/test-linux-config.sh` | testa a montagem da configuração sem rede, com dados inventados; roda no workflow |
 
-Buildroot fixado na tag `2025.02`. O Buildroot oficial não tem RetroArch nem cores libretro: eles entram na próxima etapa como pacotes nossos.
+Buildroot fixado na tag `2025.02`. O Buildroot oficial não tem os cores libretro: eles entram como pacotes nossos. **Não usamos RetroArch**: o próprio Lume carrega os cores (`ps4/SDL2/lume_retro.cpp`), como no PS4.
+
+## Lume no Linux (`linux/app`, em andamento)
+
+O app é o **mesmo código do PS4** (`ps4/SDL2`), sem cópia. A pasta `linux/app/compat` traz cabeçalhos com os nomes do PS4 (`<orbis/Pad.h>` etc.)
+e `orbis_linux.cpp`, que faz cada função do PS4 com o equivalente no Linux:
+
+| No PS4 | No Linux |
+|---|---|
+| `scePad` (controle) | SDL GameController, até 4 controles; teclado no jogador 1 (setas, Enter = ✕, Esc = ○, A = □, S = △, Q/W = L1/R1, 1/2 = L2/R2, Tab = Options) |
+| `sceAudioOut` (som) | ALSA no dispositivo `default`, que o `lume-audio` aponta para a P2 ou o HDMI |
+| `sceHttp` (downloads) | libcurl, lido aos pedaços como no PS4 (Range e `.part` continuam valendo) |
+| cores `.prx` | bibliotecas `.so` dos cores, abertas com `dlopen` (o mesmo caminho `/app0/sce_module/lume_<core>.prx`) |
+| tela 1920x1080 | o Lume desenha em 1080p e a imagem é ajustada a qualquer tela, sem esticar (`lume_linux_tela.h`) |
+| instalar PKG, teclado do sistema, abrir outro app | não existem no Linux: devolvem erro e o Lume avisa |
+
+O código do PS4 só ganhou `#ifdef LUME_LINUX` na tela (`main.cpp` e `lume_retro.cpp`); no PS4 nada muda.
+As pastas são as do PS4: o app fica em `/app0` (`lume`, `assets/`, `sce_module/`) e os dados em `/data`.
+
+**Compilar:** GitHub > Actions > **Linux - compilar o Lume** (roda sozinho em PR que mexe em `linux/app` ou `ps4/SDL2`). Ele confere que não há
+instrução AVX e abre o Lume sem rede numa tela virtual em 800x600, 1360x768 e 1920x1080; as fotos ficam em **Artifacts** (`lume-linux-telas`).
 
 ## Próximas etapas
 
 1. Testar controles (Xbox/PS3/PS4) no USB: no relatório de 04/12 só havia mouse e teclado.
-2. RetroArch na imagem, compilado com `-march=x86-64-v2 -mtune=ivybridge`, e medir os consoles da tabela "Consoles que dá para colocar", começando por PS1 e N64.
-3. Driver da GeForce: medir N64/PSP com `nouveau` e com o NVIDIA 390 e ficar com o melhor.
-4. Portar o Lume do PS4 (`ps4/SDL2`) para Linux x86_64, com a interface ajustável a qualquer resolução e formato (800x600 4:3 até 1080p 16:9) e Configurações de tela e som.
+2. Cores libretro compilados com `-march=x86-64-v2 -mtune=ivybridge` (PS1 e N64 primeiro) e medidos dentro do Lume, seguindo a tabela "Consoles que dá para colocar".
+3. Driver da GeForce: medir N64/PSP com `nouveau` e com o NVIDIA 390 e ficar com o melhor. N64, PSP e Dreamcast desenham com OpenGL: o Lume precisa ganhar suporte a core com aceleração de vídeo (`RETRO_ENVIRONMENT_SET_HW_RENDER`), que o PS4 não tinha.
+4. Terminar o Lume no Linux (`linux/app`): entrar na imagem do Buildroot, abrir sozinho no boot e ter a interface ajustável a qualquer resolução e formato (800x600 4:3 até 1080p 16:9) e Configurações de tela e som.
 5. Instalador no disco e segundo disco de ROMs.
