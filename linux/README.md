@@ -30,6 +30,25 @@ lume-diag-report
 - O dropbear gera as chaves do servidor a cada boot, então o SSH avisa que a identidade mudou: use `-o UserKnownHostsFile=/dev/null`.
 - Esta imagem é só para a bancada: SSH como root fica na rede local e some quando o Lume entrar.
 
+## Retomar em outro computador
+
+Tudo o que importa está neste repositório, na branch `linux-diagnostico` (ou no `main`, depois do merge). Para continuar de outra máquina:
+
+1. `git clone https://github.com/contatorockscoffee-arch/lume-games.git`, depois `git checkout linux-diagnostico` (se ainda não estiver no `main`).
+2. Baixe a imagem em GitHub > Actions > **Linux - gerar imagem de diagnóstico** > execução mais recente > **Artifacts** (`lume-diag-imagem`, vale 14 dias; precisa estar logado no GitHub).
+3. **A chave privada tem que estar no computador de onde se conecta.** Ela foi criada no PC original (`%USERPROFILE%\.ssh\lume_diag`) e não está no GitHub.
+   Copie esse arquivo por pendrive para `%USERPROFILE%\.ssh\lume_diag` do outro computador (não envie por e-mail nem nuvem).
+   Sem ela, é preciso gerar outro par (`ssh-keygen -t ed25519 -f lume_diag -C lume-diag`), trocar `buildroot/overlay/root/.ssh/authorized_keys` pela nova pública e gerar a imagem de novo (mais de uma hora).
+4. **O computador que conecta tem que estar na mesma rede do mini PC** (o mesmo roteador, por cabo ou Wi-Fi). O IP da tela é de rede local e não é alcançável de fora.
+   Se o roteador isola os aparelhos entre si (rede de convidados), o SSH não chega. Fora da mesma rede só com uma VPN (por exemplo Tailscale), que não está configurada.
+5. Conectar (PowerShell):
+   ```
+   ssh -i $env:USERPROFILE\.ssh\lume_diag -o UserKnownHostsFile=NUL -o StrictHostKeyChecking=no root@<IP da tela>
+   ```
+6. Rodar `lume-diag-report` e guardar a saída: ela decide as próximas etapas.
+
+Regras do repositório (`CLAUDE.md`): mudança por PR, nada publicado fora dos workflows, não mexer na `LUME_SIGNING_KEY` nem em `catalogs/`.
+
 ## Como a imagem é montada
 
 | Arquivo | Para quê |
