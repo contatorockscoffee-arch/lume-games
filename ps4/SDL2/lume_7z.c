@@ -367,9 +367,9 @@ static int readStreams(Br* b, Streams7* s, char* why, int whyLen) {
         id = br8(b);
     }
     // sub-streams: um por arquivo (padrão: um por folder)
-    size_t total = 0;
+    size_t total = 0; int hadSub = 0;
     if (id == K_SUBSTREAMS) {
-        id = br8(b);
+        hadSub = 1; id = br8(b);
         if (id == K_NUMUNPACK) { for (size_t i = 0; i < s->nFolders; i++) { s->f[i].nSub = brNum(b); if (s->f[i].nSub > (1u << 24)) { SZ_ERR("7z: cabeçalho inválido"); return -1; } } id = br8(b); }
     }
     for (size_t i = 0; i < s->nFolders; i++) total += (size_t)s->f[i].nSub;
@@ -405,6 +405,7 @@ static int readStreams(Br* b, Streams7* s, char* why, int whyLen) {
         } else brSkip(b, brNum(b));
         id = br8(b);
     }
+    if (hadSub && br8(b) != K_END) b->err = 1;   // o fim do SubStreamsInfo e depois o fim do StreamsInfo
     if (b->err) { SZ_ERR("7z: cabeçalho cortado"); return -1; }
     return 0;
 }
