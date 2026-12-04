@@ -123,7 +123,8 @@ const downloadOne=downloadDesktop;
 downloadDesktop=async function(item,file){
   // 2.9.7: a caixa "Extrair ao terminar o download" do painel (compactados-ui.js) decide; sem ela, a preferência.
   // Lido antes de qualquer await: o painel fecha logo depois do clique.
-  const extrair=typeof window.lumeDeveExtrair==='function'?window.lumeDeveExtrair(item,file):preferences.autoExtract!==false;
+  // Sem o compactados-ui.js não extrai nada: extrair é só da Loja de compactados (ROM e PKG ficam como vieram).
+  const extrair=typeof window.lumeDeveExtrair==='function'?window.lumeDeveExtrair(item,file):false;
   // Torrent não passa pelo download direto: o motor de torrent extrai quando terminar.
   if(/^magnet:\?/i.test(String(file?.url||'')))return downloadOne(item,file,{extrair});
   let names;

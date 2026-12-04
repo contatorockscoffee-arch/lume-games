@@ -36,12 +36,11 @@
   document.getElementById('detailsDialog')?.addEventListener('close',()=>setTimeout(()=>{escolha=null},0));
 
   // true/false = extrair este download. Fora do painel (fila em lote, retomada) vale a preferência geral.
+  // Regra: SÓ item da Loja de compactados extrai, por download direto ou torrent.
+  // ROM nunca extrai (o emulador abre o .zip/.7z como veio) e Loja PKG também não.
   window.lumeDeveExtrair=function(item,file){
-    const quer=escolha?escolha.extrair:padrao();
-    if(!quer)return false;
-    const magnet=/^magnet:\?/i.test(String(file?.url||''));
-    // Torrent só extrai item da Loja de compactados (PKG e ROM por torrent ficam como vieram).
-    return magnet?ehDaLojaCompactados(item):true;
+    if(!ehDaLojaCompactados(item))return false;
+    return escolha?escolha.extrair:padrao();
   };
   window.lumeCompactadosUi={ehDaLojaCompactados,get escolha(){return escolha}};
 })();

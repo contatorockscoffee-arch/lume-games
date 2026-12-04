@@ -200,6 +200,24 @@ const f=(name,url)=>url?{name,url}:{name};
     assert.strictEqual(p.ctx.window.lumeDeveExtrair(pkg,pkg.files[0]),false);
     assert.strictEqual(p.ctx.window.lumeDeveExtrair(rom,rom.files[0]),false);
   });
+  await caso('download direto: ROM e Loja PKG nunca extraem, nem com a preferência ligada',()=>{
+    const p=painel({autoExtract:true});
+    const rom={...item(f('Rom Teste.zip','https://example.com/Rom%20Teste.zip')),kind:'rom'};
+    const rom7z={...item(f('Rom Teste.7z','https://example.com/Rom%20Teste.7z')),kind:'rom'};
+    const pkg=item(f('Jogo Teste.pkg','https://example.com/Jogo%20Teste.pkg'));
+    const zip=item(f('Jogo Teste.zip','https://example.com/Jogo%20Teste.zip'));
+    p.ctx.state.items=[rom,rom7z,pkg,zip];
+    for(const it of [rom,rom7z,pkg]){
+      p.ctx.openDetails(it.id);
+      assert.strictEqual(p.ctx.window.lumeDeveExtrair(it,it.files[0]),false,it.files[0].name);
+      p.fechar();
+    }
+    assert.strictEqual(p.ctx.window.lumeDeveExtrair(zip,zip.files[0]),true,'compactado da loja extrai');
+  });
+  await caso('sem o compactados-ui.js o download direto não extrai nada',()=>{
+    const corpo=fs.readFileSync(path.join(__dirname,'..','app','catalog-tools.js'),'utf8');
+    assert.ok(/lumeDeveExtrair\(item,file\):false;/.test(corpo),'o padrão sem a regra é não extrair');
+  });
 
   console.log('\nLigações no app');
   const app=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
