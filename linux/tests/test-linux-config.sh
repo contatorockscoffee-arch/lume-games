@@ -260,6 +260,10 @@ if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     for esperado in 'som=1 res=7 formato=1 falta=-1 nulo=-1' '1024x768 -> 1 1024x768' 'Automática -> 0 0x0' 'fit 800x600 -> 0,75 800x450'; do
         grep -qxF "$esperado" "$T/config-tela.out" && ok "tela: $esperado" || { falha "tela: faltou '$esperado'"; cat "$T/config-tela.out"; }
     done
+    # SIGTERM (killall lume) tem que fechar o Lume de verdade, senão o S95lume abre um segundo
+    cc -I "$REPO/linux/app/compat" -o "$T/fechar" "$REPO/linux/tests/fechar/teste-fechar.c" $(pkg-config --cflags --libs sdl2) || falha "teste-fechar não compilou"
+    O=$("$T/fechar" | tr '\n' ' ')
+    [ "$O" = "antes=0 emulador=1 depois=1 " ] && ok "SIGTERM fecha o Lume (menu e emulador)" || falha "SIGTERM não fecha o Lume: $O"
 else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi
