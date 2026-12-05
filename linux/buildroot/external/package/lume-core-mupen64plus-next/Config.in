@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LUME_CORE_MUPEN64PLUS_NEXT
+	bool "lume-core-mupen64plus-next (Nintendo 64)"
+	depends on BR2_PACKAGE_LUME
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	help
+	  Core libretro Mupen64Plus-Next (Nintendo 64), com o GLideN64 em
+	  OpenGL ES 3 (a placa de vídeo, pelo Mesa), instalado como
+	  /app0/sce_module/lume_mupen64plus_next.prx. O Lume empresta a placa
+	  ao core (linux/app/compat/lume_linux_gl.h).

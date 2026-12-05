@@ -296,6 +296,24 @@ else
     echo "aviso: sem compilador C, teste do controle pela rede pulado"
 fi
 
+# --- placa de vídeo (OpenGL ES) para os emuladores que desenham com ela (N64) ---
+# Roda com LUME_TESTE_GL=1 (linux-app.yml, que instala o Mesa por software); sem isso, só as checagens do código.
+grep -q 'case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar(' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'data = lume_gl_ler(&w, &h, &pitch);' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && grep -q 'lume_gl_thread_inicio(av.geometry.max_width, av.geometry.max_height)' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'lume_gl_antes_de_fechar();' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && ok "Lume empresta a placa de vídeo ao emulador (SET_HW_RENDER)" || falha "lume_retro.cpp sem a placa de vídeo para os emuladores"
+grep -q '"n64|v64|z64|zip", K_MUPEN' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q '{"Mupen64Plus-Next", "mupen64plus_next", "mupen64plus_next"}' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && tem "BR2_PACKAGE_LUME_CORE_MUPEN64PLUS_NEXT=y" && grep -q 'FORCE_GLES3=1' "$EXT/package/lume-core-mupen64plus-next/lume-core-mupen64plus-next.mk" \
+    && ok "Nintendo 64 (Mupen64Plus-Next em OpenGL ES 3) na imagem" || falha "Nintendo 64 fora do Lume ou da imagem"
+if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
+    if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/vendor/cores/include" -o "$T/gl" "$REPO/linux/tests/gl/teste-gl.c" -ldl; then
+        O=$(LIBGL_ALWAYS_SOFTWARE=1 "$T/gl" 2>&1 | grep -v '^\[gl\]' | tr '\n' ' ')
+        [ "$O" = "opengl_pc=0 aceitou=1 callbacks=1 thread=1 resets=1 quadro=16x8 pitch=64 cima=FF204080 baixo=FFFF0000 destroys=1 ativo=0 " ] \
+            && ok "quadro da placa de vídeo chega certo ao Lume (cores e de cima para baixo)" || falha "placa de vídeo: $O"
+    else falha "teste-gl não compilou"; fi
+else
+    echo "aviso: sem LUME_TESTE_GL=1 (Mesa), teste da placa de vídeo pulado"
+fi
+
 # --- disco: imagem gravada direto no SSD (1 GB) cresce para o disco inteiro; já cheio, não mexe ---
 CD="$REPO/linux/buildroot/overlay/usr/bin/lume-crescer-disco"
 if [ "$(uname -s)" = Linux ]; then
