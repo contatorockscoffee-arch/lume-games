@@ -16,9 +16,10 @@
     configuracoes:{page:'#settingsPage',tab:'configuracoes'},
     ftp:{page:'#ftpPage',tab:''},
     remoteplay:{page:'#rpPage',tab:''},
-    comunidade:{page:'#communityPage',tab:'comunidade'}
+    comunidade:{page:'#communityPage',tab:'comunidade'},
+    admin:{page:'#adminPage',tab:'admin'}   // 2.9.7: Administração do catálogo (só modo dono, admin-ui.js)
   };
-  const PAGES=['#inicio','#retroPage','#contentPage','#favoritesPage','#ftpPage','#rpPage','#communityPage','#downloadsPage','#settingsPage'];
+  const PAGES=['#inicio','#retroPage','#contentPage','#favoritesPage','#ftpPage','#rpPage','#communityPage','#downloadsPage','#settingsPage','#adminPage'];
   const SEARCHES=['#searchInput','#contentSearch','#retroSearch'];
   let current='loja',lastNonEmu='loja';
   const listeners=[];

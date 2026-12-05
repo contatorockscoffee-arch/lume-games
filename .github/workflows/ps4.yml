@@ -105,6 +105,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado não compilou' }
           & "$t\test_estados.exe"
           if ($LASTEXITCODE -ne 0) { throw 'teste dos espaços de estado falhou' }
+          clang ps4/tests/test_velocidade.c -I ps4/SDL2 -o "$t\test_velocidade.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade não compilou' }
+          & "$t\test_velocidade.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da velocidade falhou' }
+          clang ps4/tests/test_oficial.c -I ps4/SDL2 -o "$t\test_oficial.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial não compilou' }
+          & "$t\test_oficial.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste do catálogo oficial falhou' }
+          clang ps4/tests/test_compactados.c -I ps4/SDL2 -o "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados não compilou' }
+          & "$t\test_compactados.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'teste da Loja de compactados falhou' }
+
+      - name: Extrator de .7z (Loja de compactados) com .7z de verdade
+        shell: pwsh
+        run: ./ps4/tests/test_7z.ps1
 
       - name: Compilar o PKG completo
         shell: pwsh

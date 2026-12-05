@@ -3,7 +3,7 @@
 // pré-visualização para PC (preview/, compilado em WebAssembly).
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
-#define LUME_VERSION_STR "2.4.8"
+#define LUME_VERSION_STR "2.4.9"
 // Build completa sobre a base de emulação 2.2.2 do Cláudio.
 // Mantém a tela/núcleo de emulação e reativa Loja, Games, ROMs e Downloads.
 #define LUME_CLEAN_BUILD 0
@@ -48,6 +48,8 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
 // na ordem em que os cards aparecem. ids de 0 a LUME_SYS_MAX-1.
 #define LUME_SYS_MAX 64
+// 2.5.0: máximo de itens (catálogo + listas de ROMs + biblioteca). Era 16384; o catálogo oficial não tem limite de links.
+#define LUME_GAME_CAP 131072
 // name: "Super Nintendo"; label: "SUPER NINTENDO"; shortName: "SNES" (selo); rgb: 0xRRGGBB;
 // coreName: "Snes9x 2010" (nullptr = console desligado, sem card); folder: pasta mostrada ao usuário ("snes").
 void lume_register_system(int sys, const char* name, const char* label, const char* shortName, uint32_t rgb,
@@ -82,14 +84,16 @@ enum {
     LUME_FEED_FAST = 8,  // catálogo rápido separado; itens continuam sendo PKG de PS4
     LUME_FEED_DLC = 9,   // conteúdo adicional; aparece como DLC, sem misturar com jogos
     LUME_FEED_PATCH = 10, // atualizações/patches; aparecem como Patch
-    LUME_FEED_THEMES = 11 // temas oficiais; aparecem no filtro Temas
+    LUME_FEED_THEMES = 11, // temas oficiais; aparecem no filtro Temas
+    LUME_FEED_COMP = 12   // 2.5.0: Loja de compactados (.zip/.7z de PS4): baixa, extrai no PS4 e o PKG vai para a fila de instalação
 };
 // Listas de ROMs: descobre o console de um item (campo "console" e/ou nome do arquivo). -1 = ignorar o item.
 // Sem resolvedor, o núcleo compara "console" com a pasta, o nome e a sigla registrados.
 void        lume_set_rom_resolver(int (*fn)(const char* console, const char* file));
 int         lume_feed_skipped(void);                // itens da última lista de ROMs ignorados (console desconhecido)
 int         lume_game_is_romdl(int index);          // 1 = item de lista de ROMs (fila de ROMs, não de PKG)
-const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs)
+const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs ou compactado)
+int         lume_game_is_comp(int index);           // 2.5.0: 1 = item da Loja de compactados (extrai depois de baixar)
 void        lume_lists_info(const char* text);      // texto da linha "Listas de ROMs" em Configurações
 void        lume_begin_catalog(void);
 int         lume_add_feed(const char* json, int len, int kind);   // retorna itens adicionados

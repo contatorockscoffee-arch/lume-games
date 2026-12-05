@@ -52,6 +52,7 @@
       <button id="openRetro" class="nav-link" type="button" data-view="emuladores" tabindex="-1">Emuladores</button>
       <button id="openCommunity" class="nav-link" type="button" data-view="comunidade" tabindex="-1">Comunidade <span id="communityBadge" class="nav-badge" hidden></span></button>
       <button id="openSettings" class="nav-link" type="button" data-view="configuracoes" tabindex="-1">Configurações</button>
+      <button id="openAdmin" class="nav-link owner-only" type="button" data-view="admin" tabindex="-1">Administração</button>
       <span class="shoulder" aria-hidden="true" title="R1 no controle · Ctrl+Tab no teclado">R1</span>
     </nav>
     <div class="top-actions">
@@ -329,6 +330,7 @@
     <p class="rp-legal">Imagem e controle pelo motor do <strong>chiaki-ng 1.10.1</strong> (software livre, licença GNU AGPL-3.0), incluído sem alterações. <button type="button" id="rpLicense" class="link-button">Licença e código-fonte</button></p>
   </section>
 
+  <section id="adminPage" class="library-section admin-page" aria-labelledby="adminHeading" hidden></section>
   <section id="settingsPage" class="library-section settings-page" aria-labelledby="settingsHeading" hidden>
     <div class="section-heading">
       <div><span class="kicker">CONFIGURAÇÕES</span><h2 id="settingsHeading">Configurações</h2><p class="item-count">Direcional ou setas: cima/baixo anda na coluna, esquerda/direita troca de coluna.</p></div>
@@ -679,7 +681,7 @@
         <button type="button" id="exportPs4Catalog" class="ps4-button focusable">Exportar lista PKG do PS4</button>
         <p class="item-count">A lista do PS4 inclui somente os arquivos .pkg das fontes do GitHub.</p>
       </section>
-      <label class="settings-check"><input id="autoExtract" type="checkbox" checked> Extrair arquivos automaticamente após baixar no PC</label>
+      <label class="settings-check"><input id="autoExtract" type="checkbox" checked> Extrair automaticamente o que vier da Loja de compactados (ROMs e Loja PKG nunca são extraídas)</label>
       <section class="source-settings" aria-labelledby="downloadFolderHeading">
         <h3 id="downloadFolderHeading">Downloads no computador</h3>
         <p class="item-count">Escolha onde os PKG e arquivos extraídos serão salvos. A fila usa esta pasta mesmo após reiniciar o Lume Homebrew.</p>
@@ -737,6 +739,7 @@
     </div>
   </dialog>
   <script src="archive-volumes.js"></script>
+  <script src="compactados.js"></script>
   <script src="agrupamento-codigo.js"></script>
   <script src="app.js"></script>
   <script src="downloads.js"></script>
@@ -745,7 +748,10 @@
   <script src="catalog-json.js"></script>
   <script src="catalog-platforms.js"></script>
   <script src="default-sources.js"></script>
+  <script src="consoles-loja.js"></script>
   <script src="catalog-sources.js"></script>
+  <script src="admin-catalogo.js"></script>
+  <script src="catalogo-oficial.js"></script>
   <script src="ftp-ui.js"></script>
   <script src="retro-ui.js"></script>
   <script src="favorites.js"></script>
@@ -763,5 +769,7 @@
   <script src="capas-chave.js"></script>
   <script src="loja-extra.js"></script>
   <script src="owner-capas.js"></script>
+  <script src="admin-ui.js"></script>
+  <script src="compactados-ui.js"></script>
 </body>
 </html>

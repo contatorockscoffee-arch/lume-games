@@ -14,35 +14,32 @@
   const nav=()=>window.lumeNav,retroUi=()=>window.lumeRetroUi,pad=()=>window.lumePad;
 
   // ================================================================ Loja: seções e ordenação
-  // 2.5.0: sem "Home": a Loja tem só 3 botões e abre em Jogos.
-  const SECTIONS=[['jogos','Jogos'],['hbemu','Homebrew e emuladores'],['roms','ROMs']];
-  // Filtros por console (por enquanto só a estrutura e o visual: a lista definitiva de consoles ainda vai ser escolhida;
-  // escolher um chip NÃO filtra os itens). Homebrew e emuladores não tem filtro.
-  const CONSOLE_FILTERS={
-    jogos:[['todos','Todos'],['ps4','PS4'],['ps5','PS5'],['ps3','PS3'],['ps2','PS2'],['ps1','PS1'],['psp','PSP']],
-    roms:[['todos','Todos'],['nes','NES'],['snes','SNES'],['n64','Nintendo 64'],['gba','Game Boy Advance'],['megadrive','Mega Drive'],['ps1','PS1'],['arcade','Arcade']],
-    hbemu:[]
-  };
-  const CONSOLE_KEY='lume-loja-console-v1';
+  // 2.9.7: a Loja tem três lojas: Loja PKG · Compactados · ROMs. PKG e Compactados têm as mesmas categorias
+  // (Jogos · Homebrew e emuladores); ROMs fica igual, à parte. Regras em compactados.js.
+  // A seção é 'pkg:jogos', 'compactados:hbemu'… ou 'roms'.
+  const C=window.lumeCompactados;
+  const SECTIONS=C.SECOES.map(id=>[id,id==='roms'?'ROMs':C.CATEGORIAS.find(([c])=>c===C.categoriaDe(id))[1]]);
+  const lojaLabel=loja=>C.LOJAS.find(([id])=>id===loja)[1];
+  // 2.9.8: filtro Console de verdade. Os botões saem dos consoles que existem na seção (o console marcado na
+  // Administração, ou o detectado), com quantos cards cada um tem; escolher um filtra a Loja. Regras em consoles-loja.js.
+  // A escolha é lembrada por seção ('pkg:jogos', 'compactados:jogos', 'roms'…). Seção com menos de 2 consoles não mostra a linha.
+  const K=window.lumeConsolesLoja;
+  const consoleKey=id=>id;
+  const consoleOf=item=>K.consoleDoItem(item,(()=>{try{return typeof platformOf==='function'?platformOf(item):catalogPlatforms.classify(item)}catch{return null}})());
+  const CONSOLE_KEY='lume-loja-console-v2';
   let consoleChoice=(()=>{try{return JSON.parse(localStorage.getItem(CONSOLE_KEY))||{}}catch{return{}}})();
   const SORTS=[['az','A–Z'],['za','Z–A'],['new','Mais novos'],['size','Maior tamanho'],['list','Ordem da lista']];
   const SORT_KEY='lume-loja-ordem-v1',SECTION_KEY='lume-loja-secao-v1';
-  let section=localStorage.getItem(SECTION_KEY)||'jogos';
+  let section=C.secaoValida(localStorage.getItem(SECTION_KEY)||'');
   let sort=localStorage.getItem(SORT_KEY)||'az';
-  if(!SECTIONS.some(([id])=>id===section))section='jogos';
   if(!SORTS.some(([id])=>id===sort))sort='az';
   const kindOf=item=>{
     if(item.type==='filmes')return 'filme';
     try{return (typeof platformOf==='function'?platformOf(item):catalogPlatforms.classify(item)).kind||'game'}catch{return 'game'}
   };
   function inSection(item,id){
-    const k=kindOf(item);
-    if(id==='filmes')return k==='filme';
-    if(k==='filme')return false;
-    if(id==='roms')return k==='rom';
-    if(id==='jogos')return ['game','dlc','update','demo'].includes(k);
-    if(id==='hbemu')return ['homebrew','emulator','app','theme'].includes(k);
-    return k!=='rom';                                  // Home: tudo menos ROMs (igual ao PS4)
+    if(id==='pkg'||id==='compactados')return C.CATEGORIAS.some(([cat])=>inSection(item,id+':'+cat));
+    return C.naSecao(item,kindOf(item),id);
   }
   const fold=v=>typeof normalizeSearch==='function'?normalizeSearch(v):String(v||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
   const collator=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});   // 2.3.0: um comparador só (localeCompare com opções recria a cada chamada)
@@ -60,10 +57,10 @@
     const baseFiltered=filteredItems;
     // 2.8.5: a seção também filtra ANTES do agrupamento por código (catalog-sources.js): o card de um código
     // aparece na seção se algum item do grupo pertence a ela (ex.: ROM do Archive + torrent do mesmo SLUS).
-    window.lumeFiltroSecao=item=>inSection(item,section);
+    window.lumeFiltroSecao=item=>inSection(item,section)&&combinaConsole(item);
     filteredItems=function(){
       state.filter='todos';                            // a seção decide (Filmes virou seção da Loja)
-      const list=sortLoja(baseFiltered().filter(item=>inSection(item,section)));
+      const list=sortLoja(baseFiltered().filter(item=>inSection(item,section)&&combinaConsole(item)));
       lojaList=list;return list;
     };
   }
@@ -75,19 +72,34 @@
   sortSelect.addEventListener('change',()=>{sort=sortSelect.value;localStorage.setItem(SORT_KEY,sort);catalogPage=0;render()});
   // 2.5.0: filtros por console sempre à mostra (sem "Mais/Menos filtros"). Seleção/baixar selecionados vão para a linha de cima.
   const consoleRow=document.createElement('div');consoleRow.id='lojaConsoles';consoleRow.className='filter-chips console-chips';consoleRow.setAttribute('role','toolbar');consoleRow.setAttribute('aria-label','Console');
-  q('#lojaToolbar').after(consoleRow);
+  // 2.9.7: linha das categorias (Jogos · Homebrew e emuladores) da loja escolhida; some em ROMs.
+  const categoryRow=document.createElement('div');categoryRow.id='lojaCategorias';categoryRow.className='filter-chips section-chips category-chips';categoryRow.setAttribute('role','toolbar');categoryRow.setAttribute('aria-label','Categoria');
+  q('#lojaToolbar').after(categoryRow);
+  categoryRow.after(consoleRow);
   const bulk=q('#catalogOptions .bulk-download-tools');if(bulk)q('#lojaToolbar').append(bulk);
   q('#toggleFilters').hidden=true;q('#catalogOptions').hidden=true;
+  // Botões da seção atual (guardados até a lista ou a seção mudar).
+  let consoleCacheKey='',consoleCache=[];
+  function consoleButtons(){
+    const items=state.items,key=section+'|'+items.length+':'+(items[0]?.id||'')+':'+(items[items.length-1]?.id||'');
+    if(key===consoleCacheKey)return consoleCache;
+    const grupos=typeof agrupamentoAtual==='function'?agrupamentoAtual().grupoDe:null;
+    const daSecao=items.filter(item=>!(typeof gitCatalog!=='undefined'&&gitCatalog.isLegacyPlaceholder?.(item))&&inSection(item,section));
+    consoleCache=K.botoes(daSecao,consoleOf,item=>grupos?.get(item.id)?.chave||'id:'+item.id);
+    consoleCacheKey=key;return consoleCache;
+  }
+  const currentConsole=()=>K.escolhaValida(consoleChoice[consoleKey(section)],consoleButtons());
+  function combinaConsole(item){const c=currentConsole();return c==='todos'||consoleOf(item)===c}
   function renderConsoleFilters(){
-    const list=CONSOLE_FILTERS[section]||[];
-    consoleRow.hidden=!list.length;
-    const current=consoleChoice[section]||'todos';
-    consoleRow.innerHTML=list.length?'<span class="console-chips-label">Console</span>'+list.map(([id,label])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+id+'" aria-pressed="'+(id===current)+'">'+label+'</button>').join(''):'';
+    const list=consoleButtons();
+    consoleRow.hidden=list.length<2;
+    const current=currentConsole();
+    consoleRow.innerHTML=list.length<2?'':'<span class="console-chips-label">Console</span>'+[['todos','Todos',null],...list].map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+esc(id)+'" aria-pressed="'+(id===current)+'">'+esc(label)+(n==null?'':' <span>'+n+'</span>')+'</button>').join('');
   }
   consoleRow.addEventListener('click',event=>{
     const chip=event.target.closest('[data-loja-console]');if(!chip)return;
-    consoleChoice={...consoleChoice,[section]:chip.dataset.lojaConsole};localStorage.setItem(CONSOLE_KEY,JSON.stringify(consoleChoice));
-    renderConsoleFilters();q('#lojaConsoles [data-loja-console="'+chip.dataset.lojaConsole+'"]')?.focus();
+    consoleChoice={...consoleChoice,[consoleKey(section)]:chip.dataset.lojaConsole};localStorage.setItem(CONSOLE_KEY,JSON.stringify(consoleChoice));
+    catalogPage=0;render();q('#lojaConsoles [data-loja-console="'+CSS.escape(chip.dataset.lojaConsole)+'"]')?.focus();
   });
   q('#toggleFilters').addEventListener('click',event=>{const box=q('#catalogOptions');box.hidden=!box.hidden;event.currentTarget.setAttribute('aria-expanded',String(!box.hidden));event.currentTarget.textContent=box.hidden?'Mais filtros':'Menos filtros'});
 
@@ -95,30 +107,52 @@
   function sectionCounts(){
     const items=state.items,key=items.length+':'+(items[0]?.id||'')+':'+(items[items.length-1]?.id||'');
     if(key===countsKey)return counts;
-    counts=Object.fromEntries(SECTIONS.map(([id])=>[id,0]));
+    const ids=[...C.SECOES,'pkg','compactados'];
+    counts=Object.fromEntries(ids.map(id=>[id,0]));
     // 2.8.5: conta CARDS (um por grupo de código), não entradas soltas do catálogo
     const grupos=typeof agrupamentoAtual==='function'?agrupamentoAtual().grupoDe:null;
-    const vistos=Object.fromEntries(SECTIONS.map(([id])=>[id,new Set()]));
+    const vistos=Object.fromEntries(ids.map(id=>[id,new Set()]));
     for(const item of items){
       if(typeof gitCatalog!=='undefined'&&gitCatalog.isLegacyPlaceholder?.(item))continue;
       const chave=grupos?.get(item.id)?.chave||'id:'+item.id;
-      for(const [id] of SECTIONS)if(inSection(item,id)&&!vistos[id].has(chave)){vistos[id].add(chave);counts[id]++}
+      for(const id of ids)if(inSection(item,id)&&!vistos[id].has(chave)){vistos[id].add(chave);counts[id]++}
     }
     countsKey=key;return counts;
   }
+  // Categoria lembrada por loja: voltar para Compactados abre na última categoria vista lá.
+  const lastCategory={};
+  if(section!=='roms')lastCategory[C.lojaDe(section)]=C.categoriaDe(section);
   function renderSections(){
     const c=sectionCounts();
-    const shown=SECTIONS;   // 2.5.0: os 3 botões ficam sempre
-    q('#lojaSections').innerHTML=shown.map(([id,label])=>'<button type="button" class="filter-chip focusable" data-loja-section="'+id+'" aria-pressed="'+(id===section)+'">'+label+' <span>'+c[id]+'</span></button>').join('');
+    const loja=C.lojaDe(section);
+    q('#lojaSections').innerHTML=C.LOJAS.map(([id,label])=>{
+      const on=id===loja;
+      return '<button type="button" class="filter-chip focusable" data-loja-store="'+id+'" aria-pressed="'+on+'">'+label+' <span>'+c[id]+'</span></button>';
+    }).join('');
+    categoryRow.hidden=loja==='roms';
+    categoryRow.innerHTML=loja==='roms'?'':C.CATEGORIAS.map(([cat,label])=>{
+      const id=loja+':'+cat;
+      return '<button type="button" class="filter-chip focusable" data-loja-section="'+id+'" aria-pressed="'+(id===section)+'">'+label+' <span>'+c[id]+'</span></button>';
+    }).join('');
     const label=SECTIONS.find(([id])=>id===section)[1];
-    q('#catalogKicker').textContent='LOJA · '+label.toUpperCase();
-    q('#catalogHeading').textContent='Loja';
+    q('#catalogKicker').textContent=loja==='roms'?'LOJA · ROMS':('LOJA · '+lojaLabel(loja).replace(/^Loja /,'')+' · '+label).toUpperCase();
+    q('#catalogHeading').textContent=loja==='roms'?'Loja':lojaLabel(loja).replace(/^Compactados$/,'Loja de compactados');
     renderConsoleFilters();
   }
+  function setSection(id,focusSelector){
+    section=C.secaoValida(id);
+    if(section!=='roms')lastCategory[C.lojaDe(section)]=C.categoriaDe(section);
+    localStorage.setItem(SECTION_KEY,section);catalogPage=0;render();
+    if(focusSelector)q(focusSelector)?.focus();
+  }
   q('#lojaSections').addEventListener('click',event=>{
+    const chip=event.target.closest('[data-loja-store]');if(!chip)return;
+    const loja=chip.dataset.lojaStore;
+    setSection(loja==='roms'?'roms':loja+':'+(lastCategory[loja]||'jogos'),'#lojaSections [data-loja-store="'+loja+'"]');
+  });
+  categoryRow.addEventListener('click',event=>{
     const chip=event.target.closest('[data-loja-section]');if(!chip)return;
-    section=chip.dataset.lojaSection;localStorage.setItem(SECTION_KEY,section);catalogPage=0;render();
-    q('#lojaSections [data-loja-section="'+section+'"]')?.focus();
+    setSection(chip.dataset.lojaSection,'#lojaCategorias [data-loja-section="'+chip.dataset.lojaSection+'"]');
   });
   if(typeof render==='function'){
     const baseRender=render;
@@ -401,6 +435,6 @@
   if(localStorage.getItem(BP_ALWAYS)==='sim')setTimeout(()=>setBigPicture(true),300);
 
   window.lumeShell={toggleBigPicture,setBigPicture,get bigPicture(){return bigPicture},search,back,jumpLetter,jumpTo,updateRail,openFavorites:()=>nav().show('favoritos'),get section(){return section},get sort(){return sort},
-    setSection(id){section=id;catalogPage=0;render()},letterOf};
+    setSection(id){setSection(id)},letterOf};
   render();
 })();

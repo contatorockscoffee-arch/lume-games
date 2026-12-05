@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('desktop',{
   // 2.2.0: caminho real de arquivos arrastados do Explorer do Windows para o painel do PS4.
   // 2.5.0: perfil, Comunidade e mensagens; catálogo inventado dos testes
   cloudCommunity:(action,args)=>ipcRenderer.invoke('cloud-community',action,args||{}),
+  cloudCatalog:(action,args)=>ipcRenderer.invoke('cloud-catalog',action,args||{}),
+  adminPlanilhaSalvar:dados=>ipcRenderer.invoke('admin-planilha-salvar',dados),
+  adminPlanilhaAbrir:()=>ipcRenderer.invoke('admin-planilha-abrir'),
+  adminVarrer:(link,opcoes)=>ipcRenderer.invoke('admin-varrer',link,opcoes||{}),
+  adminVarrerParar:()=>ipcRenderer.invoke('admin-varrer-parar'),
+  adminCapaArquivo:()=>ipcRenderer.invoke('admin-capa-arquivo'),
+  adminCapaTestar:url=>ipcRenderer.invoke('admin-capa-testar',url),
   readTestCatalog:()=>ipcRenderer.invoke('read-test-catalog'),
   pathForFile:file=>{try{return webUtils.getPathForFile(file)||''}catch{return ''}},
   onFtpmQueue:callback=>ipcRenderer.on('ftpm-queue',(_event,value)=>callback(value)),
@@ -34,6 +41,7 @@ contextBridge.exposeInMainWorld('desktop',{
   readLumeV2Catalog:source=>ipcRenderer.invoke('read-lume-v2-catalog',source),
   torrentAdd:job=>ipcRenderer.invoke('torrent-add',job),
   torrentList:()=>ipcRenderer.invoke('torrent-list'),
+  torrentOpenExtracted:id=>ipcRenderer.invoke('torrent-open-extracted',id),
   torrentPause:id=>ipcRenderer.invoke('torrent-pause',id),
   torrentResume:id=>ipcRenderer.invoke('torrent-resume',id),
   torrentRemove:id=>ipcRenderer.invoke('torrent-remove',id),

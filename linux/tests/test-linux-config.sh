@@ -135,6 +135,15 @@ else
     echo "aviso: sem compilador C, teste do monitor pulado"
 fi
 
+# --- catálogo oficial do desktop: o Bartop só baixa as ROMs; o PS4 continua com todas as listas ---
+if command -v cc >/dev/null 2>&1; then
+    cc -DLUME_LINUX -I "$REPO/ps4/SDL2" -o "$T/oficial-linux" "$REPO/linux/tests/oficial/teste-oficial.c" && cc -I "$REPO/ps4/SDL2" -o "$T/oficial-ps4" "$REPO/linux/tests/oficial/teste-oficial.c" || falha "teste do catálogo oficial não compilou"
+    [ "$("$T/oficial-linux")" = "roms" ] && ok "catálogo oficial no Bartop: só a lista de ROMs" || falha "Bartop baixaria listas de PS4: $("$T/oficial-linux")"
+    case "$("$T/oficial-ps4")" in jogos,*roms,compactados) ok "catálogo oficial no PS4: listas de sempre";; *) falha "PS4 perdeu listas do catálogo oficial";; esac
+else
+    echo "aviso: sem compilador C, teste do catálogo oficial pulado"
+fi
+
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
 if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     if c++ -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/teste-comunidade" "$REPO/linux/tests/comunidade/teste-comunidade.cpp" "$REPO/ps4/SDL2/lume_comunidade.cpp" $(pkg-config --cflags --libs sdl2) 2> "$T/comm.err"; then
