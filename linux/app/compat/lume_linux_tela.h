@@ -40,3 +40,5 @@ static inline void lume_linux_blit(SDL_Surface* src, SDL_Surface* dst) {
     if (src->format->format != dst->format->format || SDL_SoftStretchLinear(src, NULL, dst, &r) != 0)
         SDL_BlitScaled(src, NULL, dst, &r);
 }
+
+#include "lume_linux_monitor.h"   // troca de monitor com o Lume aberto

@@ -2586,6 +2586,8 @@ static void presentRaw() {
     SDL_Surface* ws = SDL_GetWindowSurface(window);
 #ifdef LUME_LINUX
     if (ws) { lume_linux_blit(frame, ws); SDL_UpdateWindowSurface(window); }   // tela de qualquer tamanho (linux/app)
+    // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
+    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) { SDL_Quit(); exit(0); }
 #else
     if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
 #endif

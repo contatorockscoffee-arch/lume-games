@@ -118,6 +118,23 @@ grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" &
 grep -q 'static const int NAV_TABS\[\] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
     && ok "abas do Bartop: Loja (ROMs), Downloads, Emuladores, Configurações" || falha "NAV_TABS do Linux com abas de PS4"
 
+# --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
+if command -v cc >/dev/null 2>&1; then
+    D="$T/drm"; mkdir -p "$D/card0-HDMI-A-1" "$D/card0-DVI-I-1" "$D/card0-VGA-1" "$D/version"
+    echo connected > "$D/card0-HDMI-A-1/status"; printf '1360x768\n1280x720\n' > "$D/card0-HDMI-A-1/modes"
+    echo disconnected > "$D/card0-DVI-I-1/status"; : > "$D/card0-DVI-I-1/modes"
+    echo disconnected > "$D/card0-VGA-1/status"
+    cc -I "$REPO/linux/app/compat" -o "$T/teste-monitor" "$REPO/linux/tests/teste-monitor.c" || falha "teste-monitor não compilou"
+    A1=$("$T/teste-monitor" "$D")
+    [ "$A1" = "card0-HDMI-A-1=1360x768;" ] && ok "monitor: TV 1360x768 pelo HDMI" || falha "assinatura inesperada: $A1"
+    echo disconnected > "$D/card0-HDMI-A-1/status"; echo connected > "$D/card0-DVI-I-1/status"; printf '800x600\n640x480\n' > "$D/card0-DVI-I-1/modes"
+    A2=$("$T/teste-monitor" "$D")
+    [ "$A2" = "card0-DVI-I-1=800x600;" ] && [ "$A2" != "$A1" ] && ok "monitor: troca para o projetor 800x600 é percebida" || falha "troca de monitor não percebida: $A2"
+    grep -q 'lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused' "$REPO/ps4/SDL2/main.cpp" && ok "menu reabre o Lume quando o monitor muda (fora do jogo)" || falha "main.cpp não vigia o monitor"
+else
+    echo "aviso: sem compilador C, teste do monitor pulado"
+fi
+
 # --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---
 SA="$REPO/linux/tools/sem-avx.sh"
 cat > "$T/avx-ok" <<'DESM'
