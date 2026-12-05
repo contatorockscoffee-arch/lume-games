@@ -97,11 +97,20 @@ grep -q '^ssh-ed25519 ' "$LX/overlay/root/.ssh/authorized_keys" && ok "authorize
 grep -q 'DROPBEAR_ARGS="[^"]*-s' "$LX/overlay/etc/default/dropbear" && ok "dropbear sem senha (-s)" || falha "dropbear deveria usar -s"
 if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/linux" >/dev/null 2>&1; then falha "ha chave privada dentro de linux/"; else ok "nenhuma chave privada em linux/"; fi
 
+# --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---
+SA="$REPO/linux/tools/sem-avx.sh"
+printf '%s
+' '0000000000001000 <retro_run>:' '    1000:	66 0f ef c0          	pxor   %xmm0,%xmm0'     '0000000000002000 <rd_adler_blocks32>:' '    2000:	c5 fd ef c0          	vpxor  %ymm0,%ymm0,%ymm0'     '0000000000003000 <crc32_vpclmul.constprop.0>:' '    3000:	62 f3 7d 48 44 c1 00 	vpclmulqdq $0x0,%zmm1,%zmm0,%zmm0' > "$T/avx-ok"
+printf '%s
+' '0000000000001000 <S9xMainLoop>:' '    1000:	c5 f8 28 c1          	vmovaps %xmm1,%xmm0' > "$T/avx-ruim"
+sh "$SA" - < "$T/avx-ok" >/dev/null && ok "sem-avx aceita o AVX das rotinas escolhidas em tempo de execução" || falha "sem-avx recusou CRC32/Adler liberados"
+sh "$SA" - < "$T/avx-ruim" >/dev/null && falha "sem-avx deveria recusar AVX fora das rotinas liberadas" || ok "sem-avx recusa AVX no resto do código"
+grep -q 'linux/tools/sem-avx.sh' "$REPO/.github/workflows/linux.yml" && ok "imagem confere AVX com sem-avx.sh" || falha "linux.yml não usa sem-avx.sh"
 # --- sintaxe dos scripts ---
 for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report" \
          "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio" \
          "$LX/overlay/etc/init.d/S95lume" "$LX/overlay/usr/bin/lume-instalar-ssd" \
-         "$LX/overlay/etc/init.d/S41lume-bluetooth" "$LX/overlay/usr/bin/lume-parear-controle"; do
+         "$LX/overlay/etc/init.d/S41lume-bluetooth" "$LX/overlay/usr/bin/lume-parear-controle" "$REPO/linux/tools/sem-avx.sh"; do
     sh -n "$f" && ok "sintaxe: ${f#$REPO/}" || falha "sintaxe: ${f#$REPO/}"
 done
 

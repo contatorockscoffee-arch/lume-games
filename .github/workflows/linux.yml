@@ -1,5 +1,5 @@
 name: Linux - gerar imagem de diagnóstico
-# Gera a imagem de boot (disk.img) do Lume para o mini PC (Atom D525). Não publica nada:
+# Gera a imagem de boot (disk.img) do Lume para o PC da sala (Pentium G2030 + GT 440). Não publica nada:
 # o resultado fica em Artifacts da execução. Detalhes em linux/README.md.
 on:
   pull_request:
@@ -100,9 +100,14 @@ jobs:
                    usr/bin/bluetoothctl lib/firmware/rtw88/rtw8822b_fw.bin lib/firmware/rtl_bt/rtl8822b_fw.bin; do
             test -e "$out/target/$f" || { echo "faltou no sistema: /$f"; exit 1; }
           done
-          # nada de AVX (o Pentium G2030 não tem): no Lume e nos cores
-          for f in "$out"/target/app0/lume "$out"/target/app0/sce_module/*.prx; do
-            if objdump -d "$f" | grep -qE '\s(v[a-z0-9]+)\s+%[xy]mm'; then echo "instruções AVX em $f"; exit 1; fi
+          # nada de AVX (o Pentium G2030 não tem): no Lume e nos cores. Os cores são conferidos na cópia SEM strip
+          # (pasta build), que tem o nome das funções: só o CRC32/Adler do libretro-common, escolhidos em tempo de
+          # execução conforme a CPU, podem ter AVX (ver linux/tools/sem-avx.sh).
+          sa="$GITHUB_WORKSPACE/linux/tools/sem-avx.sh"
+          for f in "$out"/target/app0/lume "$out"/build/lume-core-pcsx-rearmed-*/pcsx_rearmed_libretro.so \
+                   "$out"/build/lume-core-snes9x2010-*/snes9x2010_libretro.so; do
+            test -s "$f" || { echo "não achei $f"; exit 1; }
+            sh "$sa" "$f" || { echo "instruções AVX em $f"; exit 1; }
           done
           echo "ok: Lume e cores sem AVX"
           # A assinatura do disco (offset 440 do MBR) tem que ser 4c554d45, em ordem little-endian.
