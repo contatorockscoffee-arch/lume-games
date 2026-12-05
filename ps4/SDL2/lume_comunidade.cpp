@@ -21,8 +21,8 @@ static char regras[MAX_REGRAS][300]; static int nRegras;
 static int estado = 1;            // ver lume_comm_ui_begin: 0 sem conta, 1 carregando, 2 pronto, 3 regras, 4 erro
 static char aviso[200];
 static char toastPend[200];      // aviso curto para a interface (a thread não desenha: publish mostra)
-static void avisar(const char* t) { SDL_LockMutex(mtx); snprintf(toastPend, sizeof toastPend, "%s", t); versao++; SDL_UnlockMutex(mtx); }
 static volatile int versao, publicada;
+static void avisar(const char* t) { SDL_LockMutex(mtx); snprintf(toastPend, sizeof toastPend, "%s", t); versao++; SDL_UnlockMutex(mtx); }
 static volatile int rodando;      // uma thread por vez
 static volatile int pedido;       // 1 = buscar agora
 // pedidos da interface para a thread
