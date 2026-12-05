@@ -154,6 +154,19 @@ else
 fi
 grep -q "lume_ordem_consoles(tot, nomes, tem, nSys, ordem)" "$REPO/ps4/SDL2/lume_core.cpp" && ok "loja de ROMs usa a ordem do desktop" || falha "lume_core.cpp não usa lume_ordem_consoles"
 
+# --- Jogo que não abre por falta de BIOS: mensagem em português, com a pasta (linhas de log inventadas) ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -o "$T/bios" "$REPO/linux/tests/bios/teste-bios.c" || falha "teste da BIOS não compilou"
+    "$T/bios" > "$T/bios.out"
+    for esperado in '11100' 'Falta a BIOS deste console para o emulador (Core Teste): coloque o arquivo na pasta bios (/data/lume/bios)' \
+                    'O emulador (Core Teste) não conseguiu abrir este arquivo'; do
+        grep -qxF "$esperado" "$T/bios.out" && ok "bios: $esperado" || { falha "bios: faltou '$esperado'"; cat "$T/bios.out"; }
+    done
+else
+    echo "aviso: sem compilador C, teste da BIOS pulado"
+fi
+grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS" || falha "lume_retro.cpp não usa lume_msg_falha"
+
 # --- Loja de ROMs ao abrir: o primeiro console (marcado) tem que carregar os jogos dele (núcleo de verdade) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/rom-inicial" \
