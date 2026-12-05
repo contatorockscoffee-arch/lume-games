@@ -1,0 +1,151 @@
+# Bartop — relatório dos testes da noite (4 para 5 de dezembro de 2026)
+
+Tudo foi feito no próprio Bartop (Pentium G2030, GT 440, 8 GB, SSD 120 GB), pela rede, com o Lume
+aberto na TV. Os jogos usados são **homebrew e ROMs de teste livres** (feitos por fãs, de distribuição
+liberada). As ROMs comerciais da Loja não foram baixadas, por direito autoral e pela regra de não mexer
+no conteúdo dos catálogos.
+
+## Resumo em 30 segundos
+
+- O Bartop foi **atualizado sem apagar nada** (jogos, saves, rede, som e acesso continuaram) e o disco
+  **cresceu de 1 GB para 110 GB** sozinho no reinício.
+- **31 testes de emulador**: **26 rodam liso** de primeira. Os 5 que falharam foram investigados um por
+  um: 4 eram só da ferramenta de medição (no Lume de verdade rodam) e 1 precisa da BIOS do console.
+- A **temperatura** do processador ficou entre **34 °C** (parado) e **47 °C** (emulando sem parar), e a
+  placa de vídeo em **38 °C**. Não há risco de esquentar.
+- Achei e **corrigi 5 problemas** no Lume do Bartop (cada um com teste automático, que falha antes e
+  passa depois). Detalhes abaixo.
+- Ficaram **2 pontos em aberto**: o Amiga roda rápido demais e o Saturn fica no limite.
+
+## 1. Atualização do sistema e disco
+
+| O quê | Antes | Depois |
+|---|---|---|
+| Sistema | imagem antiga | imagem nova do GitHub (commit 4b7d43e), aplicada por cima |
+| Espaço livre | 665 MB (partição de 1 GB) | **103 GB** (partição de 111,8 GB) |
+| Jogos, saves, conta, IP fixo, SSH, som | — | **todos mantidos** |
+| Sensor de temperatura do processador | não existia | **funciona** (coretemp) |
+
+Como foi: o `lume-atualizar-sistema` copia o sistema novo por cima e pula `/data`, a rede, o som e o
+acesso. No reinício o `S05lume-disco` aumentou a partição até o fim do SSD, reiniciou de novo e cresceu
+o sistema de arquivos. Levou menos de 1 minuto.
+
+### Segunda atualização (de madrugada, com as 5 correções)
+
+A imagem nova com as correções (commit 0d2e878) foi gerada no GitHub, baixada, conferida (sha256) e
+aplicada no Bartop às 4h25 sem erro ("Pronto. Reinicie"). **Depois do reinício o Bartop não voltou para
+a rede** (nem no IP 192.168.2.15, nem em outro). A imagem nova só mudou o programa do Lume, nada de rede
+ou de inicialização, então suspeito de algo no boot (verificação de disco ou o BIOS da placa-mãe).
+**Precisa olhar a TV do Bartop**: ver em que tela parou e, se estiver travado, desligar e ligar.
+
+## 2. Desempenho de cada emulador
+
+**Como ler:** "velocidade" é quantas vezes mais rápido que o console de verdade o Bartop consegue
+emular (100% = exatamente a velocidade certa; abaixo de 100% o jogo fica lento). Medido com o
+`lume-medir`, sem tela, 20 segundos por emulador, com o Lume fechado.
+
+> Atenção: as ROMs de teste são leves (menus, demos). Jogos comerciais pesados exigem mais. O número
+> que importa é a **folga**: quanto mais acima de 100%, mais sobra para jogos pesados.
+
+| Console | Emulador | Velocidade | Pior quadro | Resultado |
+|---|---|---|---|---|
+| NES | FCEUmm | 4322% | 1,3 ms | liso |
+| Super Nintendo | Snes9x 2010 | 2522% / 2574% (2 jogos) | 1,9 ms | liso |
+| Game Boy | Gambatte | 11758% | 0,8 ms | liso |
+| Game Boy Advance | mGBA | 30328% | 1,1 ms | liso |
+| Mega Drive | Genesis Plus GX | 2598% | 1,8 ms | liso |
+| Master System | Genesis Plus GX | 8904% | 0,3 ms | liso |
+| Game Gear | Genesis Plus GX | 10990% | 0,9 ms | liso |
+| Mega Drive | PicoDrive | 5243% | 2,1 ms | liso |
+| 32X | PicoDrive | 4737% | 0,6 ms | liso |
+| PlayStation 1 | PCSX ReARMed | 4097% | 2,4 ms | liso |
+| PC Engine | Mednafen SuperGrafx | 1795% | 2,2 ms | liso |
+| WonderSwan Color | Mednafen WonderSwan | 9847% | 1,7 ms | liso |
+| Neo Geo Pocket | Mednafen NGP | 1608% | 1,4 ms | liso |
+| Virtual Boy | Mednafen VB | 1696% | 3,1 ms | liso |
+| Atari 2600 | Stella 2014 | 4945% | 2,2 ms | liso |
+| Atari Lynx | Handy | 3197% | 2,0 ms | liso |
+| MSX | fMSX | 20251% | 1,6 ms | liso |
+| Vectrex | vecx | 2097% | 2,4 ms | liso |
+| Pokémon Mini | PokeMini | 5214% | 0,5 ms | liso |
+| ZX Spectrum | Fuse | 10298% | 1,1 ms | liso |
+| Nintendo DS | DeSmuME 2015 | 334% / 345% (2 jogos) | 6,7 ms | liso |
+| **Saturn** | Yabause | **116%** | **23,6 ms** | **no limite** (ver seção 4) |
+| Jaguar | Virtual Jaguar | 155% | 13,1 ms | liso, pouca folga |
+| Mr.Boom | Mr.Boom | 7903% | 4,8 ms | liso |
+| ColecoVision | Gearcoleco | — | — | **precisa da BIOS** (ver seção 3) |
+| Amstrad CPC | Caprice32 | (caiu na medição) | — | **no Lume roda liso** |
+| Commodore 64 | VICE x64sc | (caiu na medição) | — | **no Lume roda liso** |
+| Amiga | PUAE | (faltou biblioteca na medição) | — | **no Lume abre, mas rápido demais** |
+| Doom (Freedoom) | PrBoom | (caiu na medição) | — | **no Lume roda liso** |
+| Nintendo 64 | — | — | — | ainda sem emulador no Bartop |
+
+### Teste no Lume de verdade (com tela, som e controle)
+
+Os mais pesados e os que falharam na medição foram abertos no próprio Lume, pela rede:
+
+| Console (jogo livre) | Quadros por segundo | Tempo de emulação por quadro | Situação |
+|---|---|---|---|
+| PlayStation 1 (240p Test Suite) | 60 de 60 | 2,6 ms de 16,7 ms | perfeito |
+| Doom (Freedoom) | 60 de 60 | 1,7 ms de 16,7 ms | perfeito |
+| Amstrad CPC (Wrath of the McPC) | 50 de 50 | 1,8 ms de 20 ms | perfeito |
+| Commodore 64 (Monster Attack) | 50 de 50 | 8,4 ms de 20 ms | perfeito, carrega o disquete |
+| Saturn (Sweeper Squad) | 60 do jogo, **43 a 57 na TV** | 10,7 ms de 16,7 ms | **pula quadros** |
+| Amiga (Zoetrope) | **92** (deveria ser 50) | 6,3 ms de 20 ms | **rápido demais** |
+| ColecoVision (suite de teste) | — | — | não abre sem a BIOS |
+
+### Temperatura
+
+| Situação | Processador (por núcleo) | Placa de vídeo |
+|---|---|---|
+| Parado, logo depois de ligar | 34 °C / 30 °C | 38 °C |
+| Emulando sem parar por uns 13 minutos | 40 a 47 °C | 38 °C |
+| Fim da rodada | 44 °C | 38 °C |
+
+Limites informados pelos próprios sensores: processador **85 °C** (alto) e **105 °C** (crítico); placa
+de vídeo 95 °C e 105 °C. No pior momento sobraram cerca de **38 °C de folga** até o limite alto.
+
+## 3. Problemas achados e corrigidos
+
+Cada correção foi para o PR #12 com um teste automático que **falha no código antigo e passa no novo**
+(rodado no GitHub, com dados inventados).
+
+1. **Loja de ROMs abria "vazia"**: ao ligar, o primeiro console (o que tem mais jogos) ficava marcado
+   mas mostrava "Nada encontrado" até trocar de console e voltar. Agora os jogos dele aparecem direto.
+   (A primeira tentativa de correção ficou incompleta; o teste pegou e a segunda versão resolveu.)
+2. **Dois Lumes abertos ao mesmo tempo**: quando o sistema mandava o Lume fechar (atualização,
+   manutenção), ele ignorava o pedido; o sistema então abria outro Lume e os dois brigavam pela tela.
+   Agora o Lume fecha de verdade (e, se estiver num jogo, sai gravando o save).
+3. **Mensagem de BIOS**: um jogo que precisa de BIOS mostrava só "o emulador não conseguiu abrir este
+   arquivo". Agora diz: *"Falta a BIOS deste console para o emulador (...): coloque o arquivo na pasta
+   bios (/data/lume/bios)"*. Visto com o ColecoVision. A BIOS é do fabricante e não pode vir com o Lume.
+4. **Foto da tela pela rede** (ferramenta de teste `lume-botao foto`): não funcionava com a tela parada
+   (ex.: Configurações). Corrigido.
+5. **Ferramenta de medição** (`lume-medir`): não passava as opções padrão aos emuladores e não carregava
+   a biblioteca de matemática; por isso CPC, C64, Doom e Amiga "caíam" só nela. Agora faz igual ao Lume.
+
+## 4. O que ficou em aberto (próximos passos)
+
+- **Amiga mostrando 92 quadros/s em vez de 50**: o Lume segue o ritmo pelo som, e a fila de som ficou
+  cheia na medida certa (cerca de 48 mil amostras por segundo). Isso indica que **o tempo do Amiga
+  provavelmente está certo** e que o emulador (PUAE) devolve a tela em pedaços menores, mais vezes por
+  segundo (cerca de 480 amostras de som por vez, em vez de 882). Ou seja, pode ser só o contador, e não o
+  jogo acelerado. Falta confirmar medindo com a ferramenta nova no Bartop. A tela do jogo de teste também saiu embaralhada porque o
+  Amiga está usando o sistema livre (AROS) no lugar do Kickstart original, que não pode vir com o Lume.
+- **Saturn no limite**: um jogo 2D simples já usa 2/3 do tempo de cada quadro e a TV perde de 6 a 33
+  quadros a cada 2 segundos. Jogos 3D comerciais devem ficar lentos neste processador. Dá para tentar
+  aliviar a escala da imagem (gasta de 4 a 7 ms por quadro), mas o Saturn vai continuar sendo o limite
+  do Bartop.
+- **Nintendo 64, PSP e Dreamcast** ainda não têm emulador no Bartop (precisam da placa de vídeo via
+  OpenGL, que o Lume ainda não usa).
+- Ainda não testados com alguém na frente: **som (P2 e HDMI)** e **controles sem fio** (PS3/Bluetooth).
+
+## 5. Ferramentas novas no Bartop (para testes futuros)
+
+| Ferramenta | Para quê |
+|---|---|
+| `lume-atualizar-sistema ARQUIVO.tar.xz` | atualiza o sistema sem apagar jogos, saves, rede, som e acesso |
+| `lume-crescer-disco` | (automático no boot) usa o SSD inteiro |
+| `/app0/lume-medir CORE ROM segundos` | mede quadros/s, pior quadro e temperatura de um emulador |
+| `lume-botao cruz` / `lume-botao direita 4` / `lume-botao foto` | aperta botões e fotografa a tela pela rede |
+| `/data/testes/medir-tudo.sh` | mede todos os emuladores de uma vez e grava em `/data/testes/` |
