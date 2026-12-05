@@ -1,0 +1,78 @@
+name: Linux - compilar o Lume
+# Compila o app do PS4 (ps4/SDL2) para Linux x86_64 com a camada linux/app/compat, abre o Lume numa tela
+# virtual em vários tamanhos e guarda as fotos da tela. Não publica nada: tudo fica em Artifacts.
+# O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
+on:
+  pull_request:
+    paths: ['linux/app/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+  push:
+    branches: [linux-emuladores]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
+            libasound2-dev libbearssl-dev libstb-dev xvfb x11-apps imagemagick \
+            libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1   # placa de vídeo (OpenGL ES) por software: teste do N64
+
+      - name: Testes do Linux (configuração, loja, monitor; dados inventados)
+        run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
+
+      - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
+        run: make -C linux/app -k -j"$(nproc)"   # -k: mostra todos os erros de uma vez
+
+      - name: O binário não usa AVX
+        # o Pentium G2030 não tem AVX: uma instrução dessas trava o Lume com "instrução ilegal"
+        run: |
+          if objdump -d linux/app/build/lume | grep -qE '\s(v[a-z0-9]+)\s+%[xy]mm'; then
+            echo "ERRO: o binário tem instruções AVX"; objdump -d linux/app/build/lume | grep -E '\s(v[a-z0-9]+)\s+%[xy]mm' | head; exit 1
+          fi
+          echo "ok: nenhuma instrução AVX"
+
+      - name: Montar /app0 e /data como no PS4
+        run: |
+          make -C linux/app app0 DEST="$RUNNER_TEMP/app0"
+          sudo ln -sfn "$RUNNER_TEMP/app0" /app0
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+
+      - name: Abrir o Lume e fotografar a tela (800x600, 1360x768, 1920x1080)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fotos"
+          for tela in 800x600 1360x768 1920x1080; do
+            Xvfb :9 -screen 0 ${tela}x24 & xv=$!; sleep 2
+            # sem rede (unshare -n) e sem som (SDL/ALSA sem placa): só a interface
+            sudo -E unshare -n sudo -u "$(id -un)" env DISPLAY=:9 LUME_JANELA=$tela SDL_AUDIODRIVER=dummy \
+              /app0/lume > "$RUNNER_TEMP/fotos/log-$tela.txt" 2>&1 & app=$!
+            sleep 15
+            xwd -root -display :9 | convert xwd:- "$RUNNER_TEMP/fotos/lume-$tela.png" || true
+            sudo kill $app 2>/dev/null || true; sleep 1; sudo pkill -f /app0/lume || true
+            kill $xv 2>/dev/null || true; sleep 1
+            # o log guardado fica sem endereços (nada de catálogo em log público)
+            grep -v -E 'https?://' "$RUNNER_TEMP/fotos/log-$tela.txt" > "$RUNNER_TEMP/fotos/log.tmp" || true
+            mv "$RUNNER_TEMP/fotos/log.tmp" "$RUNNER_TEMP/fotos/log-$tela.txt"
+            echo "=== $tela"; grep -E '^\[linux\]' "$RUNNER_TEMP/fotos/log-$tela.txt" | head -n 20
+          done
+          ls -la "$RUNNER_TEMP/fotos"
+          test -s "$RUNNER_TEMP/fotos/lume-800x600.png"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lume-linux-telas
+          path: ${{ runner.temp }}/fotos
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lume-linux-x86_64
+          path: linux/app/build/lume
+          retention-days: 14

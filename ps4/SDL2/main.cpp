@@ -35,12 +35,16 @@
 #include <orbis/ImeDialog.h>
 #include <orbis/CommonDialog.h>
 #include <orbis/SystemService.h>
+#ifdef LUME_LINUX
+#include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
+#endif
 
 #include "lume_core.h"
 #include "lume_png.h"
 #include "lume_https.h"
 #include "lume_retro.h"
 #include "lume_cloud.h"
+#include "lume_comunidade.h"
 #include "lume_unzip.h"
 #include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
 #include "lume_compactados.h" // 2.5.0: nome do arquivo e formato (testados no PC)
@@ -75,7 +79,11 @@ extern "C" void  lume_free(void* p) { free(p); }
 
 struct Feed { const char* name; const char* url; int kind; };
 static const Feed FEEDS[] = {
-#if !LUME_CLEAN_BUILD
+#if defined(LUME_LINUX)
+    // Bartop: só o que roda num PC. A lista de ROMs é a mesma do Lume Desktop (desktop/app/archive-roms.json no main):
+    // atualizou lá, o Bartop baixa na abertura seguinte; sem internet, usa a cópia salva ou a que vem na imagem.
+    {"archive-roms.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json", LUME_FEED_ROMS},
+#elif !LUME_CLEAN_BUILD
     {"archive-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/archive-feed.json", LUME_FEED_GAMES},
     {"torrent-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/torrent-feed.json", LUME_FEED_GAMES},
     {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
@@ -2755,9 +2763,39 @@ static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw() {
     SDL_Surface* ws = SDL_GetWindowSurface(window);
+#ifdef LUME_LINUX
+    // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
+    if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
+    // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
+    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) { SDL_Quit(); exit(0); }
+#else
     if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
+#endif
 }
 static void present() { lume_render(); presentRaw(); }
+#ifdef LUME_LINUX
+// Configurações do Bartop: som (P2/HDMI), resolução e formato do menu. O que está em uso na tela e no som
+// (lido do settings.txt na abertura); -1 = nunca escolhido (= padrão 0).
+static int linuxAplicado[3] = {-1, -1, -1};
+// Chamado depois de gravar o settings.txt. Som: roda o lume-audio (se a saída não existe, volta a escolha).
+// Qualquer mudança reabre o Lume (o S95lume abre de novo em 3 s) para o som e a tela valerem.
+static void lume_linux_aplicar() {
+    int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
+    int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
+    bool reabrir = res != resAntes || fmt != fmtAntes;
+    if (som != somAntes) {
+        char cmd[80]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-audio %s >> /data/lume.log 2>&1", som ? "hdmi" : "p2");
+        if (system(cmd) != 0) {
+            lume_setting_set("som", somAntes);   // grava de novo a escolha antiga no próximo quadro
+            lume_toast(som ? "Não achei som HDMI neste Bartop (a placa de vídeo precisa estar ligada na TV)" : "Não achei a saída P2 da placa-mãe");
+        } else reabrir = true;
+    }
+    if (!reabrir) return;
+    lume_draw_loading("Aplicando a configuração", "O Lume reabre em instantes");
+    presentRaw(); SDL_Delay(400);
+    SDL_Quit(); exit(0);
+}
+#endif
 
 // Configurações > Conta Lume e nuvem de saves (row: 0 conta, 1 sincronizar, 2 copiar para o pendrive).
 #define ACCT_SKIP "/data/lume-retro/conta-nao-perguntar.txt"   // existe = não mostrar o convite ao abrir
@@ -2967,7 +3005,15 @@ int main(int, char**) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
+#ifdef LUME_LINUX
+    // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
+    { int len = 0; char* st = readFile(SETTINGS_FILE, &len);
+      int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
+      linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar; free(st);
+      window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
+#else
     window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
+#endif
     if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
     mtx = SDL_CreateMutex();
 
@@ -3134,6 +3180,10 @@ int main(int, char**) {
     for (;;) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+#ifdef LUME_LINUX
+            // killall lume (SIGTERM, ex.: S95lume stop): fecha de verdade, senão o S95lume abre um segundo Lume
+            if (lume_linux_pedido_fechar(&e)) { printf("[lume] pedido para fechar (SIGTERM)\n"); fflush(stdout); SDL_Quit(); exit(0); }
+#endif
             if (e.type == SDL_JOYDEVICEADDED && padHandle < 0 && !sdlPad) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
             if (padHandle < 0) sdlPadEvent(e);
         }
@@ -3169,10 +3219,20 @@ int main(int, char**) {
         }
         lume_sync_state(mode, done, total, failed, status);
 
+#ifdef LUME_LINUX
+        // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
+        if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
+#endif
         // pedidos da interface (baixar, cancelar, instalar, excluir PKG...) e estado dos downloads
         int game = -1, act;
         bool played = false;
         while ((act = lume_take_action(&game)) != LUME_ACT_NONE) {
+            if (act == LUME_ACT_COMM) {   // Comunidade (Bartop): a rede roda em lume_comunidade.cpp
+                if (game == 1) lume_comm_send(lume_comm_ui_room_open(), lume_comm_ui_text());
+                else if (game == 2) lume_comm_accept_rules();
+                lume_comm_refresh();
+                continue;
+            }
             if (act == LUME_ACT_PLAY && !lume_game_is_rom(game) && lume_game_is_romdl(game)) { // ROM baixada pela fila
                 int g2 = libGameForRomDl(game);
                 // biblioteca sob demanda: o console da ROM pode não estar carregado; carrega só ele
@@ -3293,11 +3353,19 @@ int main(int, char**) {
         updatePollInstall();
         { char row[120]; updateRowText(row, sizeof row); lume_update_info(row); }
         if (dlDirty && SDL_GetTicks() - lastSave > 1000) { dlDirty = 0; saveHistory(); lastSave = SDL_GetTicks(); }
-        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n); }
+        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n);
+#ifdef LUME_LINUX
+            lume_linux_aplicar();
+#endif
+         }
 
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
+#ifdef LUME_LINUX
+        if (lume_tick(dt) || lume_linux_foto_pedida()) present();   // foto pela rede com a tela parada
+#else
         if (lume_tick(dt)) present();
+#endif
         else SDL_Delay(8);
     }
     return 0;

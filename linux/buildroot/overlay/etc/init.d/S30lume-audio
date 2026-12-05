@@ -1,0 +1,15 @@
+#!/bin/sh
+# No boot, reaplica a saída de som escolhida (padrão: P2 da placa-mãe) e tira o volume do mudo.
+
+case "${1:-}" in
+    start|restart|reload)
+        # Os módulos de som carregam em paralelo: espera a placa aparecer (até 10 s).
+        n=0
+        while [ ! -e /proc/asound/cards ] || ! grep -q '^ *[0-9]' /proc/asound/cards; do
+            n=$((n + 1)); [ "$n" -ge 10 ] && break; sleep 1
+        done
+        /usr/bin/lume-audio aplicar
+        ;;
+    stop) ;;
+    *) echo "uso: $0 {start|stop|restart}"; exit 1 ;;
+esac

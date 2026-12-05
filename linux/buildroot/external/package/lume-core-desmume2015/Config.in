@@ -1,0 +1,6 @@
+# GERADO por linux/cores/gerar-pacotes.sh a partir de linux/cores/cores.tsv: não edite.
+config BR2_PACKAGE_LUME_CORE_DESMUME2015
+	bool "lume-core-desmume2015"
+	depends on BR2_PACKAGE_LUME
+	help
+	  Core libretro libretro/desmume2015, instalado como /app0/sce_module/lume_desmume2015.prx.
