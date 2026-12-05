@@ -15,6 +15,12 @@
 // Só o menu estica: o jogo sempre mantém a proporção (a regra do jogo é a opção "Tamanho da imagem").
 static int lume_linux_esticar = 0;
 
+// SIGTERM (killall lume: S95lume stop, lume-atualizar-sistema, medição) chega pelo SDL como SDL_QUIT.
+// O Lume tem que fechar: se seguir aberto, o S95lume abre um segundo Lume e os dois brigam pela tela.
+static inline int lume_linux_pedido_fechar(const SDL_Event* e) { return e && e->type == SDL_QUIT; }
+// No emulador (que só faz SDL_PumpEvents): vê o pedido sem tirar o evento da fila, para o menu fechar depois.
+static inline int lume_linux_fechar_pendente(void) { return SDL_QuitRequested() ? 1 : 0; }
+
 // Valor de "chave=N" no settings.txt do Lume (lume_settings_dump). -1 = não tem.
 static inline int lume_linux_setting_txt(const char* txt, const char* chave) {
     if (!txt || !chave) return -1;

@@ -264,6 +264,8 @@ if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     cc -I "$REPO/linux/app/compat" -o "$T/fechar" "$REPO/linux/tests/fechar/teste-fechar.c" $(pkg-config --cflags --libs sdl2) || falha "teste-fechar não compilou"
     O=$("$T/fechar" | tr '\n' ' ')
     [ "$O" = "antes=0 emulador=1 depois=1 " ] && ok "SIGTERM fecha o Lume (menu e emulador)" || falha "SIGTERM não fecha o Lume: $O"
+    grep -q 'lume_linux_pedido_fechar(&e)' "$REPO/ps4/SDL2/main.cpp" && grep -q 'lume_linux_fechar_pendente()' "$REPO/ps4/SDL2/lume_retro.cpp" \
+        && ok "menu e emulador atendem o SIGTERM" || falha "main.cpp/lume_retro.cpp não atendem o SIGTERM"
 else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi

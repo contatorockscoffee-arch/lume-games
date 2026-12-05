@@ -3180,6 +3180,10 @@ int main(int, char**) {
     for (;;) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+#ifdef LUME_LINUX
+            // killall lume (SIGTERM, ex.: S95lume stop): fecha de verdade, senão o S95lume abre um segundo Lume
+            if (lume_linux_pedido_fechar(&e)) { printf("[lume] pedido para fechar (SIGTERM)\n"); fflush(stdout); SDL_Quit(); exit(0); }
+#endif
             if (e.type == SDL_JOYDEVICEADDED && padHandle < 0 && !sdlPad) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
             if (padHandle < 0) sdlPadEvent(e);
         }

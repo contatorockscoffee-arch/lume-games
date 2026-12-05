@@ -2251,6 +2251,10 @@ const char* lume_retro_play(int game) {
             if (got < emuFps * 0.92) { emuLockstep = false; __atomic_store_n(&emuGrant, 1, __ATOMIC_RELEASE); printf("[retro] ritmo: voltando ao ritmo pelo som\n"); }
         }
         SDL_PumpEvents();
+#ifdef LUME_LINUX
+        // killall lume (SIGTERM): sai do jogo pelo caminho normal (grava o save); o menu fecha o Lume em seguida
+        if (lume_linux_fechar_pendente()) __atomic_store_n(&wantExit, true, __ATOMIC_RELEASE);
+#endif
         if (idx >= 0) {
             presentBuffer(idx);
             double pm = lastUpdateTicks * 1000.0 / pfreq;   // só a entrega à TV (a escala não conta: vsync?)
