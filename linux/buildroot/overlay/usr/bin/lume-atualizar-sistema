@@ -1,0 +1,31 @@
+#!/bin/sh
+# Atualiza o sistema do Bartop por cima, SEM apagar o que é da pessoa:
+#   /data (ROMs, saves, capas, configurações do Lume), rede (IP fixo do connman), som escolhido e acesso SSH.
+# Uso: lume-atualizar-sistema lume-sistema.tar.xz   (ou "-" para ler o .tar.xz da entrada)
+# Depois reinicie (reboot). O .tar.xz sai do workflow "Linux - gerar imagem" junto com a imagem.
+#
+# Para os testes: LUME_RAIZ troca a pasta raiz (padrão /) e LUME_SEM_PARAR=1 não para o Lume.
+set -eu
+
+ARQ=${1:-}
+RAIZ=${LUME_RAIZ:-/}
+[ -n "$ARQ" ] || { echo "uso: lume-atualizar-sistema lume-sistema.tar.xz | -" >&2; exit 2; }
+[ "$ARQ" = - ] || [ -s "$ARQ" ] || { echo "lume-atualizar-sistema: não achei $ARQ" >&2; exit 1; }
+
+FORA=$(mktemp)
+trap 'rm -f "$FORA"' EXIT
+# cada item com e sem "./" na frente (o tar do BusyBox e o GNU escrevem os nomes de jeitos diferentes)
+for p in data var/lib/connman root/.ssh etc/dropbear etc/lume-audio etc/asound.conf dev proc sys tmp run; do
+    printf './%s\n%s\n' "$p" "$p" >> "$FORA"
+done
+
+if [ -z "${LUME_SEM_PARAR:-}" ]; then
+    touch /data/lume-desligado            # o S95lume não reabre o Lume durante a cópia
+    killall lume 2>/dev/null || true
+    sleep 1
+fi
+echo "Atualizando o sistema em $RAIZ (fica: /data, rede, som e acesso)..."
+if [ "$ARQ" = - ]; then xz -dc; else xz -dc "$ARQ"; fi | tar -x -C "$RAIZ" -X "$FORA" -f -
+sync
+[ -z "${LUME_SEM_PARAR:-}" ] && rm -f /data/lume-desligado
+echo "Pronto. Reinicie (reboot) para usar o sistema novo."

@@ -73,6 +73,9 @@ setcfg BR2_TOOLCHAIN_BUILDROOT_GLIBC y
 setcfg BR2_TOOLCHAIN_BUILDROOT_CXX y
 # Espaço para o Lume, os cores e os primeiros jogos (/data fica no mesmo disco)
 setcfg BR2_TARGET_ROOTFS_EXT2_SIZE '"1G"'
+# O sistema também sai em .tar (com dono e permissões certos): atualiza o Bartop sem apagar o /data
+# (linux/buildroot/overlay/usr/bin/lume-atualizar-sistema)
+setcfg BR2_TARGET_ROOTFS_TAR y
 # Vídeo: SDL2 desenhando direto na tela (KMS/DRM), com o Mesa da GeForce (nouveau)
 for k in \
     BR2_PACKAGE_MESA3D BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU \
@@ -89,8 +92,8 @@ done
 for arq in $(grep -v '^#' "$REPO/linux/cores/cores.tsv" | grep -v '^$' | cut -f1); do
     setcfg "BR2_PACKAGE_LUME_CORE_$(echo "$arq" | tr 'a-z' 'A-Z')" y
 done
-# Instalar no SSD (lume-instalar-ssd): sfdisk e mkfs.ext4; o grub-install já vem da base (GRUB2_INSTALL_TOOLS)
-for k in BR2_PACKAGE_UTIL_LINUX BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS BR2_TARGET_GRUB2_INSTALL_TOOLS; do
+# Instalar no SSD (lume-instalar-ssd): sfdisk e mkfs.ext4; resize2fs para o disco crescer (lume-crescer-disco); o grub-install já vem da base (GRUB2_INSTALL_TOOLS)
+for k in BR2_PACKAGE_UTIL_LINUX BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS BR2_PACKAGE_E2FSPROGS_RESIZE2FS BR2_TARGET_GRUB2_INSTALL_TOOLS; do
     setcfg "$k" y
 done
 # Wi-Fi e Bluetooth da RTL8822BE (firmware) e BlueZ com o pareamento do controle de PS3 (sixaxis)

@@ -254,5 +254,45 @@ else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi
 
+# --- disco: imagem gravada direto no SSD (1 GB) cresce para o disco inteiro; já cheio, não mexe ---
+CD="$REPO/linux/buildroot/overlay/usr/bin/lume-crescer-disco"
+if [ "$(uname -s)" = Linux ]; then
+    S="$T/sys"; mkdir -p "$S/devices/pci0/sda/sda1" "$S/class/block"
+    ln -s ../../devices/pci0/sda "$S/class/block/sda"; ln -s ../../devices/pci0/sda/sda1 "$S/class/block/sda1"
+    echo 8:0 > "$S/devices/pci0/sda/dev"; echo 234441648 > "$S/devices/pci0/sda/size"
+    echo 8:1 > "$S/devices/pci0/sda/sda1/dev"; echo 1 > "$S/devices/pci0/sda/sda1/partition"
+    echo 310 > "$S/devices/pci0/sda/sda1/start"; echo 2097152 > "$S/devices/pci0/sda/sda1/size"
+    P=$(LUME_SYS="$S" LUME_RAIZ_DEV=8:1 sh "$CD" --plano)
+    case "$P" in *"/dev/sda1: 1024 MB"*"aumentar e reiniciar"*) ok "disco: SSD com 1 GB usado vai crescer";; *) falha "disco: plano inesperado: $P";; esac
+    echo 234441338 > "$S/devices/pci0/sda/sda1/size"
+    P=$(LUME_SYS="$S" LUME_RAIZ_DEV=8:1 sh "$CD" --plano)
+    case "$P" in *"já ocupa o disco"*) ok "disco: partição já do tamanho do SSD não é mexida";; *) falha "disco: plano inesperado (cheio): $P";; esac
+    P=$(LUME_SYS="$S" LUME_RAIZ_DEV=0:22 sh "$CD" --plano)
+    case "$P" in *"não é partição"*) ok "disco: raiz fora de disco (pendrive em RAM etc.) não faz nada";; *) falha "disco: plano inesperado (sem disco): $P";; esac
+else
+    echo "aviso: fora do Linux, teste do disco pulado"
+fi
+grep -q 'BR2_PACKAGE_E2FSPROGS_RESIZE2FS' "$REPO/linux/buildroot/prepare-defconfig.sh" && ok "resize2fs entra no sistema" || falha "sem resize2fs no defconfig"
+
+# --- atualização por cima: o sistema novo entra e /data, rede, som e acesso ficam ---
+AS="$REPO/linux/buildroot/overlay/usr/bin/lume-atualizar-sistema"
+if command -v xz >/dev/null 2>&1; then
+    N="$T/novo"; R="$T/raiz"
+    mkdir -p "$N/app0" "$N/data" "$N/var/lib/connman" "$N/root/.ssh" "$N/etc"
+    echo novo > "$N/app0/lume"; echo vazio > "$N/data/settings.txt"; echo dhcp > "$N/var/lib/connman/settings"
+    echo chave-imagem > "$N/root/.ssh/authorized_keys"; echo p2 > "$N/etc/lume-audio"; echo novo > "$N/etc/os-release"
+    (cd "$N" && tar -cf - .) | xz -c > "$T/lume-sistema.tar.xz"
+    mkdir -p "$R/app0" "$R/data" "$R/var/lib/connman" "$R/root/.ssh" "$R/etc"
+    echo velho > "$R/app0/lume"; echo som=1 > "$R/data/settings.txt"; echo ip-fixo > "$R/var/lib/connman/settings"
+    echo chave-minha > "$R/root/.ssh/authorized_keys"; echo hdmi > "$R/etc/lume-audio"; echo velho > "$R/etc/os-release"
+    LUME_RAIZ="$R" LUME_SEM_PARAR=1 sh "$AS" "$T/lume-sistema.tar.xz" >/dev/null || falha "lume-atualizar-sistema falhou"
+    [ "$(cat "$R/app0/lume")" = novo ] && [ "$(cat "$R/etc/os-release")" = novo ] && ok "atualizar: Lume e sistema novos" || falha "atualizar: sistema não foi trocado"
+    [ "$(cat "$R/data/settings.txt")" = som=1 ] && [ "$(cat "$R/var/lib/connman/settings")" = ip-fixo ] \
+        && [ "$(cat "$R/root/.ssh/authorized_keys")" = chave-minha ] && [ "$(cat "$R/etc/lume-audio")" = hdmi ] \
+        && ok "atualizar: /data, IP fixo, acesso SSH e som ficaram" || falha "atualizar: apagou algo da pessoa"
+else
+    echo "aviso: sem xz, teste da atualização pulado"
+fi
+
 echo
 if [ "$FALHAS" -eq 0 ]; then echo "TODOS OS TESTES PASSARAM"; else echo "$FALHAS FALHA(S)"; exit 1; fi

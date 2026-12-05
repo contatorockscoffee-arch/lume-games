@@ -1,0 +1,9 @@
+#!/bin/sh
+# No boot: a partição do sistema (com o /data e as ROMs) ocupa o SSD inteiro. Ver /usr/bin/lume-crescer-disco.
+
+case "${1:-}" in
+    start) mkdir -p /data; /usr/bin/lume-crescer-disco >> /data/lume-disco.log 2>&1 ;;
+    stop|restart|reload) ;;
+    *) echo "uso: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

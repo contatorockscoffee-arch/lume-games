@@ -122,7 +122,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/saida"
           cp "$RUNNER_TEMP/out/images/disk.img" "$RUNNER_TEMP/saida/lume-diag.img"
           xz -T0 -6 "$RUNNER_TEMP/saida/lume-diag.img"
-          (cd "$RUNNER_TEMP/saida" && sha256sum lume-diag.img.xz > lume-diag.img.xz.sha256 && cat lume-diag.img.xz.sha256)
+          # o mesmo sistema em .tar, para atualizar o Bartop sem apagar o /data (lume-atualizar-sistema)
+          xz -T0 -6 -c "$RUNNER_TEMP/out/images/rootfs.tar" > "$RUNNER_TEMP/saida/lume-sistema.tar.xz"
+          (cd "$RUNNER_TEMP/saida" && sha256sum lume-diag.img.xz > lume-diag.img.xz.sha256 && sha256sum lume-sistema.tar.xz > lume-sistema.tar.xz.sha256 && cat *.sha256)
 
       - uses: actions/upload-artifact@v4
         with:
