@@ -85,6 +85,10 @@ for k in \
 do
     setcfg "$k" y
 done
+# Os outros emuladores: um pacote por linha de linux/cores/cores.tsv (gerados por linux/cores/gerar-pacotes.sh)
+for arq in $(grep -v '^#' "$REPO/linux/cores/cores.tsv" | grep -v '^$' | cut -f1); do
+    setcfg "BR2_PACKAGE_LUME_CORE_$(echo "$arq" | tr 'a-z' 'A-Z')" y
+done
 # Instalar no SSD (lume-instalar-ssd): sfdisk e mkfs.ext4; o grub-install já vem da base (GRUB2_INSTALL_TOOLS)
 for k in BR2_PACKAGE_UTIL_LINUX BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS BR2_TARGET_GRUB2_INSTALL_TOOLS; do
     setcfg "$k" y

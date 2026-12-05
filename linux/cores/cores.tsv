@@ -1,0 +1,44 @@
+# Emuladores (cores libretro) do Lume Linux. Uma linha por core, separada por TAB:
+# arquivo  repositório  commit  submódulos(s/n)  pasta  makefile  variáveis do make  .so gerado  licença
+# "arquivo" é o nome que o Lume procura: /app0/sce_module/lume_<arquivo>.prx (tabela MODS em ps4/SDL2/lume_retro.cpp).
+# pcsx_rearmed e snes9x2010 têm pacote próprio (lume-core-pcsx-rearmed / lume-core-snes9x2010); makefile "cmake" = projeto CMake (mgba), as variáveis viram opções do cmake.
+# Gere os pacotes do Buildroot com: sh linux/cores/gerar-pacotes.sh
+fceumm	libretro/libretro-fceumm	fb919fb6fa881aaa6279b765d480220579e5c606	n	.	Makefile.libretro	-	fceumm_libretro.so	GPL-2.0
+gambatte	libretro/gambatte-libretro	b14881d382d251c75dcf465ccc9e0f1e1bb39ca9	n	.	Makefile.libretro	-	gambatte_libretro.so	GPL-2.0
+genesis_plus_gx	libretro/Genesis-Plus-GX	51348f65738b0c75f4b8b4488fbc67645e3769af	n	.	Makefile.libretro	-	genesis_plus_gx_libretro.so	Genesis Plus GX (nao comercial)
+stella2014	libretro/stella2014-libretro	7d1361e407e63f29e52892655069e5fb4096e691	n	.	Makefile	-	stella2014_libretro.so	GPL-2.0
+mame2003_plus	libretro/mame2003-plus-libretro	a4df20aee7e101304ee094c75a6fdf0c19782f65	n	.	Makefile	-	mame2003_plus_libretro.so	MAME (nao comercial)
+mednafen_supergrafx	libretro/beetle-supergrafx-libretro	9c11dcd213a79d57d2c86313971631af801f2cdc	n	.	Makefile	-	mednafen_supergrafx_libretro.so	GPL-2.0
+mednafen_ngp	libretro/beetle-ngp-libretro	a50d5ac288a81f2104ddf43195a4efdd15c72227	n	.	Makefile	-	mednafen_ngp_libretro.so	GPL-2.0
+mednafen_wswan	libretro/beetle-wswan-libretro	4b01295838ea89e3f1355bbe4cb5cf98aa6108cd	n	.	Makefile	-	mednafen_wswan_libretro.so	GPL-2.0
+mednafen_vb	libretro/beetle-vb-libretro	3d8052cfee21bf3987545edc684c37f150155d4f	n	.	Makefile	-	mednafen_vb_libretro.so	GPL-2.0
+mednafen_pcfx	libretro/beetle-pcfx-libretro	c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff	n	.	Makefile	-	mednafen_pcfx_libretro.so	GPL-2.0
+handy	libretro/libretro-handy	bc55d462f0b2d6b073ea93dc552ebd73cec60fd1	n	.	Makefile	-	handy_libretro.so	Zlib
+prosystem	libretro/prosystem-libretro	8a88014287c7a01cd568067e5a557d0a2b2a051f	n	.	Makefile	-	prosystem_libretro.so	GPL-2.0
+atari800	libretro/libretro-atari800	87ed799f7c7f4366f4253169a1cddc7efb9ab80d	n	.	Makefile	-	atari800_libretro.so	GPL-2.0
+fmsx	libretro/fmsx-libretro	4de11755ce4f196ac1c8a7bb20bb4eccbc87a7d4	n	.	Makefile	-	fmsx_libretro.so	fMSX (nao comercial)
+gearcoleco	drhelius/Gearcoleco	c28eef512062b8fabecd016eab44764e9cc60b1e	n	platforms/libretro	Makefile	-	gearcoleco_libretro.so	GPL-3.0
+vecx	libretro/libretro-vecx	dccff5402a16d1ea7c112095a8e42632bf149506	n	.	Makefile	HAS_GPU=0	vecx_libretro.so	GPL-3.0
+freeintv	libretro/FreeIntv	23fdc03330c31dc7c866ef216a74baf25e4095e5	n	.	Makefile	-	freeintv_libretro.so	GPL-3.0
+o2em	libretro/libretro-o2em	679d6fec04963f6e70a7ec217e3d0ebb1fe472fc	n	.	Makefile	-	o2em_libretro.so	Artistic-1.0
+pokemini	libretro/PokeMini	132111b76343559860532a1ccc094f93f1ed5650	n	.	Makefile.libretro	-	pokemini_libretro.so	GPL-3.0
+fuse	libretro/fuse-libretro	17dc5532aa29448a764a922a1b99f57d5e308dde	n	.	Makefile	-	fuse_libretro.so	GPL-3.0
+eightyone	libretro/81-libretro	fa7094910d040baa5fd8b11dbf6a1a618330ecd9	n	.	Makefile	-	81_libretro.so	GPL-3.0
+cap32	libretro/libretro-cap32	06ad0da5d003ab8f2359300ebce4cf31d4c55b6e	n	.	Makefile	-	cap32_libretro.so	GPL-2.0
+theodore	Zlika/theodore	4d469ce0f71ee046ceb78cdbf8e9f18364aaa918	s	.	Makefile	-	theodore_libretro.so	GPL-3.0
+gw	libretro/gw-libretro	91d599b951e7bfe7e040347f58667cba20074adc	n	.	Makefile	-	gw_libretro.so	Zlib
+nxengine	libretro/nxengine-libretro	fd1c0686f8b4c0aea9b5addbc077e3ad7da23bb7	n	.	Makefile	-	nxengine_libretro.so	GPL-3.0
+mrboom	Javanaise/mrboom-libretro	92d4edc59cfb2ee184c34bc7ebbe97eb3dbbefd2	s	.	Makefile	-	mrboom_libretro.so	MIT
+prboom	libretro/libretro-prboom	ab781e69a8bdb1e8b086df960b09a786f69850f1	n	.	Makefile	-	prboom_libretro.so	GPL-2.0
+tyrquake	libretro/tyrquake	956701d7ddddeb57f3ace660482c053c78c07418	n	.	Makefile	-	tyrquake_libretro.so	GPL-2.0
+lutro	libretro/libretro-lutro	6224157a615b18507bc0b117a3398c7a324cd3e5	n	.	Makefile	-	lutro_libretro.so	MIT
+fbneo	libretro/FBNeo	ed65bcf52e99540969ad08bf75fad62d47065f87	n	src/burner/libretro	Makefile	-	fbneo_libretro.so	FBNeo (nao comercial)
+neocd	libretro/neocd_libretro	b1e04c738cb48a1dae0574b8877f6a116d270ca1	n	.	Makefile	-	neocd_libretro.so	LGPL-3.0
+desmume2015	libretro/desmume2015	422b688009ccb9f2917c086a8fe79c8cecb030ae	n	desmume	Makefile.libretro	-	desmume2015_libretro.so	GPL-2.0
+yabause	libretro/yabause	8926b0c6c347f8c5c755911ddb0ac695420ffbf8	n	yabause/src/libretro	Makefile	-	yabause_libretro.so	GPL-2.0
+picodrive	libretro/picodrive	1890c2932234c9d30f4cd3851d02228baae8f09e	s	.	Makefile.libretro	-	picodrive_libretro.so	PicoDrive (nao comercial)
+virtualjaguar	libretro/virtualjaguar-libretro	4e27ea44da58978d7f02a68a4d6bf36553cc25a2	n	.	Makefile	-	virtualjaguar_libretro.so	GPL-3.0
+vice_x64sc	libretro/vice-libretro	9dba3735d988a857a596cabcc0281ad20bcc90e4	n	.	Makefile	EMUTYPE=x64sc	vice_x64sc_libretro.so	GPL-2.0
+puae	libretro/libretro-uae	f239f06419b39829881cd3b4d4511ea4a54df4a3	n	.	Makefile	-	puae_libretro.so	GPL-2.0
+dosbox_pure	libretro/dosbox-pure	e39497e7c2a32c67c26e6598dd14f6d58c384bfd	n	.	Makefile	-	dosbox_pure_libretro.so	GPL-2.0
+mgba	libretro/mgba	1cf9aba08f86ce07e855cb255bfc254c56e24cd8	n	.	cmake	-DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_QT=OFF -DBUILD_SDL=OFF -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF -DUSE_EPOXY=OFF -DUSE_FFMPEG=OFF -DUSE_ZLIB=OFF -DUSE_PNG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF -DUSE_SQLITE3=OFF -DUSE_ELF=OFF -DUSE_LUA=OFF -DUSE_LZMA=OFF -DUSE_DISCORD_RPC=OFF -DUSE_EDITLINE=OFF -DUSE_DEBUGGERS=OFF -DUSE_GDB_STUB=OFF -DBUILD_TEST=OFF -DBUILD_SUITE=OFF -DBUILD_CINEMA=OFF	mgba_libretro.so	MPL-2.0
