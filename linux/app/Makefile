@@ -41,7 +41,7 @@ all: $(OUT)/lume $(OUT)/lume-medir
 # Medidor de desempenho dos emuladores (sem tela): /app0/lume-medir CORE ROM [segundos]
 $(OUT)/lume-medir: $(CURDIR)/../tools/lume-medir.c
 	@mkdir -p $(dir $@)
-	$(CC) -O2 $(ARCH) -I$(PS4)/vendor/cores/include -o $@ $< -ldl
+	$(CC) -O2 $(ARCH) -I$(PS4)/vendor/cores/include -o $@ $< -ldl -lm   # -lm: cores que usam funções de matemática da libm (ex.: Amiga, log10l), como no Lume
 
 $(OUT)/lume: $(OBJS)
 	$(CXX) $(ARCH) -o $@ $^ $(LDFLAGS) $(LDLIBS)

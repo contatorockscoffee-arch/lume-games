@@ -35,8 +35,29 @@ static void logCb(enum retro_log_level nivel, const char* fmt, ...) {
     if (nivel < RETRO_LOG_WARN) return;
     va_list a; va_start(a, fmt); fprintf(stderr, "[core] "); vfprintf(stderr, fmt, a); va_end(a);
 }
+// Opções do core: como no Lume sem escolha salva, vale a primeira de cada uma ("Descrição; padrão|outra|...").
+// Sem isto alguns cores leem opção vazia e caem (Amstrad CPC, Commodore 64).
+static char opcChave[256][96], opcValor[256][96];
+static int nOpc;
+static void guardaOpcoes(const struct retro_variable* v) {
+    nOpc = 0;
+    for (; v && v->key && nOpc < 256; v++) {
+        const char* s = v->value ? strchr(v->value, ';') : NULL;
+        if (!s) continue;
+        s++; while (*s == ' ') s++;
+        int k = 0; while (s[k] && s[k] != '|' && k < 95) { opcValor[nOpc][k] = s[k]; k++; }
+        opcValor[nOpc][k] = 0;
+        snprintf(opcChave[nOpc], sizeof opcChave[nOpc], "%s", v->key); nOpc++;
+    }
+}
 static bool env(unsigned cmd, void* data) {
     switch (cmd) {
+        case RETRO_ENVIRONMENT_SET_VARIABLES: guardaOpcoes((const struct retro_variable*)data); return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            struct retro_variable* v = (struct retro_variable*)data; v->value = NULL;
+            for (int i = 0; i < nOpc; i++) if (!strcmp(opcChave[i], v->key)) { v->value = opcValor[i]; return true; }
+            return false;
+        }
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = "/data/lume/bios"; return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = "/tmp"; return true;
         case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: *(const char**)data = "/tmp"; return true;
