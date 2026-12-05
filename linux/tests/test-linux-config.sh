@@ -154,6 +154,16 @@ else
 fi
 grep -q "lume_ordem_consoles(tot, nomes, tem, nSys, ordem)" "$REPO/ps4/SDL2/lume_core.cpp" && ok "loja de ROMs usa a ordem do desktop" || falha "lume_core.cpp não usa lume_ordem_consoles"
 
+# --- Loja de ROMs ao abrir: o primeiro console (marcado) tem que carregar os jogos dele (núcleo de verdade) ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/rom-inicial" \
+        "$REPO/linux/tests/rom-inicial/teste-rom-inicial.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da loja ao abrir não compilou"
+    O=$("$T/rom-inicial")
+    [ "$O" = "aberto=1" ] && ok "loja de ROMs: o primeiro console já abre com os jogos" || falha "loja de ROMs ao abrir: $O (esperado aberto=1)"
+else
+    echo "aviso: sem compilador C++, teste da loja ao abrir pulado"
+fi
+
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
 if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     if c++ -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/teste-comunidade" "$REPO/linux/tests/comunidade/teste-comunidade.cpp" "$REPO/ps4/SDL2/lume_comunidade.cpp" $(pkg-config --cflags --libs sdl2) 2> "$T/comm.err"; then
