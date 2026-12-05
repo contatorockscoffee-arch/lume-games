@@ -3417,7 +3417,8 @@ void lume_set_system_count(int sys, int count) {
     bool first = !libLazy; libLazy = true; int c = count < 0 ? 0 : count;
     if (!first && sysTotal[sys] == c) return;
     sysTotal[sys] = c; sysGen++; rebuildCons();
-    if (tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); }
+    // ROMs na tela: o console marcado (o primeiro, ao abrir o Lume) tem que pedir os jogos dele ao app
+    if (tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); ensureRomConsole(); }
     dirty = true;
 }
 void lume_console_loaded(int sys) {
