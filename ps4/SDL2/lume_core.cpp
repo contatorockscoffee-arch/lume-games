@@ -416,14 +416,14 @@ static int atoi_(const char* s) { int v = 0; while (*s == ' ') s++; while (*s >=
 // ---------------------------------------------------------------- estado da interface
 // Loja = catálogo para baixar; Games = jogos/apps já disponíveis; ROMs e Emuladores
 // ficam separados para não misturar itens instaláveis com a biblioteca retro.
-enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COUNT };
+enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_COUNT };   // TAB_COMM: Comunidade (só no Bartop por enquanto)
 #define TAB_GAMES TAB_HOME   // o código do catálogo usa TAB_GAMES
 #ifdef LUME_LINUX
 // Bartop (PC com Linux): não instala PKG de PS4. A loja é a de ROMs (a mesma lista do Lume Desktop), e não há "Games".
-static const char* TAB_NAME[TAB_COUNT] = {"Loja PS4", "Games", "Loja", "Emuladores", "Downloads", "Configurações"};
+static const char* TAB_NAME[TAB_COUNT] = {"Loja PS4", "Games", "Loja", "Emuladores", "Downloads", "Configurações", "Comunidade"};
 #define LUME_TAB_INICIAL TAB_ROMS
 #else
-static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações"};
+static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações", "Comunidade"};
 #define LUME_TAB_INICIAL TAB_HOME
 #endif
 #if LUME_CLEAN_BUILD
@@ -436,7 +436,7 @@ static int normalizeTab(int t) { return navTabPos(t) >= 0 && (t == TAB_HOME || t
 #else
 // 2.3.0: ordem do cabeçalho fixo (só L1/R1 andam nele): Loja, Games, ROMs, Downloads, Emuladores, Configurações
 #ifdef LUME_LINUX
-static const int NAV_TABS[] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};
+static const int NAV_TABS[] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_COMM, TAB_SETTINGS};
 #else
 static const int NAV_TABS[] = {TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};
 #endif
@@ -1417,7 +1417,7 @@ static void drawTopBar() {
         int i = navTabAt(ni);
         int count = i == TAB_DOWNLOADS ? queueActive() : cntTab[i];   // ensureCounts (acima)
         // sem snprintf: este arquivo não usa a libc (também compila para a prévia em WebAssembly)
-        char label[64]; { SB lb; lb.clear(); lb.s(TAB_NAME[i]); if (i != TAB_SETTINGS) lb.s(" (").i(count).s(")"); int k = 0; while (k < lb.n && k < 63) { label[k] = lb.b[k]; k++; } label[k] = 0; }
+        char label[64]; { SB lb; lb.clear(); lb.s(TAB_NAME[i]); if (i != TAB_SETTINGS && i != TAB_COMM) lb.s(" (").i(count).s(")"); int k = 0; while (k < lb.n && k < 63) { label[k] = lb.b[k]; k++; } label[k] = 0; }
         int w = textW(LF_B20, label); bool on = i == tab; int ty = textYCenter(LF_B20, 22, 52);
         if (x + w > navRight) w = navRight - x > 20 ? navRight - x : 20;
         if (on) fillRound(x - 16, 26, w + 32, 44, 22, rgba(255, 255, 255, 16));
@@ -2072,9 +2072,26 @@ static void drawModal() {
     drawText(LF_B20, b2x + 52, textYCenter(LF_B20, by, 58), "Voltar", C_TEXT);
 }
 
+// ---------------------------------------------------------------- Comunidade (salas do Lume Desktop)
+// Os dados chegam prontos de lume_comunidade.cpp (rede numa thread) por lume_comm_ui_*; aqui só desenho e controle.
+// commEst: 0 sem conta, 1 carregando, 2 pronto, 3 falta aceitar as regras, 4 sem permissão (banido/silenciado).
+enum { COMM_SALAS = 40, COMM_MSGS = 150, COMM_REGRAS = 10 };
+struct CommSala { char nome[64], tema[160]; int aqui, total; };
+struct CommMsg { char nick[48], texto[520], quando[24]; int minha; };
+static CommSala commSalas[COMM_SALAS]; static int nCommSalas;
+static CommMsg commMsgs[COMM_MSGS]; static int nCommMsgs;
+static char commRegras[COMM_REGRAS][300]; static int nCommRegras;
+static int commEst = 1; static char commAviso[200];
+static int commSel = 0, commAberta = -1, commRolagem = 0;   // sala com foco, sala aberta, mensagens acima do fim
+static char commTexto[512], commEnviar[512];                 // escrevendo / já mandado (o app lê)
+static bool kbChat = false;                                  // teclado escrevendo mensagem (não busca)
+static void commDigitar(char c); static void commApagar(); static void commMandar();   // (abaixo, com a tela)
+static void scpy(char* d, int n, const char* s) { int k = 0; if (s) while (s[k] && k < n - 1) { d[k] = s[k]; k++; } d[k] = 0; }
 // ---------------------------------------------------------------- teclado de busca (Quadrado)
 // O teclado do sistema fechava na primeira letra; este é desenhado pelo Lume e filtra a grade a cada tecla.
 static const char* const KB_ROWS[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM&'."};
+static const char* const KB_ROWS_CHAT[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL.", "ZXCVBNM,?!"};   // mensagem da Comunidade
+static const char* const* kbRows() { return kbChat ? KB_ROWS_CHAT : KB_ROWS; }
 static const char* const KB_SPECIAL[4] = {"Espa\xC3\xA7o", "Apagar", "Limpar", "Pronto"};
 static const int KB_SPAN[5] = {0, 4, 6, 8, 10};   // colunas de cada tecla da última fileira
 static int kbSpecialOf(int col) { int k = 0; while (k < 3 && col >= KB_SPAN[k + 1]) k++; return k; }
@@ -2089,11 +2106,12 @@ static void drawKeyboard() {
     fillRound(fx, fy, fw, 60, 30, rgba(0, 0, 0, 90)); strokeRound(fx, fy, fw, 60, 30, 2, C_CYAN);
     iconSearch(fx + 32, fy + 30, 24, C_CYAN);
     int tx = fx + 58;
-    if (searchQ[0]) tx = drawText(LF_B22, tx, textYCenter(LF_B22, fy, 60), ellipsize(LF_B22, searchQ, -1, fw - 300), C_TEXT);
-    else drawText(LF_R20, tx, textYCenter(LF_R20, fy, 60), "Digite o nome", C_MUTED);
-    if (searchQ[0] && ((nowMs / 500) & 1) == 0) fillRect(tx + 3, fy + 16, 3, 28, C_CYAN);
-    sb.clear(); sb.i(nVis).s(nVis == 1 ? " resultado" : " resultados");
-    drawTextR(LF_B17, fx + fw - 26, textYCenter(LF_B17, fy, 60), sb.b, searchQ[0] ? C_CYAN : C_MUTED);
+    const char* kq = kbChat ? commTexto : searchQ;   // Comunidade: o texto da mensagem
+    if (kq[0]) { const char* vis = kq; while (textW(LF_B22, vis) > fw - 300 && *vis) { vis++; while ((*vis & 0xC0) == 0x80) vis++; } tx = drawText(LF_B22, tx, textYCenter(LF_B22, fy, 60), vis, C_TEXT); }
+    else drawText(LF_R20, tx, textYCenter(LF_R20, fy, 60), kbChat ? "Escreva a mensagem" : "Digite o nome", C_MUTED);
+    if (kq[0] && ((nowMs / 500) & 1) == 0) fillRect(tx + 3, fy + 16, 3, 28, C_CYAN);
+    sb.clear(); if (kbChat) sb.s("Options: enviar"); else sb.i(nVis).s(nVis == 1 ? " resultado" : " resultados");
+    drawTextR(LF_B17, fx + fw - 26, textYCenter(LF_B17, fy, 60), sb.b, kq[0] ? C_CYAN : C_MUTED);
     int ky0 = fy + 60 + 18;
     for (int r = 0; r < 5; r++) {
         int ky = ky0 + r * (KB_KH + KB_G);
@@ -2106,9 +2124,9 @@ static void drawKeyboard() {
             if (foc) { glowRound(kx, ky, kw, KB_KH, 14, 14, rgba(38, 228, 245, 110)); fillRoundH(kx, ky, kw, KB_KH, 14, C_CYAN, rgba(110, 170, 255)); }
             else { fillRound(kx, ky, kw, KB_KH, 14, done ? rgba(38, 228, 245, 46) : rgba(255, 255, 255, 16)); strokeRound(kx, ky, kw, KB_KH, 14, 1.3f, rgba(255, 255, 255, 50)); }
             Col tc = foc ? C_INK : C_TEXT;
-            if (r < 4) { char s2[2] = {KB_ROWS[r][k], 0}; drawTextC(LF_B22, kx + kw / 2, textYCenter(LF_B22, ky, KB_KH), s2, tc); }
+            if (r < 4) { char s2[2] = {kbRows()[r][k], 0}; drawTextC(LF_B22, kx + kw / 2, textYCenter(LF_B22, ky, KB_KH), s2, tc); }
             else {
-                const char* lab = KB_SPECIAL[k]; int lw = textW(LF_B17, lab), ix = kx + (kw - lw) / 2;
+                const char* lab = (k == 3 && kbChat) ? "Enviar" : KB_SPECIAL[k]; int lw = textW(LF_B17, lab), ix = kx + (kw - lw) / 2;
                 if (k == 0) { iconTriangle(ix - 22, ky + KB_KH / 2, 11, foc ? C_INK : rgba(70, 224, 180)); ix += 10; }
                 if (k == 1) { iconSquare(ix - 22, ky + KB_KH / 2, 11, foc ? C_INK : rgba(236, 120, 230)); ix += 10; }
                 if (k == 3) { iconOptions(ix - 18, ky + KB_KH / 2, tc); ix += 10; }
@@ -2119,27 +2137,31 @@ static void drawKeyboard() {
 }
 static void searchLive() { rebuildVisible(false); sel = 0; scrollRow = 0; dirty = true; }
 static void openKeyboard() {
-    kbOn = true; kbRow = 1; kbCol = 0; modal = false; actMenu = false;
+    kbChat = false; kbOn = true; kbRow = 1; kbCol = 0; modal = false; actMenu = false;
     int n = 0; while (searchQ[n] && n < 127) { kbBefore[n] = searchQ[n]; n++; } kbBefore[n] = 0;
     dirty = true;
 }
 static void closeKeyboard() {
     kbOn = false;
+    if (kbChat) { kbChat = false; dirty = true; return; }   // Comunidade: o texto fica guardado para depois
     zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel;
     if (searchQ[0]) { SB t; t.clear(); t.i(nVis).s(nVis == 1 ? " resultado para " : " resultados para ").s(searchQ); toast(t.b); }
     dirty = true;
 }
 static void kbType(char c) {
+    if (kbChat) { commDigitar(c); return; }
     int n = slen(searchQ); if (n >= 120) return;
     if (c == ' ' && (n == 0 || searchQ[n - 1] == ' ')) return;
     searchQ[n] = c; searchQ[n + 1] = 0; searchLive();
 }
 static void kbBack() {
+    if (kbChat) { commApagar(); return; }
     int n = slen(searchQ); if (!n) return;
     n--; while (n > 0 && (searchQ[n] & 0xC0) == 0x80) n--;   // apaga o caractere inteiro (UTF-8)
     searchQ[n] = 0; searchLive();
 }
 static void kbPress(int b) {
+    if (kbChat && b == LB_OPTIONS) { commMandar(); return; }
     if (b == LB_CIRCLE || b == LB_OPTIONS) { closeKeyboard(); return; }
     if (b == LB_SQUARE) { kbBack(); return; }
     if (b == LB_TRIANGLE) { kbType(' '); return; }
@@ -2148,16 +2170,115 @@ static void kbPress(int b) {
     if (b == LB_LEFT) { if (kbRow == 4) { int k = kbSpecialOf(kbCol); kbCol = KB_SPAN[k > 0 ? k - 1 : 3]; } else kbCol = (kbCol + 9) % 10; return; }
     if (b == LB_RIGHT) { if (kbRow == 4) { int k = kbSpecialOf(kbCol); kbCol = KB_SPAN[k < 3 ? k + 1 : 0]; } else kbCol = (kbCol + 1) % 10; return; }
     if (b == LB_CROSS) {
-        if (kbRow < 4) { kbType(KB_ROWS[kbRow][kbCol]); return; }
+        if (kbRow < 4) { kbType(kbRows()[kbRow][kbCol]); return; }
         switch (kbSpecialOf(kbCol)) {
             case 0: kbType(' '); break;
             case 1: kbBack(); break;
-            case 2: searchQ[0] = 0; searchLive(); break;
-            default: closeKeyboard(); break;
+            case 2: if (kbChat) { commTexto[0] = 0; dirty = true; } else { searchQ[0] = 0; searchLive(); } break;
+            default: if (kbChat) commMandar(); else closeKeyboard(); break;
         }
     }
 }
 
+// ---------------------------------------------------------------- Comunidade: tela
+static void commDigitar(char c) {
+    int n = slen(commTexto); if (n >= 480) return;
+    if (c == ' ' && (n == 0 || commTexto[n - 1] == ' ')) return;
+    // letra minúscula, exceto no começo e depois de . ? ! (o teclado só tem maiúsculas)
+    bool maiuscula = n == 0;
+    { int k = n - 1; while (k >= 0 && commTexto[k] == ' ') k--; if (k >= 0 && (commTexto[k] == '.' || commTexto[k] == '?' || commTexto[k] == '!') && k < n - 1) maiuscula = true; }
+    if (c >= 'A' && c <= 'Z' && !maiuscula) c = (char)(c + 32);
+    commTexto[n] = c; commTexto[n + 1] = 0; dirty = true;
+}
+static void commApagar() {
+    int n = slen(commTexto); if (!n) return;
+    n--; while (n > 0 && (commTexto[n] & 0xC0) == 0x80) n--;
+    commTexto[n] = 0; dirty = true;
+}
+static void commMandar() {
+    kbOn = false; kbChat = false; dirty = true;
+    int n = slen(commTexto); while (n > 0 && commTexto[n - 1] == ' ') commTexto[--n] = 0;
+    if (!n) { toast("Mensagem vazia: nada foi enviado"); return; }
+    if (commAberta < 0) { toast("Abra uma sala para mandar mensagem"); return; }
+    scpy(commEnviar, sizeof commEnviar, commTexto); commTexto[0] = 0; commRolagem = 0;
+    pushAction(LUME_ACT_COMM, 1); toast("Enviando\xE2\x80\xA6");
+}
+static void commPress(int b) {
+    if (commEst == 0) { if (b == LB_CROSS) pushAction(LUME_ACT_CLOUD, 0); return; }          // entrar na Conta Lume
+    if (commEst == 3) { if (b == LB_CROSS) { pushAction(LUME_ACT_COMM, 2); toast("Aceitando as regras\xE2\x80\xA6"); } return; }
+    if (b == LB_SQUARE) { pushAction(LUME_ACT_COMM, 3); toast("Atualizando a Comunidade\xE2\x80\xA6"); return; }
+    if (commAberta < 0) {   // lista de salas
+        if (b == LB_UP && commSel > 0) commSel--;
+        else if (b == LB_DOWN && commSel < nCommSalas - 1) commSel++;
+        else if (b == LB_CROSS && nCommSalas) { commAberta = commSel; commRolagem = 0; nCommMsgs = 0; pushAction(LUME_ACT_COMM, 0); }
+        dirty = true; return;
+    }
+    if (b == LB_CIRCLE) { commAberta = -1; commRolagem = 0; dirty = true; return; }
+    if (b == LB_UP && commRolagem < nCommMsgs - 1) commRolagem++;
+    else if (b == LB_DOWN && commRolagem > 0) commRolagem--;
+    else if (b == LB_TRIANGLE || b == LB_CROSS) { kbChat = true; kbOn = true; kbRow = 1; kbCol = 0; }
+    dirty = true;
+}
+static void commPainel(int x, int y, int w, int h) {
+    fillRoundV(x, y, w, h, 22, rgba(26, 24, 66, 200), rgba(13, 13, 36, 200));
+    strokeRound(x, y, w, h, 22, 1.5f, rgba(255, 255, 255, 40));
+}
+static void drawCommunity() {
+    drawText(LF_B17, M, 120, "SALAS DO LUME", C_CYAN, -1, 2);
+    drawText(LF_B46, M, 142, "Comunidade", C_TEXT);
+    int top = 236, bot = FOOT_Y - 24;
+    if (commEst != 2) {   // sem conta, carregando, regras ou sem permissão: um painel no meio
+        int w = 1100, h = commEst == 3 ? 600 : 300, x = (SW - w) / 2, y = top + 20;
+        commPainel(x, y, w, h);
+        int tx = x + 56, tw = w - 112, ty = y + 50;
+        const char* tit = commEst == 0 ? "Entre na sua Conta Lume" : commEst == 1 ? "Carregando a Comunidade\xE2\x80\xA6" : commEst == 3 ? "Regras da Comunidade" : "Comunidade indispon\xC3\xADvel";
+        drawTextFit(LF_B22, tx, ty, tit, C_TEXT, tw); ty += 50;
+        if (commEst == 3) {
+            for (int i = 0; i < nCommRegras; i++) { sb.clear(); sb.s("\xE2\x80\xA2  ").s(commRegras[i]); ty += wrapText(LF_R17, tx, ty, sb.b, C_SOFT, tw, 27, 3, true) * 27 + 10; }
+            drawText(LF_B17, tx, y + h - 60, "Cruz: aceito as regras", C_CYAN);
+        } else if (commEst == 0) {
+            wrapText(LF_R20, tx, ty, "A Comunidade usa a mesma conta do Lume Desktop e do PS4. Aperte Cruz para entrar com um c\xC3\xB3""digo na tela (sem digitar senha).", C_SOFT, tw, 31, 4, true);
+        }
+        if (commAviso[0] && commEst != 0) wrapText(LF_R17, tx, y + h - (commEst == 3 ? 100 : 80), commAviso, C_MUTED, tw, 26, 2, true);
+        return;
+    }
+    // salas à esquerda
+    int lw = 560, lx = M; commPainel(lx, top, lw, bot - top);
+    if (commSel >= nCommSalas) commSel = nCommSalas ? nCommSalas - 1 : 0;
+    int rowH = 86, vis = (bot - top - 24) / rowH, ini = commSel >= vis ? commSel - vis + 1 : 0;
+    if (!nCommSalas) drawText(LF_R17, lx + 28, top + 30, commAviso[0] ? commAviso : "Nenhuma sala ainda.", C_MUTED);
+    for (int i = ini; i < nCommSalas && i < ini + vis; i++) {
+        int ry = top + 12 + (i - ini) * rowH; bool foc = commAberta < 0 && i == commSel, aberta = i == commAberta;
+        if (foc) { glowRound(lx + 10, ry, lw - 20, rowH - 8, 16, 14, rgba(38, 228, 245, 90)); fillRound(lx + 10, ry, lw - 20, rowH - 8, 16, rgba(38, 228, 245, 40)); strokeRound(lx + 10, ry, lw - 20, rowH - 8, 16, 2, C_CYAN); }
+        else if (aberta) fillRound(lx + 10, ry, lw - 20, rowH - 8, 16, rgba(255, 255, 255, 18));
+        sb.clear(); sb.s("#").s(commSalas[i].nome);
+        drawTextFit(LF_B20, lx + 30, ry + 14, sb.b, C_TEXT, lw - 170);
+        sb.clear(); sb.i(commSalas[i].aqui).s(commSalas[i].aqui == 1 ? " aqui" : " aqui");
+        drawTextR(LF_R15, lx + lw - 30, ry + 18, sb.b, commSalas[i].aqui ? C_CYAN : C_MUTED);
+        drawTextFit(LF_R15, lx + 30, ry + 46, commSalas[i].tema[0] ? commSalas[i].tema : " ", C_MUTED, lw - 60);
+    }
+    // mensagens à direita (as mais novas embaixo)
+    int mx = lx + lw + 24, mw = SW - M - mx; commPainel(mx, top, mw, bot - top);
+    if (commAberta < 0 || commAberta >= nCommSalas) {
+        wrapText(LF_R20, mx + 40, top + 40, "Escolha uma sala e aperte Cruz para ver as conversas. Para escrever, abra a sala e aperte Tri\xC3\xA2ngulo.", C_MUTED, mw - 80, 31, 3, true);
+        return;
+    }
+    sb.clear(); sb.s("#").s(commSalas[commAberta].nome); drawTextFit(LF_B22, mx + 32, top + 22, sb.b, C_TEXT, mw - 64);
+    int y = bot - 24, tw = mw - 64;
+    if (!nCommMsgs) drawText(LF_R17, mx + 32, top + 80, "Nenhuma mensagem ainda. Aperte Tri\xC3\xA2ngulo e diga oi!", C_MUTED);
+    if (commRolagem > nCommMsgs - 1) commRolagem = nCommMsgs ? nCommMsgs - 1 : 0;
+    for (int i = nCommMsgs - 1 - commRolagem; i >= 0; i--) {
+        const CommMsg& m = commMsgs[i];
+        int linhas = wrapText(LF_R17, 0, 0, m.texto, C_TEXT, tw - 24, 27, 6, false); if (linhas < 1) linhas = 1;
+        int h = 34 + linhas * 27 + 14;
+        if (y - h < top + 70) break;
+        y -= h;
+        fillRound(mx + 20, y, mw - 40, h - 8, 14, m.minha ? rgba(38, 228, 245, 26) : rgba(255, 255, 255, 12));
+        int nx = drawText(LF_B17, mx + 34, y + 8, m.nick[0] ? m.nick : "Jogador Lume", m.minha ? C_CYAN : C_TEXT);
+        drawText(LF_R15, nx + 14, y + 10, m.quando, C_MUTED);
+        wrapText(LF_R17, mx + 34, y + 36, m.texto, C_SOFT, tw - 24, 27, 6, true);
+    }
+}
 static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
     if (pairOn) { hint(x, cy, 1, "Cancelar"); }
@@ -2165,6 +2286,13 @@ static void drawFooter() {
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
     else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT); hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
+    else if (tab == TAB_COMM && kbChat) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 6, "Enviar"); hint(x, cy, 1, "Fechar"); }
+    else if (tab == TAB_COMM) {
+        if (commEst == 0) hint(x, cy, 0, "Entrar na Conta Lume"); else if (commEst == 3) hint(x, cy, 0, "Aceitar as regras");
+        else if (commAberta < 0) { hint(x, cy, 0, "Abrir sala"); hint(x, cy, 2, "Atualizar"); }
+        else { hint(x, cy, 3, "Escrever"); hint(x, cy, 1, "Salas"); hint(x, cy, 2, "Atualizar"); }
+        hint(x, cy, 7, "Abas");
+    }
     else if (tab == TAB_LIB && libLevel == 0) { hint(x, cy, 0, "Abrir console"); hint(x, cy, 2, "Atualizar biblioteca"); hint(x, cy, 1, "Voltar para a Loja"); hint(x, cy, 7, "Abas (sai do modo emulador)"); }
     else if (tab == TAB_LIB) { hint(x, cy, 0, zone == Z_GRID ? "Detalhes" : "Selecionar"); hint(x, cy, 3, "Jogar"); hint(x, cy, 1, "Consoles"); hint(x, cy, 8, "Trocar console"); hint(x, cy, 7, "Abas"); hint(x, cy, 9, "Ordenar"); hint(x, cy, 2, "Atualizar"); }
     else if (kbOn) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Espa\xC3\xA7o"); hint(x, cy, 1, "Fechar"); hint(x, cy, 6, "Pronto"); }
@@ -2235,7 +2363,7 @@ static void ensureRomConsole() {
 static void setTab(int t) {
     if (isGridTab(tab)) { tabSel[tab] = sel; tabFilter[tab] = filterSel; }
     int old = tab;
-    tab = normalizeTab(t); dirty = true; modal = false; kbOn = false; letterFlashMs = 0;
+    tab = normalizeTab(t); dirty = true; modal = false; kbOn = false; kbChat = false; letterFlashMs = 0;
     if (old != tab) searchQ[0] = 0;                         // a busca vale só para a aba em que foi feita
     if (railTab(old) != railTab(tab)) applyGrid();
     // ROMs: ao sair, os jogos do console carregado saem da memória
@@ -2293,7 +2421,7 @@ static void press(int b) {
         return;
     }
     // Cabeçalho fixo: SÓ L1/R1 trocam de aba, em qualquer lugar (fecham a janela aberta, se houver)
-    if (b == LB_L1 || b == LB_R1) { actMenu = false; modal = false; kbOn = false; avOn = false; setTab(navTabStep(tab, b == LB_R1 ? 1 : -1)); return; }
+    if (b == LB_L1 || b == LB_R1) { actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; setTab(navTabStep(tab, b == LB_R1 ? 1 : -1)); return; }
     if (actMenu) {
         if (b == LB_CIRCLE) actMenu = false;
         else if (b == LB_UP) actSel = imax(0, actSel - 1); else if (b == LB_DOWN) actSel = imin(nActOpts - 1, actSel + 1);
@@ -2322,6 +2450,7 @@ static void press(int b) {
         else if (b == LB_CIRCLE) avOn = false;
         return;
     }
+    if (tab == TAB_COMM) { commPress(b); return; }   // Comunidade: controle próprio (salas, mensagens, teclado)
     if (zone == Z_NAV) zone = isGridTab(tab) ? (nVis || tab == TAB_LIB ? Z_GRID : Z_FILTER) : Z_LIST; // o foco nunca fica no cabeçalho
     // Emuladores > jogos de um console: L2 passa para o próximo console (como o filtro das outras abas)
     // (biblioteca sob demanda: o app tira os jogos do console atual e carrega os do próximo)
@@ -3514,14 +3643,30 @@ static void drawUpdate() {
     drawTextFit(LF_R15, x, by + 82, "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.", C_MUTED, w);
 }
 
+// ---- Comunidade: dados vindos do app (lume_comunidade.cpp)
+void lume_comm_ui_begin(int estado, const char* aviso) { commEst = estado; scpy(commAviso, sizeof commAviso, aviso); nCommSalas = 0; nCommMsgs = 0; nCommRegras = 0; }
+void lume_comm_ui_rule(const char* t) { if (nCommRegras < COMM_REGRAS) scpy(commRegras[nCommRegras++], 300, t); }
+void lume_comm_ui_room(const char* nome, const char* tema, int aqui, int total) {
+    if (nCommSalas >= COMM_SALAS) return; CommSala& s = commSalas[nCommSalas++];
+    scpy(s.nome, sizeof s.nome, nome); scpy(s.tema, sizeof s.tema, tema); s.aqui = aqui; s.total = total;
+}
+void lume_comm_ui_msg(const char* nick, const char* texto, const char* quando, int minha) {
+    if (nCommMsgs >= COMM_MSGS) return; CommMsg& m = commMsgs[nCommMsgs++];
+    scpy(m.nick, sizeof m.nick, nick); scpy(m.texto, sizeof m.texto, texto); scpy(m.quando, sizeof m.quando, quando); m.minha = minha;
+}
+void lume_comm_ui_end(void) { if (commAberta >= nCommSalas) commAberta = -1; if (tab == TAB_COMM) dirty = true; }
+int lume_comm_ui_visible(void) { return tab == TAB_COMM; }
+int lume_comm_ui_room_open(void) { return commAberta; }
+const char* lume_comm_ui_text(void) { return commEnviar; }
+
 uint32_t* lume_render(void) {
     clipReset();
     sideInBg = BG_SIDE && railTab(tab) && syncMode != 1 && syncMode != 3;
     mcpy(FB, sideInBg ? BG_SIDE : BG, (size_t)SW * SH * 4);
     if (syncMode == 1 || syncMode == 3) { drawSync(); if (toastMs > 0) drawToast(); dirty = false; bgDirty = false; bgLastMs = nowMs; return FB; }
     drawTopBar();
-    if (isGridTab(tab)) drawGames(); else if (tab == TAB_HOME) drawHome(); else if (tab == TAB_DOWNLOADS) drawDownloads(); else drawSettings();
-    if (kbOn && railTab(tab)) drawKeyboard();
+    if (isGridTab(tab)) drawGames(); else if (tab == TAB_HOME) drawHome(); else if (tab == TAB_DOWNLOADS) drawDownloads(); else if (tab == TAB_COMM) drawCommunity(); else drawSettings();
+    if (kbOn && (railTab(tab) || tab == TAB_COMM)) drawKeyboard();
     drawFooter();
     if (modal && nVis) drawModal();
     if (actMenu) drawActionMenu();

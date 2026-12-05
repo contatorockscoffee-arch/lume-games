@@ -447,3 +447,16 @@ int lume_cloud_export_usb(char* msg, int n) {
     printf("[nuvem] backup no pendrive: %d arquivos em %s\n", c, dst);
     return c;
 }
+
+// ------------------------------------------------------------------ pedido genérico (Comunidade)
+// Chamar de uma thread (bloqueia). json != nullptr manda o corpo como application/json. *resp (texto, terminado
+// em 0) fica com o corpo da resposta 2xx (o lume_https não entrega corpo de erro); liberar com free.
+int lume_cloud_api(const char* method, const char* pathQ, const char* json, char** resp, int* respLen, char* why, int wl) {
+    if (resp) *resp = nullptr; if (respLen) *respLen = 0;
+    if (!baseOk || !tok[0]) { if (why && wl) snprintf(why, wl, "sem conta"); return 401; }
+    if (netInit && !netInit()) { if (why && wl) snprintf(why, wl, "sem rede"); return -1; }
+    Mem m; int s = call(method, pathQ, json, json ? strlen(json) : 0, json ? "application/json" : nullptr, nullptr, m, why, wl);
+    if (resp) *resp = (char*)m.buf; else free(m.buf);
+    if (respLen) *respLen = (int)m.len;
+    return s;
+}

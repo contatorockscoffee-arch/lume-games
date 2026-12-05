@@ -115,8 +115,8 @@ grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a li
 awk '/^#if defined\(LUME_LINUX\)/,/^#elif/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
 grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
     && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
-grep -q 'static const int NAV_TABS\[\] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "abas do Bartop: Loja (ROMs), Downloads, Emuladores, Configurações" || falha "NAV_TABS do Linux com abas de PS4"
+grep -q 'static const int NAV_TABS\[\] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Loja (ROMs), Downloads, Emuladores, Comunidade, Configurações" || falha "NAV_TABS do Linux com abas de PS4"
 
 # --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
 if command -v cc >/dev/null 2>&1; then
@@ -133,6 +133,22 @@ if command -v cc >/dev/null 2>&1; then
     grep -q 'lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused' "$REPO/ps4/SDL2/main.cpp" && ok "menu reabre o Lume quando o monitor muda (fora do jogo)" || falha "main.cpp não vigia o monitor"
 else
     echo "aviso: sem compilador C, teste do monitor pulado"
+fi
+
+# --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
+if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
+    if c++ -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/teste-comunidade" "$REPO/linux/tests/comunidade/teste-comunidade.cpp" "$REPO/ps4/SDL2/lume_comunidade.cpp" $(pkg-config --cflags --libs sdl2) 2> "$T/comm.err"; then
+        "$T/teste-comunidade" > "$T/comm.out" 2>&1
+        for esperado in 'sala: Geral | Papo livre sobre jogos | 3 aqui | 12' 'sala: Retrô |  | 0 aqui | 0' \
+                        'msg: Jogador Teste | 04/12 22:30 | outra | Olá, "pessoal"!' 'msg: Eu Teste | 04/12 23:05 | minha | Café' \
+                        'enviado: POST {"room":"geral","text":"Oi \"todos\"\nlinha 2"}' 'json: aé🎮b' 'regra: Respeite todo mundo.'; do
+            grep -qxF "$esperado" "$T/comm.out" && ok "comunidade: $esperado" || { falha "comunidade: faltou '$esperado'"; cat "$T/comm.out"; }
+        done
+    else
+        falha "teste da Comunidade não compilou"; head -n 20 "$T/comm.err"
+    fi
+else
+    echo "aviso: sem c++/SDL2, teste da Comunidade pulado"
 fi
 
 # --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---

@@ -44,6 +44,7 @@
 #include "lume_https.h"
 #include "lume_retro.h"
 #include "lume_cloud.h"
+#include "lume_comunidade.h"
 #include "lume_unzip.h"
 #include "lume_update.h"
 #include "lume_capas.h"
@@ -2998,10 +2999,20 @@ int main(int, char**) {
         }
         lume_sync_state(mode, done, total, failed, status);
 
+#ifdef LUME_LINUX
+        // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
+        if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
+#endif
         // pedidos da interface (baixar, cancelar, instalar, excluir PKG...) e estado dos downloads
         int game = -1, act;
         bool played = false;
         while ((act = lume_take_action(&game)) != LUME_ACT_NONE) {
+            if (act == LUME_ACT_COMM) {   // Comunidade (Bartop): a rede roda em lume_comunidade.cpp
+                if (game == 1) lume_comm_send(lume_comm_ui_room_open(), lume_comm_ui_text());
+                else if (game == 2) lume_comm_accept_rules();
+                lume_comm_refresh();
+                continue;
+            }
             if (act == LUME_ACT_PLAY && !lume_game_is_rom(game) && lume_game_is_romdl(game)) { // ROM baixada pela fila
                 int g2 = libGameForRomDl(game);
                 // biblioteca sob demanda: o console da ROM pode não estar carregado; carrega só ele
