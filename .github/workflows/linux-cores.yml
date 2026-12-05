@@ -54,5 +54,6 @@ jobs:
         run: sh linux/tools/sem-avx.sh "$SO"
       - name: Abre como o Lume
         run: |
-          gcc -O2 -o "$RUNNER_TEMP/testar-core" linux/cores/testar-core.c -ldl
+          # -lm: o Lume carrega a libm (vem com a libstdc++) e alguns cores (PUAE) contam com ela
+          gcc -O2 -o "$RUNNER_TEMP/testar-core" linux/cores/testar-core.c -Wl,--no-as-needed -lm -ldl
           "$RUNNER_TEMP/testar-core" "$SO"

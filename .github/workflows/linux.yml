@@ -1,5 +1,5 @@
 name: Linux - gerar imagem de diagnóstico
-# Gera a imagem de boot (disk.img) do Lume para o PC da sala (Pentium G2030 + GT 440). Não publica nada:
+# Gera a imagem de boot (disk.img) do Lume para o Bartop (Pentium G2030 + GT 440). Não publica nada:
 # o resultado fica em Artifacts da execução. Detalhes em linux/README.md.
 on:
   pull_request:

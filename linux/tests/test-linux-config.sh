@@ -110,12 +110,23 @@ sh "$REPO/linux/cores/gerar-pacotes.sh" "$T/ext" && diff -r "$EXT/package" "$T/e
 grep -q 'nds|zip", K_DESMUME' "$REPO/ps4/SDL2/lume_retro.cpp" && ! grep -q '|md|sega32x"' "$REPO/ps4/SDL2/lume_retro.cpp" \
     && ok "consoles novos do desktop (DS...) e 32X fora do Mega Drive" || falha "SYSTEMS sem os consoles do desktop"
 
+grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a libm (cores como o PUAE precisam)" || falha "linux/app/Makefile sem -lm"
 # --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---
 SA="$REPO/linux/tools/sem-avx.sh"
-printf '%s
-' '0000000000001000 <retro_run>:' '    1000:	66 0f ef c0          	pxor   %xmm0,%xmm0'     '0000000000002000 <rd_adler_blocks32>:' '    2000:	c5 fd ef c0          	vpxor  %ymm0,%ymm0,%ymm0'     '0000000000003000 <crc32_vpclmul.constprop.0>:' '    3000:	62 f3 7d 48 44 c1 00 	vpclmulqdq $0x0,%zmm1,%zmm0,%zmm0' > "$T/avx-ok"
-printf '%s
-' '0000000000001000 <S9xMainLoop>:' '    1000:	c5 f8 28 c1          	vmovaps %xmm1,%xmm0' > "$T/avx-ruim"
+cat > "$T/avx-ok" <<'DESM'
+0000000000001000 <retro_run>:
+    1000:	66 0f ef c0          	pxor   %xmm0,%xmm0
+0000000000002000 <rd_adler_blocks32>:
+    2000:	c5 fd ef c0          	vpxor  %ymm0,%ymm0,%ymm0
+0000000000003000 <crc32_vpclmul.constprop.0>:
+    3000:	62 f3 7d 48 44 c1 00 	vpclmulqdq $0x0,%zmm1,%zmm0,%zmm0
+0000000000004000 <LzFind_SaturSub_256>:
+    4000:	c5 fd d8 c1          	vpsubusw %ymm1,%ymm0,%ymm0
+DESM
+cat > "$T/avx-ruim" <<'DESM'
+0000000000001000 <S9xMainLoop>:
+    1000:	c5 f8 28 c1          	vmovaps %xmm1,%xmm0
+DESM
 sh "$SA" - < "$T/avx-ok" >/dev/null && ok "sem-avx aceita o AVX das rotinas escolhidas em tempo de execução" || falha "sem-avx recusou CRC32/Adler liberados"
 sh "$SA" - < "$T/avx-ruim" >/dev/null && falha "sem-avx deveria recusar AVX fora das rotinas liberadas" || ok "sem-avx recusa AVX no resto do código"
 grep -q 'linux/tools/sem-avx.sh' "$REPO/.github/workflows/linux.yml" && ok "imagem confere AVX com sem-avx.sh" || falha "linux.yml não usa sem-avx.sh"

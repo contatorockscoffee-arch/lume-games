@@ -6,7 +6,7 @@ como o resto do Lume.
 
 ## Equipamento
 
-| | Mini PC (reserva) | PC da sala (medido pelo `lume-diag-report` em 04/12/2026) |
+| | Mini PC (reserva) | Bartop (medido pelo `lume-diag-report` em 04/12/2026) |
 |---|---|---|
 | Processador | Atom D525, 1,8 GHz, 2 núcleos | **Intel Pentium G2030**, 3,0 GHz, 2 núcleos (Ivy Bridge): SSE4.1/4.2, **sem AVX** |
 | Memória | 4 GB DDR3 | **8 GB** |
@@ -16,7 +16,7 @@ como o resto do Lume.
 | Rede | — | Realtek RTL8105e, 100 Mbps, funcionando |
 | Disco | SSD de 240 GB (e um segundo disco, a definir) | SSD de 120 GB (`P4-120`, já particionado: não mexer sem combinar) |
 
-**Decisão (03/12/2026, corrigida em 04/12): a máquina da sala é o PC Pentium G2030 + GT 440** (o README dizia Core 2 Duo; o relatório mostrou outro processador, mais novo e mais rápido). O mini PC Atom fica como reserva.
+**Decisão (03/12/2026, corrigida em 04/12): o Lume Bartop roda no PC Pentium G2030 + GT 440** (o README dizia Core 2 Duo; o relatório mostrou outro processador, mais novo e mais rápido). O mini PC Atom fica como reserva.
 
 **Compilar para ele:** `-march=x86-64-v2 -mtune=ivybridge`. **Nunca `-march=ivybridge`**: liga AVX, que o Pentium não tem, e o programa trava com "instrução ilegal".
 

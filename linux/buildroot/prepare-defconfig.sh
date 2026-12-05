@@ -65,7 +65,7 @@ do
 done
 
 # ---- Lume (linux/app) e os emuladores ------------------------------------------------------------
-# Processador do PC da sala (Pentium G2030): x86-64-v2 (SSE4.2), sem AVX. O mini PC Atom (sem SSE4) não
+# Processador do Bartop (Pentium G2030): x86-64-v2 (SSE4.2), sem AVX. O mini PC Atom (sem SSE4) não
 # roda mais esta imagem.
 setcfg BR2_x86_x86_64_v2 y
 # glibc e C++: o Lume e os cores usam C++ e threads

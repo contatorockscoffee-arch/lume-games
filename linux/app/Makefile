@@ -3,7 +3,7 @@
 #   make                 -> build/lume
 #   make app0 DEST=dir   -> dir/ no formato do /app0 do PS4 (lume, assets/, sce_module/ para os cores)
 #
-# Processador do PC da sala (Pentium G2030): x86-64-v2 (SSE4.2), SEM AVX. Nunca use -march=ivybridge (liga AVX).
+# Processador do Bartop (Pentium G2030): x86-64-v2 (SSE4.2), SEM AVX. Nunca use -march=ivybridge (liga AVX).
 # Dependências: SDL2, libcurl, ALSA, stb (stb_image), BearSSL 0.6 (a mesma versão de ps4/vendor/bearssl).
 
 ROOT   := $(abspath $(CURDIR)/../..)
@@ -23,7 +23,8 @@ COMMON   := -O2 $(ARCH) -fno-math-errno -DLUME_LINUX -I$(CURDIR)/compat -I$(SRC)
 CFLAGS   += $(COMMON)
 CXXFLAGS += $(COMMON) -std=gnu++17 -fno-exceptions
 TORRENT_FLAGS := -I$(PS4)/torrent/include -fexceptions
-LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) -lbearssl -lpthread -ldl
+# -lm fixo (--no-as-needed): cores como o PUAE usam funções da libm sem ligar a ela, contando com o programa
+LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) -lbearssl -lpthread -ldl -Wl,--no-as-needed -lm
 
 APP_C    := $(wildcard $(SRC)/*.c)
 APP_CXX  := $(wildcard $(SRC)/*.cpp)

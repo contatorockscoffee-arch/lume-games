@@ -4,8 +4,9 @@
 #      sh sem-avx.sh - < desmontagem (lê a saída do objdump -d; usado no teste)
 # Liberadas: as somas de verificação do libretro-common (CRC32 com VPCLMULQDQ, Adler com AVX2/AVX-512), que
 # usam __attribute__((target)) e só são chamadas depois de cpu_features_get() confirmar a instrução.
+# E o LzFind_SaturSub_256 do LZMA SDK (7-Zip, no PicoDrive), escolhido só se CPU_IsSupported_AVX2().
 set -u
-LIBERADAS='^(crc32_vpclmul|crc32_fold64|crc_msb_vpclmul|rd_adler_blocks32|rd_adler_blocks64)([.].*)?$'
+LIBERADAS='^(crc32_vpclmul|crc32_fold64|crc_msb_vpclmul|rd_adler_blocks32|rd_adler_blocks64|LzFind_SaturSub_256)([.].*)?$'
 
 if [ "${1:-}" = "-" ]; then cat; else objdump -d "$1"; fi | awk -v lib="$LIBERADAS" '
     /^[0-9a-f]+ <.*>:$/ { f = $0; sub(/^[0-9a-f]+ </, "", f); sub(/>:$/, "", f); next }
