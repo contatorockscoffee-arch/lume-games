@@ -418,7 +418,14 @@ static int atoi_(const char* s) { int v = 0; while (*s == ' ') s++; while (*s >=
 // ficam separados para não misturar itens instaláveis com a biblioteca retro.
 enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COUNT };
 #define TAB_GAMES TAB_HOME   // o código do catálogo usa TAB_GAMES
+#ifdef LUME_LINUX
+// Bartop (PC com Linux): não instala PKG de PS4. A loja é a de ROMs (a mesma lista do Lume Desktop), e não há "Games".
+static const char* TAB_NAME[TAB_COUNT] = {"Loja PS4", "Games", "Loja", "Emuladores", "Downloads", "Configurações"};
+#define LUME_TAB_INICIAL TAB_ROMS
+#else
 static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações"};
+#define LUME_TAB_INICIAL TAB_HOME
+#endif
 #if LUME_CLEAN_BUILD
 static const int NAV_TABS[] = {TAB_HOME, TAB_LIB, TAB_SETTINGS};
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
@@ -428,12 +435,20 @@ static int navTabStep(int t, int delta) { return navTabAt(navTabPos(t) + delta);
 static int normalizeTab(int t) { return navTabPos(t) >= 0 && (t == TAB_HOME || t == TAB_LIB || t == TAB_SETTINGS) ? t : TAB_HOME; }
 #else
 // 2.3.0: ordem do cabeçalho fixo (só L1/R1 andam nele): Loja, Games, ROMs, Downloads, Emuladores, Configurações
+#ifdef LUME_LINUX
+static const int NAV_TABS[] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};
+#else
 static const int NAV_TABS[] = {TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};
+#endif
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }
 static int navTabPos(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return i; return 0; }
 static int navTabStep(int t, int delta) { return navTabAt(navTabPos(t) + delta); }
+#ifdef LUME_LINUX
+static int normalizeTab(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return t; return TAB_ROMS; }
+#else
 static int normalizeTab(int t) { return (t >= 0 && t < TAB_COUNT) ? t : TAB_HOME; }
+#endif
 #endif
 static inline bool isGridTab(int t) { return t == TAB_LIB || t == TAB_HOME || t == TAB_ROMS || t == TAB_CONTENT; }
 // Loja, Games e ROMs: barra A–Z na lateral (L2/R2 pulam de letra) e fileira de seções/ordenação em cima.
@@ -516,7 +531,7 @@ static int filt[PL_COUNT + 11] = {-1}; static int NFILTER = 1; // Home + tipos d
 // (/user/data/pkg); ROMs vão para a fila de ROMs (/data/lume/roms/<console>).
 // 2.3.0: seções da Loja (Home = tudo, Jogos, Homebrew e emuladores; ROMs só quando há lista de ROMs).
 enum { FILT_PKG = -2, FILT_ROM = -3, FILT_GAMES = -4, FILT_HBEMU = -5, FILT_BASE = -6, FILT_PATCH = -7, FILT_DLC = -8, FILT_DEMO = -9, FILT_UNKNOWN = -10, FILT_THEMES = -11 };
-static int tab = TAB_HOME;
+static int tab = LUME_TAB_INICIAL;
 static const char* filtName(int i, bool shortN) {
     if (i <= 0) return tab == TAB_HOME ? "Home" : "Todos"; int f = filt[i];
     if (f == FILT_PKG) return "PKG";

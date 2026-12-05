@@ -5,6 +5,8 @@ name: Linux - compilar o Lume
 on:
   pull_request:
     paths: ['linux/app/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+  push:
+    branches: [linux-emuladores]
   workflow_dispatch:
 permissions:
   contents: read

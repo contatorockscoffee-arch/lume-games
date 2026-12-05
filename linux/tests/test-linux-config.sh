@@ -111,6 +111,13 @@ grep -q 'nds|zip", K_DESMUME' "$REPO/ps4/SDL2/lume_retro.cpp" && ! grep -q '|md|
     && ok "consoles novos do desktop (DS...) e 32X fora do Mega Drive" || falha "SYSTEMS sem os consoles do desktop"
 
 grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a libm (cores como o PUAE precisam)" || falha "linux/app/Makefile sem -lm"
+# --- loja do Bartop: só a lista de ROMs do desktop (sempre a do main) e sem as abas de PS4 ---
+awk '/^#if defined\(LUME_LINUX\)/,/^#elif/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
+grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
+    && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
+grep -q 'static const int NAV_TABS\[\] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Loja (ROMs), Downloads, Emuladores, Configurações" || falha "NAV_TABS do Linux com abas de PS4"
+
 # --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---
 SA="$REPO/linux/tools/sem-avx.sh"
 cat > "$T/avx-ok" <<'DESM'

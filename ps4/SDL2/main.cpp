@@ -72,7 +72,11 @@ extern "C" void  lume_free(void* p) { free(p); }
 
 struct Feed { const char* name; const char* url; int kind; };
 static const Feed FEEDS[] = {
-#if !LUME_CLEAN_BUILD
+#if defined(LUME_LINUX)
+    // Bartop: só o que roda num PC. A lista de ROMs é a mesma do Lume Desktop (desktop/app/archive-roms.json no main):
+    // atualizou lá, o Bartop baixa na abertura seguinte; sem internet, usa a cópia salva ou a que vem na imagem.
+    {"archive-roms.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json", LUME_FEED_ROMS},
+#elif !LUME_CLEAN_BUILD
     {"archive-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/archive-feed.json", LUME_FEED_GAMES},
     {"torrent-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/torrent-feed.json", LUME_FEED_GAMES},
     {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
