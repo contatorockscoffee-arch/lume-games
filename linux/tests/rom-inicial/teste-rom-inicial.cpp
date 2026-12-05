@@ -13,9 +13,14 @@ int main(void) {
     lume_register_system(1, "Console Teste B", "CONSOLE TESTE B", "TSTB", 0xff6633, "Core Teste B", "testb");
     lume_set_system_count(0, 1);
     lume_set_system_count(1, 2);   // B tem mais jogos: é o primeiro botão
+    // como o app (main.cpp): atende cada pedido e avisa que o console carregou, até não haver pedido novo
     int jogo = -1, a, aberto = -1;
-    while ((a = lume_take_action(&jogo)) != 0) if (a == LUME_ACT_CONSOLE_OPEN) aberto = jogo;
-    lume_console_loaded(aberto);
+    for (int volta = 0; volta < 5; volta++) {
+        int pedido = -1;
+        while ((a = lume_take_action(&jogo)) != 0) if (a == LUME_ACT_CONSOLE_OPEN) pedido = jogo;
+        if (pedido < 0) break;
+        aberto = pedido; lume_console_loaded(aberto);
+    }
     printf("aberto=%d\n", aberto);
     return 0;
 }

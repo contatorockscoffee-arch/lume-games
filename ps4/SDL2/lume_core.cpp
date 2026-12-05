@@ -3427,6 +3427,8 @@ void lume_console_loaded(int sys) {
         if (sys == romSys) romLoading = false;
         rebuildCons(); rebuildFilters(); rebuildVisible(false); sel = 0; scrollRow = 0;
         if (!kbOn) { zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel; }
+        // as contagens que chegaram durante a carga podem ter mudado o primeiro botão: pede o console marcado
+        ensureRomConsole();
         dirty = true; return;
     }
     if (sys == libSys) conLoading = false;
