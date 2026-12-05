@@ -1,6 +1,7 @@
 // Lume Games — interface 1080p desenhada por software.
 // Sem libc/STL de propósito: compila para PS4 (OpenOrbis) e para WebAssembly (pré-visualização).
 #include "lume_core.h"
+#include "lume_ordem_consoles.h"   // botões de console da Loja de ROMs na ordem do desktop
 #include <stdio.h>
 #include <stdlib.h>   // qsort (2.4.2: agrupamento por código)
 
@@ -473,6 +474,12 @@ static const char* const CH_SCAN[] = {"Desligado", "Leve", "Forte"};
 static const char* const CH_GRID[] = {"Pequeno", "Médio", "Grande"};
 static const char* const CH_ZIP[] = {"Só quando precisar", "Sempre", "Nunca"};
 static const char* const CH_HUD[] = {"Desligado", "FPS", "FPS e temperatura"};
+#ifdef LUME_LINUX
+// Bartop (2026-12): som, resolução e formato da tela. Mudar qualquer um reabre o Lume (main.cpp, lume_linux_aplicar).
+static const char* const CH_SOM[] = {"P2 (placa-mãe)", "HDMI (TV)"};
+static const char* const CH_RES[] = {"Automática", "1920x1080", "1600x900", "1366x768", "1360x768", "1280x1024", "1280x720", "1024x768", "800x600"};
+static const char* const CH_FORMATO[] = {"Manter 16:9 (faixas pretas)", "Esticar na tela toda"};
+#endif
 struct Setting { const char* key; const char* label; const char* help; const char* const* ch; int n; int value; };
 static Setting SETTINGS[] = {
     {"grid", "Tamanho dos ícones", "Pequeno mostra mais jogos por tela; grande mostra as capas maiores.", CH_GRID, 3, 0},
@@ -482,6 +489,11 @@ static Setting SETTINGS[] = {
     {"scanlines", "Efeito de TV antiga (scanlines)", "Linhas escuras finas, como numa TV de tubo.", CH_SCAN, 3, 0},
     {"zip_rom", "Extrair .zip das ROMs baixadas", "Só quando precisar: extrai quando o emulador não abre .zip (discos de PS1, Mega CD...). Fliperama nunca é extraído.", CH_ZIP, 3, 0},
     {"hud", "Contador na tela durante o jogo", "Mostra no canto os quadros por segundo do jogo e da TV e, se quiser, a temperatura da CPU e do chip do PS4. Também muda pelo menu de pausa.", CH_HUD, 3, 0},
+#ifdef LUME_LINUX
+    {"som", "Saída de som", "P2 é a saída verde da placa-mãe (caixas de som ou receiver). HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
+    {"tela_res", "Resolução da tela", "Automática usa a que o monitor pede e muda sozinha quando você troca de monitor. Se o monitor não aceitar a escolhida, fica na automática. O Lume reabre para trocar.", CH_RES, 9, 0},
+    {"tela_formato", "Formato do menu na tela", "Em tela 4:3 (projetor, monitor antigo) o menu fica com faixas pretas; Esticar ocupa a tela toda. O jogo segue a opção Tamanho da imagem. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
+#endif
 };
 static const int NSET = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
 static int setSel = 0; static bool settingsDirty = false;
@@ -1515,7 +1527,14 @@ static void drawFilterRow() {
     else {
     bool shortNames = false;
     { int tot = 0; for (int i = 0; i < NFILTER; i++) tot += chipW(filtName(i, false)) + 18; shortNames = GX + tot > limit; }
-    auto chipText = [&](int i) { return filtName(i, shortNames); };
+    // Loja de ROMs: o botão mostra quantos jogos o console tem, como no desktop ("SNES 120")
+    static char chipBuf[PL_COUNT + 11][64];
+    auto chipText = [&](int i) -> const char* {
+        const char* n = filtName(i, shortNames);
+        if (tab != TAB_ROMS || !libLazy || i <= 0 || i >= NFILTER) return n;
+        int s = sysOfPlat(filt[i]); if (s < 0 || s >= nSys || sysCount[s] <= 0) return n;
+        snprintf(chipBuf[i], sizeof chipBuf[i], "%s %d", n, sysCount[s]); return chipBuf[i];
+    };
     // Emuladores e ROMs não oferecem o chip "Todos". Em ROMs o primeiro
     // chip visível é sempre um console real; a seleção começa em 1 porque
     // filt[0] continua reservado internamente como sentinela.
@@ -1951,7 +1970,11 @@ static void drawSettings() {
     drawText(LF_B46, M, 142, "Configurações", C_TEXT);
     // opções editáveis (Cruz muda o valor; esquerda/direita trocam de coluna)
     int w = 980, y = 222;
+#ifdef LUME_LINUX
+    drawText(LF_B13, M, y, "JOGOS, TELA E SOM", C_MUTED, -1, 2); y += 26;
+#else
     drawText(LF_B13, M, y, "EMULADORES E IMAGEM DOS JOGOS", C_MUTED, -1, 2); y += 26;
+#endif
     for (int i = 0; i < NSET; i++) {
         const Setting& S = SETTINGS[i]; bool foc = zone == Z_LIST && setSel == i;
         if (foc) glowRound(M, y, w, 56, 14, 18, rgba(38, 228, 245, 80));
@@ -1967,12 +1990,19 @@ static void drawSettings() {
     if (zone == Z_LIST) drawTextFit(LF_R15, M + 4, y + 2, setSel < NSET ? SETTINGS[setSel].help : (setSel == NSET ? PROFILE_HELP : CLOUD_HELP[setSel - NSET - 1]), C_SOFT, w);
     y += 28;
     // informações (só leitura)
+#ifdef LUME_LINUX
+    // Bartop: 3 opções a mais (som, resolução, formato); só o essencial aqui para caber na tela
+    drawText(LF_B13, M, y, "PASTAS NO BARTOP", C_MUTED, -1, 2); y += 30;
+    const int nk = 2;
+    const char* k[nk] = {"Seus jogos (ROMs)", "Sobre"};
+    const char* v[nk] = {"/data/lume/roms/<console>  •  saves em /data/lume/saves", "Lume Bartop " LUME_VERSION_STR "  •  cores libretro"};
+#elif LUME_CLEAN_BUILD
     drawText(LF_B13, M, y, "PASTAS NO PS4", C_MUTED, -1, 2); y += 30;
-#if LUME_CLEAN_BUILD
     const int nk = 3;
     const char* k[nk] = {"Saves e estados", "Pasta dos PKG", "Sobre"};
     const char* v[nk] = {"/data/lume/saves  e  /data/lume/states", "/user/data/pkg (Package Installer do GoldHEN)", "Lume Games " LUME_VERSION_STR " para PS4  \xE2\x80\xA2  Homebrew e Emuladores"};
 #else
+    drawText(LF_B13, M, y, "PASTAS NO PS4", C_MUTED, -1, 2); y += 30;
     const int nk = 7;
     const char* k[nk] = {"Seus jogos (ROMs)", "Jogos na rede", "BIOS (opcional)", "Saves e estados", "Listas de ROMs", "Pasta dos PKG", "Sobre"};
     const char* v[nk] = {"/data/lume/roms/<console> (nomes do Batocera/RetroBat)  ou  lume/roms no pendrive", "/data/lume-retro/rede.txt (servidor: endereço local, externo, senha)", "/data/lume/bios", "/data/lume/saves  e  /data/lume/states", "/data/lume-retro/listas-roms.txt (links)  ou  /data/lume-retro/listas/*.json", "/user/data/pkg (Package Installer do GoldHEN)", "Lume Games " LUME_VERSION_STR " para PS4  \xE2\x80\xA2  cores libretro"};
@@ -2590,7 +2620,11 @@ static void rebuildFilters() {
         if (filterSel < SEC_GAMES || filterSel > SEC_ROMS) filterSel = SEC_GAMES;
     }
     else if (tab == TAB_ROMS && libLazy) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
-        for (int s = 0; s < nSys; s++) if (sysCount[s] && SYS_CORE[s]) filt[NFILTER++] = SYS_PL[s];
+        // mesma regra do desktop 2.9.8: do console com mais jogos para o com menos (empate: nome)
+        int tot[LUME_SYS_MAX], tem[LUME_SYS_MAX], ordem[LUME_SYS_MAX]; const char* nomes[LUME_SYS_MAX];
+        for (int s = 0; s < nSys; s++) { tot[s] = sysCount[s]; tem[s] = SYS_CORE[s] != nullptr; nomes[s] = PL_NAME[SYS_PL[s]]; }
+        int k = lume_ordem_consoles(tot, nomes, tem, nSys, ordem);
+        for (int i = 0; i < k; i++) filt[NFILTER++] = SYS_PL[ordem[i]];
     }
     else for (int p = 0; p < PL_COUNT; p++) if (count[p]) filt[NFILTER++] = p;
     if (tab == TAB_ROMS) {

@@ -2764,7 +2764,8 @@ static SDL_Surface* frame = nullptr;
 static void presentRaw() {
     SDL_Surface* ws = SDL_GetWindowSurface(window);
 #ifdef LUME_LINUX
-    if (ws) { lume_linux_blit(frame, ws); SDL_UpdateWindowSurface(window); }   // tela de qualquer tamanho (linux/app)
+    // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
+    if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
     // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
     if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) { SDL_Quit(); exit(0); }
 #else
@@ -2772,6 +2773,29 @@ static void presentRaw() {
 #endif
 }
 static void present() { lume_render(); presentRaw(); }
+#ifdef LUME_LINUX
+// Configurações do Bartop: som (P2/HDMI), resolução e formato do menu. O que está em uso na tela e no som
+// (lido do settings.txt na abertura); -1 = nunca escolhido (= padrão 0).
+static int linuxAplicado[3] = {-1, -1, -1};
+// Chamado depois de gravar o settings.txt. Som: roda o lume-audio (se a saída não existe, volta a escolha).
+// Qualquer mudança reabre o Lume (o S95lume abre de novo em 3 s) para o som e a tela valerem.
+static void lume_linux_aplicar() {
+    int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
+    int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
+    bool reabrir = res != resAntes || fmt != fmtAntes;
+    if (som != somAntes) {
+        char cmd[80]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-audio %s >> /data/lume.log 2>&1", som ? "hdmi" : "p2");
+        if (system(cmd) != 0) {
+            lume_setting_set("som", somAntes);   // grava de novo a escolha antiga no próximo quadro
+            lume_toast(som ? "Não achei som HDMI neste Bartop (a placa de vídeo precisa estar ligada na TV)" : "Não achei a saída P2 da placa-mãe");
+        } else reabrir = true;
+    }
+    if (!reabrir) return;
+    lume_draw_loading("Aplicando a configuração", "O Lume reabre em instantes");
+    presentRaw(); SDL_Delay(400);
+    SDL_Quit(); exit(0);
+}
+#endif
 
 // Configurações > Conta Lume e nuvem de saves (row: 0 conta, 1 sincronizar, 2 copiar para o pendrive).
 #define ACCT_SKIP "/data/lume-retro/conta-nao-perguntar.txt"   // existe = não mostrar o convite ao abrir
@@ -2982,7 +3006,11 @@ int main(int, char**) {
     printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
 #ifdef LUME_LINUX
-    window = lume_linux_create_window(FRAME_WIDTH, FRAME_HEIGHT);
+    // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
+    { int len = 0; char* st = readFile(SETTINGS_FILE, &len);
+      int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
+      linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar; free(st);
+      window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
 #else
     window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
 #endif
@@ -3321,7 +3349,11 @@ int main(int, char**) {
         updatePollInstall();
         { char row[120]; updateRowText(row, sizeof row); lume_update_info(row); }
         if (dlDirty && SDL_GetTicks() - lastSave > 1000) { dlDirty = 0; saveHistory(); lastSave = SDL_GetTicks(); }
-        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n); }
+        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n);
+#ifdef LUME_LINUX
+            lume_linux_aplicar();
+#endif
+         }
 
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;

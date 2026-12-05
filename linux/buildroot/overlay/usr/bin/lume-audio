@@ -2,13 +2,25 @@
 # Escolhe a saída de som: P2 da placa-mãe (padrão, vai para o receiver) ou HDMI da placa de vídeo.
 # A escolha fica guardada em /etc/lume-audio e é reaplicada a cada boot (S30lume-audio).
 # Uso: lume-audio p2 | hdmi | aplicar | status
-# O Lume vai chamar este mesmo comando pela tela de Configurações.
+# O Lume chama este mesmo comando pela tela de Configurações › Saída de som.
 #
-# Para os testes: LUME_AUDIO_ETC troca a pasta /etc e APLAY_L aponta para um arquivo com a saída do "aplay -l".
+# Para os testes: LUME_AUDIO_ETC troca a pasta /etc, APLAY_L aponta para um arquivo com a saída do "aplay -l"
+# e LUME_SETTINGS para um settings.txt do Lume.
 
 ETC=${LUME_AUDIO_ETC:-/etc}
 ESCOLHA="$ETC/lume-audio"
 CONF="$ETC/asound.conf"
+# A escolha feita no Lume (som=0 P2, som=1 HDMI, no settings.txt em /data) vale mais que a guardada em /etc:
+# /data fica quando o sistema é atualizado.
+LUME_SETTINGS=${LUME_SETTINGS:-/data/lume-retro/settings.txt}
+
+escolha() {
+    case "$(grep -m 1 '^som=' "$LUME_SETTINGS" 2>/dev/null)" in
+        som=1) echo hdmi ;;
+        som=0) echo p2 ;;
+        *) cat "$ESCOLHA" 2>/dev/null || echo p2 ;;
+    esac
+}
 
 lista_placas() {
     if [ -n "${APLAY_L:-}" ]; then cat "$APLAY_L"; else aplay -l 2>/dev/null; fi
@@ -64,7 +76,7 @@ usa() { # $1 = p2 | hdmi
 
 case "${1:-status}" in
     p2|hdmi) usa "$1" ;;
-    aplicar) usa "$(cat "$ESCOLHA" 2>/dev/null || echo p2)" ;;
+    aplicar) usa "$(escolha)" ;;
     status)  echo "Saida escolhida: $(cat "$ESCOLHA" 2>/dev/null || echo 'p2 (padrao)')"
              echo "P2:   $(placa_analogica || true)"
              echo "HDMI: $(placa_hdmi || true)" ;;

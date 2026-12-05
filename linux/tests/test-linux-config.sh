@@ -144,6 +144,16 @@ else
     echo "aviso: sem compilador C, teste do catálogo oficial pulado"
 fi
 
+# --- Loja de ROMs: botões de console na ordem do desktop 2.9.8 (mais jogos primeiro, empate pelo nome) ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -o "$T/ordem-consoles" "$REPO/linux/tests/ordem-consoles/teste-ordem-consoles.c" || falha "teste da ordem dos consoles não compilou"
+    O=$("$T/ordem-consoles")
+    [ "$O" = "SNES 120, Saturn 90, atari 2600 40, Mega Drive 40, NES 40" ] && ok "loja: consoles do que tem mais jogos para o que tem menos" || falha "ordem dos consoles inesperada: $O"
+else
+    echo "aviso: sem compilador C, teste da ordem dos consoles pulado"
+fi
+grep -q "lume_ordem_consoles(tot, nomes, tem, nSys, ordem)" "$REPO/ps4/SDL2/lume_core.cpp" && ok "loja de ROMs usa a ordem do desktop" || falha "lume_core.cpp não usa lume_ordem_consoles"
+
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
 if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     if c++ -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/teste-comunidade" "$REPO/linux/tests/comunidade/teste-comunidade.cpp" "$REPO/ps4/SDL2/lume_comunidade.cpp" $(pkg-config --cflags --libs sdl2) 2> "$T/comm.err"; then
@@ -218,7 +228,31 @@ sh "$LA" p2 >/dev/null
 grep -q 'hw:PCH,0' "$T/etc/asound.conf" && ok "lume-audio p2 volta para a placa-mãe" || falha "lume-audio p2 não voltou para hw:PCH,0"
 grep -v 'Analog' "$T/aplay-l" > "$T/aplay-sem-p2"
 APLAY_L="$T/aplay-sem-p2" sh "$LA" p2 >/dev/null 2>&1 && falha "lume-audio p2 sem placa analógica deveria falhar" || ok "lume-audio p2 sem placa analógica avisa e falha"
+# Configurações › Saída de som do Lume (settings.txt em /data) vale mais que /etc no boot
+echo p2 > "$T/etc/lume-audio"
+printf 'grid=0\nsom=1\n' > "$T/settings.txt"
+LUME_SETTINGS="$T/settings.txt" sh "$LA" aplicar >/dev/null
+grep -q 'hw:NVidia,3' "$T/etc/asound.conf" && ok "lume-audio aplicar usa a escolha do Lume (som=1 -> HDMI)" || falha "lume-audio aplicar ignorou som=1 do Lume"
+printf 'som=0\n' > "$T/settings.txt"
+LUME_SETTINGS="$T/settings.txt" sh "$LA" aplicar >/dev/null
+grep -q 'hw:PCH,0' "$T/etc/asound.conf" && ok "lume-audio aplicar usa a escolha do Lume (som=0 -> P2)" || falha "lume-audio aplicar ignorou som=0 do Lume"
 unset LUME_AUDIO_ETC APLAY_L
+
+# --- Configurações do Bartop: som, resolução e formato na tela de Configurações e aplicados pelo main.cpp ---
+for chave in '"som", "Sa' '"tela_res", "Resolu' '"tela_formato", "Formato'; do
+    grep -qF "{$chave" "$REPO/ps4/SDL2/lume_core.cpp" && ok "configurações do Bartop: {$chave…" || falha "lume_core.cpp sem a opção {$chave…"
+done
+grep -q 'lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT' "$REPO/ps4/SDL2/main.cpp" && grep -q 'lume_linux_aplicar();' "$REPO/ps4/SDL2/main.cpp" \
+    && ok "main.cpp abre na resolução escolhida e aplica as mudanças" || falha "main.cpp não usa as configurações do Bartop"
+if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
+    cc -I "$REPO/linux/app/compat" -o "$T/config-tela" "$REPO/linux/tests/tela/teste-config-tela.c" $(pkg-config --cflags --libs sdl2) || falha "teste-config-tela não compilou"
+    "$T/config-tela" > "$T/config-tela.out"
+    for esperado in 'som=1 res=7 formato=1 falta=-1 nulo=-1' '1024x768 -> 1 1024x768' 'Automática -> 0 0x0' 'fit 800x600 -> 0,75 800x450'; do
+        grep -qxF "$esperado" "$T/config-tela.out" && ok "tela: $esperado" || { falha "tela: faltou '$esperado'"; cat "$T/config-tela.out"; }
+    done
+else
+    echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
+fi
 
 echo
 if [ "$FALHAS" -eq 0 ]; then echo "TODOS OS TESTES PASSARAM"; else echo "$FALHAS FALHA(S)"; exit 1; fi
