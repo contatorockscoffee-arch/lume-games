@@ -81,7 +81,8 @@ struct CoreApi {
 // (ex.: snes9x2010_retro_run) e são buscadas com sceKernelDlsym.
 enum { K_FCEUMM, K_SNES9X, K_GAMBATTE, K_MGBA, K_GENESIS, K_PCSX, K_STELLA, K_MAME,
        K_PCE, K_NGP, K_WSWAN, K_VB, K_HANDY, K_PROSYSTEM, K_ATARI800, K_FMSX, K_COLECO, K_VECX, K_INTV, K_O2EM, K_POKEMINI,
-       K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD, K_COUNT };
+       K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD,
+       K_DESMUME, K_YABAUSE, K_PICODRIVE, K_VJAGUAR, K_VICE, K_PUAE, K_DOSBOX, K_PCFX, K_COUNT };   // estes 8: só no Linux (por enquanto)
 struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; };
 static CoreMod MODS[K_COUNT] = {
     {"FCEUmm", "fceumm", "fceumm"}, {"Snes9x 2010", "snes9x2010", "snes9x2010"}, {"Gambatte", "gambatte", "gambatte"},
@@ -95,6 +96,9 @@ static CoreMod MODS[K_COUNT] = {
     {"Caprice32", "cap32", "cap32"}, {"Theodore", "theodore", "theodore"}, {"Game & Watch", "gw", "gw"},
     {"NXEngine", "nxengine", "nxengine"}, {"Mr.Boom", "mrboom", "mrboom"}, {"PrBoom", "prboom", "prboom"},
     {"TyrQuake", "tyrquake", "tyrquake"}, {"Lutro", "lutro", "lutro"}, {"FinalBurn Neo", "fbneo", "fbneo"}, {"NeoCD", "neocd", "neocd"},
+    {"DeSmuME 2015", "desmume2015", "desmume2015"}, {"Yabause", "yabause", "yabause"}, {"PicoDrive", "picodrive", "picodrive"},
+    {"Virtual Jaguar", "virtualjaguar", "virtualjaguar"}, {"VICE x64sc", "vice_x64sc", "vice_x64sc"}, {"PUAE", "puae", "puae"},
+    {"DOSBox Pure", "dosbox_pure", "dosbox_pure"}, {"Beetle PC-FX", "mednafen_pcfx", "pcfx"},
 };
 static bool coreFileExists(int k) { char p[160]; snprintf(p, sizeof p, "/app0/sce_module/lume_%s.prx", MODS[k].file); struct stat st; return stat(p, &st) == 0; }
 static CoreApi CORES[K_COUNT];
@@ -144,7 +148,7 @@ static const SysDef SYSTEMS[] = {
     {"gb", "gbh|gb2players|gameboy", "gb|zip", K_GAMBATTE, "Nintendo_-_Game_Boy", 0, "Game Boy", "GAME BOY", "GB", 0xA0C85A},
     {"gbc", "gbch|gbc2players|gameboycolor", "gbc|zip", K_GAMBATTE, "Nintendo_-_Game_Boy_Color", 0, "Game Boy Color", "GAME BOY COLOR", "GBC", 0x78DCA0},
     {"gba", "gbah|gameboyadvance", "gba|zip", K_MGBA, "Nintendo_-_Game_Boy_Advance", 0, "Game Boy Advance", "GAME BOY ADVANCE", "GBA", 0x6E82FF},
-    {"megadrive", "genesis|megadrivebr|megadrive-japan|genh|md|sega32x", "md|gen|smd|bin|68k|sgd|zip", K_GENESIS, "Sega_-_Mega_Drive_-_Genesis", 0, "Mega Drive", "MEGA DRIVE", "MD", 0x46A0FF},
+    {"megadrive", "genesis|megadrivebr|megadrive-japan|genh|md", "md|gen|smd|bin|68k|sgd|zip", K_GENESIS, "Sega_-_Mega_Drive_-_Genesis", 0, "Mega Drive", "MEGA DRIVE", "MD", 0x46A0FF},
     {"mastersystem", "mastersystembr|sms|mark3", "sms|zip", K_GENESIS, "Sega_-_Master_System_-_Mark_III", 0, "Master System", "MASTER SYSTEM", "SMS", 0xFF785A},
     {"gamegear", "gamegearh|gg", "gg|zip", K_GENESIS, "Sega_-_Game_Gear", 0, "Game Gear", "GAME GEAR", "GG", 0x50D2E6},
     {"segacd", "megacd|sega-cd|mega-cd", "cue|chd|iso|m3u", K_GENESIS, "Sega_-_Mega-CD_-_Sega_CD", SF_CUE, "Mega CD", "MEGA CD / SEGA CD", "MCD", 0x5A8CE6},
@@ -183,6 +187,15 @@ static const SysDef SYSTEMS[] = {
     {"tyrquake", "quake", "pak", K_TYRQUAKE, "Quake", 0, "Quake", "QUAKE (TYRQUAKE)", "QUAKE", 0x8C6446},
     {"lutro", "love", "lutro|lua|love", K_LUTRO, "Lutro", 0, "Lutro", "LUTRO (JOGOS LUA)", "LUTRO", 0xF078C8},
     {"mrboom", "", "", K_MRBOOM, "", SF_NOGAME, "Mr.Boom", "MR.BOOM (ATÉ 8 JOGADORES)", "BOOM", 0xFF8C28},
+    // Consoles do Lume Desktop que rodam no PC (Linux): mesmos nomes de pasta do desktop (desktop/retro-consoles.js)
+    {"sega32x", "32x|s32x|sega-32x", "32x|zip", K_PICODRIVE, "Sega_-_32X", 0, "Sega 32X", "SEGA 32X", "32X", 0xE65A78},
+    {"saturn", "segasaturn|sat", "cue|chd|iso|m3u", K_YABAUSE, "Sega_-_Saturn", SF_CUE, "Sega Saturn", "SEGA SATURN", "SAT", 0x8C96AA},
+    {"nds", "ds|nintendods", "nds|zip", K_DESMUME, "Nintendo_-_Nintendo_DS", 0, "Nintendo DS", "NINTENDO DS", "DS", 0xC8CCD8},
+    {"pcfx", "pc-fx", "cue|chd|m3u", K_PCFX, "NEC_-_PC-FX", SF_CUE, "PC-FX", "NEC PC-FX", "PCFX", 0xD28CDC},
+    {"jaguar", "atarijaguar|jag", "j64|jag|zip", K_VJAGUAR, "Atari_-_Jaguar", 0, "Atari Jaguar", "ATARI JAGUAR", "JAG", 0xE05050},
+    {"c64", "commodore64|c64sc", "d64|t64|prg|crt|tap|g64|zip", K_VICE, "Commodore_-_64", 0, "Commodore 64", "COMMODORE 64", "C64", 0x8C8CFF},
+    {"amiga", "amiga500|amiga1200|amigacd32", "adf|hdf|lha|ipf|zip", K_PUAE, "Commodore_-_Amiga", 0, "Amiga", "COMMODORE AMIGA", "AMIGA", 0xFF8C5A},
+    {"dos", "msdos|pc|dosbox", "dosz|zip|exe|com|bat", K_DOSBOX, "DOS", 0, "MS-DOS", "MS-DOS (DOSBOX PURE)", "DOS", 0x78B4DC},
 };
 static const int NSYS = (int)(sizeof SYSTEMS / sizeof SYSTEMS[0]);
 static_assert(sizeof SYSTEMS / sizeof SYSTEMS[0] <= LUME_SYS_MAX, "LUME_SYS_MAX pequeno demais");
@@ -213,6 +226,8 @@ static const struct { const char* folder; const char* sub; } SYSINFO[] = {
     {"colecovision", "Coleco · 1982"}, {"intellivision", "Mattel · 1979"}, {"o2em", "Magnavox · 1978"}, {"vectrex", "GCE · 1982"},
     {"msx", "MSX · 1983"}, {"msx2", "MSX · 1985"}, {"zxspectrum", "Sinclair · 1982"}, {"zx81", "Sinclair · 1981"},
     {"amstradcpc", "Amstrad · 1984"}, {"thomson", "Thomson · 1984"}, {"pokemini", "Nintendo · 2001"},
+    {"sega32x", "Sega · 1994"}, {"saturn", "Sega · 1994"}, {"nds", "Nintendo · 2004"}, {"pcfx", "NEC · 1994"},
+    {"jaguar", "Atari · 1993"}, {"c64", "Commodore · 1982"}, {"amiga", "Commodore · 1985"}, {"dos", "PC · 1981"},
     {"gameandwatch", "Nintendo · 1980"}, {"cavestory", "Studio Pixel · 2004"}, {"prboom", "id Software · 1993"},
     {"tyrquake", "id Software · 1996"}, {"lutro", "Jogos em Lua"}, {"mrboom", "Remdy · 1997"},
 };

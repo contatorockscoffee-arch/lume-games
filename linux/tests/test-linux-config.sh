@@ -97,6 +97,19 @@ grep -q '^ssh-ed25519 ' "$LX/overlay/root/.ssh/authorized_keys" && ok "authorize
 grep -q 'DROPBEAR_ARGS="[^"]*-s' "$LX/overlay/etc/default/dropbear" && ok "dropbear sem senha (-s)" || falha "dropbear deveria usar -s"
 if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/linux" >/dev/null 2>&1; then falha "ha chave privada dentro de linux/"; else ok "nenhuma chave privada em linux/"; fi
 
+# --- emuladores (linux/cores/cores.tsv): o Lume conhece cada um e os pacotes gerados estão em dia ---
+TSV="$REPO/linux/cores/cores.tsv"
+for arq in $(grep -v '^#' "$TSV" | grep -v '^$' | cut -f1); do
+    grep -qE "\{\"[^\"]+\", \"$arq\", \"[a-z0-9_]+\"\}" "$REPO/ps4/SDL2/lume_retro.cpp" && ok "core $arq está no MODS do lume_retro.cpp" || falha "core $arq não está no MODS do lume_retro.cpp"
+    tem "BR2_PACKAGE_LUME_CORE_$(echo "$arq" | tr 'a-z' 'A-Z')=y" || falha "defconfig sem o core $arq"
+done
+awk -F'\t' '!/^#/ && NF && NF != 9 { print "linha " NR " com " NF " colunas"; e = 1 } END { exit e }' "$TSV" && ok "cores.tsv com 9 colunas por linha" || falha "cores.tsv com colunas faltando"
+mkdir -p "$T/ext/package" && cp -r "$EXT/package/." "$T/ext/package/" && cp "$EXT/Config.in" "$T/ext/"
+sh "$REPO/linux/cores/gerar-pacotes.sh" "$T/ext" && diff -r "$EXT/package" "$T/ext/package" >/dev/null && diff "$EXT/Config.in" "$T/ext/Config.in" >/dev/null \
+    && ok "pacotes dos cores em dia com cores.tsv" || falha "rode sh linux/cores/gerar-pacotes.sh (pacotes diferentes da tabela)"
+grep -q 'nds|zip", K_DESMUME' "$REPO/ps4/SDL2/lume_retro.cpp" && ! grep -q '|md|sega32x"' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && ok "consoles novos do desktop (DS...) e 32X fora do Mega Drive" || falha "SYSTEMS sem os consoles do desktop"
+
 # --- sem AVX (Pentium G2030): só as somas de verificação escolhidas em tempo de execução podem ter ---
 SA="$REPO/linux/tools/sem-avx.sh"
 printf '%s
