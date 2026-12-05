@@ -36,7 +36,12 @@ OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
         $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o
 
-all: $(OUT)/lume
+all: $(OUT)/lume $(OUT)/lume-medir
+
+# Medidor de desempenho dos emuladores (sem tela): /app0/lume-medir CORE ROM [segundos]
+$(OUT)/lume-medir: $(CURDIR)/../tools/lume-medir.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 $(ARCH) -I$(PS4)/vendor/cores/include -o $@ $< -ldl
 
 $(OUT)/lume: $(OBJS)
 	$(CXX) $(ARCH) -o $@ $^ $(LDFLAGS) $(LDLIBS)
@@ -58,10 +63,11 @@ $(OUT)/obj/compat/orbis_linux.o: $(COMPAT) $(CURDIR)/compat/orbis/orbis_compat.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Mesma estrutura do pacote do PS4: o Lume procura /app0/assets e /app0/sce_module.
-app0: $(OUT)/lume
+app0: $(OUT)/lume $(OUT)/lume-medir
 	@test -n "$(DEST)" || (echo "uso: make app0 DEST=pasta" && false)
 	mkdir -p $(DEST)/sce_module
 	cp $(OUT)/lume $(DEST)/lume
+	cp $(OUT)/lume-medir $(DEST)/lume-medir
 	cp -r $(PS4)/assets $(DEST)/assets
 
 clean:

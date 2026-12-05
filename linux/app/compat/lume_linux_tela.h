@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include <string.h>
+#include <unistd.h>
 
 // Configurações › Formato da imagem: 0 = mantém 16:9 (faixas pretas), 1 = estica o menu na tela toda.
 // Só o menu estica: o jogo sempre mantém a proporção (a regra do jogo é a opção "Tamanho da imagem").
@@ -63,8 +64,21 @@ static inline SDL_Rect lume_linux_fit(int sw, int sh, int dw, int dh) {
     return r;
 }
 
+// Foto da tela para os testes pela rede (lume-botao foto): /tmp/lume-foto pede, /tmp/lume-tela.bmp recebe.
+// Grava a imagem que o Lume desenhou (1920x1080), antes de ajustar à tela. Confere o pedido 4x por segundo.
+static inline void lume_linux_foto(SDL_Surface* src) {
+    static Uint32 ultima = 0;
+    Uint32 t = SDL_GetTicks();
+    if (t - ultima < 250) return;
+    ultima = t;
+    if (access("/tmp/lume-foto", F_OK) != 0) return;
+    unlink("/tmp/lume-foto");
+    if (SDL_SaveBMP(src, "/tmp/lume-tela.tmp") == 0) rename("/tmp/lume-tela.tmp", "/tmp/lume-tela.bmp");
+}
+
 // Copia src (1920x1080) para a tela dst já ajustada. Mesmo tamanho: cópia direta.
 static inline void lume_linux_blit(SDL_Surface* src, SDL_Surface* dst) {
+    lume_linux_foto(src);
     if (src->w == dst->w && src->h == dst->h) { SDL_BlitSurface(src, NULL, dst, NULL); return; }
     SDL_Rect r = lume_linux_fit(src->w, src->h, dst->w, dst->h);
     static int lastW = -1, lastH = -1;
@@ -77,6 +91,7 @@ static inline SDL_Window* lume_linux_create_window(int w, int h) { return lume_l
 
 // Menu do Lume: como lume_linux_blit, mas estica na tela toda quando Formato da imagem = Esticar.
 static inline void lume_linux_blit_menu(SDL_Surface* src, SDL_Surface* dst) {
+    lume_linux_foto(src);
     if (!lume_linux_esticar || (src->w == dst->w && src->h == dst->h)) { lume_linux_blit(src, dst); return; }
     if (src->format->format != dst->format->format || SDL_SoftStretchLinear(src, NULL, dst, NULL) != 0)
         SDL_BlitScaled(src, NULL, dst, NULL);

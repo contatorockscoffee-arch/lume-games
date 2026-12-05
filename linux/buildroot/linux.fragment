@@ -68,3 +68,7 @@ CONFIG_RTW88=m
 CONFIG_RTW88_8822BE=m
 CONFIG_BT_HCIBTUSB_RTL=y
 CONFIG_UHID=m
+
+# Temperatura do processador (Pentium/Core: coretemp) para o contador na tela e o lume-medir.
+CONFIG_HWMON=y
+CONFIG_SENSORS_CORETEMP=y

@@ -90,13 +90,13 @@ jobs:
             grep -qxF "$s" "$cfg" || { echo "kernel sem $s (essencial)"; faltou=1; }
           done
           # Desejáveis (controles, Bluetooth, NVIDIA, codec de áudio): só avisam, a imagem sai mesmo assim.
-          for s in CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m; do
+          for s in CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SENSORS_CORETEMP=y; do
             grep -qxF "$s" "$cfg" || echo "::warning::kernel sem $s"
           done
           [ "$faltou" -eq 0 ] || exit 1
           # O Lume e os emuladores têm que estar dentro do sistema
           for f in app0/lume app0/assets/fonts app0/sce_module/lume_pcsx_rearmed.prx app0/sce_module/lume_snes9x2010.prx \
-                   usr/lib/libSDL2-2.0.so.0 usr/bin/lume-instalar-ssd etc/init.d/S95lume \
+                   usr/lib/libSDL2-2.0.so.0 usr/bin/lume-instalar-ssd etc/init.d/S95lume app0/lume-medir usr/bin/lume-botao usr/bin/lume-atualizar-sistema \
                    usr/bin/bluetoothctl lib/firmware/rtw88/rtw8822b_fw.bin lib/firmware/rtl_bt/rtl8822b_fw.bin; do
             test -e "$out/target/$f" || { echo "faltou no sistema: /$f"; exit 1; }
           done
@@ -110,6 +110,7 @@ jobs:
             sh "$sa" "$f" || { echo "instruções AVX em $f"; exit 1; }
           done
           echo "ok: Lume e cores sem AVX"
+          ls "$out"/target/sbin/resize2fs "$out"/target/usr/sbin/resize2fs 2>/dev/null | grep -q . || { echo "faltou o resize2fs (lume-crescer-disco)"; exit 1; }
           # A assinatura do disco (offset 440 do MBR) tem que ser 4c554d45, em ordem little-endian.
           img="$out/images/disk.img"
           test -s "$img"

@@ -1,0 +1,127 @@
+// lume-medir: mede quantos quadros por segundo um emulador (core libretro) consegue rodar neste PC, sem tela
+// e sem som (só a emulação). 100% = roda na velocidade certa do console; abaixo disso o jogo fica lento.
+// Também mostra as temperaturas (hwmon) antes e depois.
+//
+// Uso: lume-medir CORE.prx ROM|- [segundos]     ("-" = core que roda sem jogo, ex.: Mr.Boom)
+// Ex.:  lume-medir /app0/sce_module/lume_snes9x2010.prx /data/testes/snes/240p.sfc 20
+#include <dirent.h>
+#include <dlfcn.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "libretro.h"
+
+static long long quadros, quadrosComImagem, amostras;
+static unsigned largura, altura;
+static unsigned long long frameAtual;
+
+static void video(const void* data, unsigned w, unsigned h, size_t pitch) { (void)pitch; quadros++; if (data) { quadrosComImagem++; largura = w; altura = h; } }
+static void audio1(int16_t l, int16_t r) { (void)l; (void)r; amostras++; }
+static size_t audioLote(const int16_t* d, size_t n) { (void)d; amostras += (long long)n; return n; }
+static void inputPoll(void) {}
+// Aperta Start de vez em quando (passa da tela de título em muitos jogos) e segura "direita" depois.
+static int16_t inputState(unsigned porta, unsigned dev, unsigned idx, unsigned id) { (void)idx;
+    if (porta != 0 || dev != RETRO_DEVICE_JOYPAD) return 0;
+    unsigned long long f = frameAtual % 600;
+    if (id == RETRO_DEVICE_ID_JOYPAD_START && f >= 100 && f < 106) return 1;
+    if (id == RETRO_DEVICE_ID_JOYPAD_A && f >= 300 && f < 306) return 1;
+    if (id == RETRO_DEVICE_ID_JOYPAD_RIGHT && f >= 400) return 1;
+    return 0;
+}
+static void logCb(enum retro_log_level nivel, const char* fmt, ...) {
+    if (nivel < RETRO_LOG_WARN) return;
+    va_list a; va_start(a, fmt); fprintf(stderr, "[core] "); vfprintf(stderr, fmt, a); va_end(a);
+}
+static bool env(unsigned cmd, void* data) {
+    switch (cmd) {
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = "/data/lume/bios"; return true;
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = "/tmp"; return true;
+        case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: *(const char**)data = "/tmp"; return true;
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: return true;
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback*)data)->log = logCb; return true;
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
+        case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = false; return true;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER: fprintf(stderr, "[medir] o core pediu OpenGL (HW render): ainda não suportado\n"); return false;
+        default: return false;
+    }
+}
+
+static void temperaturas(const char* quando) {
+    DIR* d = opendir("/sys/class/hwmon"); if (!d) return;
+    printf("temperatura %s:", quando);
+    struct dirent* e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[300], nome[64] = "?"; snprintf(p, sizeof p, "/sys/class/hwmon/%s/name", e->d_name);
+        FILE* f = fopen(p, "r"); if (f) { if (fscanf(f, "%63s", nome) != 1) strcpy(nome, "?"); fclose(f); }
+        for (int i = 1; i <= 8; i++) {
+            snprintf(p, sizeof p, "/sys/class/hwmon/%s/temp%d_input", e->d_name, i);
+            f = fopen(p, "r"); if (!f) continue;
+            long t = 0; if (fscanf(f, "%ld", &t) == 1) printf(" %s%d=%ldC", nome, i, t / 1000); fclose(f);
+        }
+    }
+    closedir(d); printf("\n");
+}
+static double agora(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+
+#define PEGA(nome) nome##_t nome = (nome##_t)dlsym(h, #nome); if (!nome) { printf("ERRO: o core não tem %s\n", #nome); return 2; }
+typedef void (*retro_init_t)(void); typedef void (*retro_deinit_t)(void); typedef void (*retro_run_t)(void);
+typedef void (*retro_set_environment_t)(retro_environment_t); typedef void (*retro_set_video_refresh_t)(retro_video_refresh_t);
+typedef void (*retro_set_audio_sample_t)(retro_audio_sample_t); typedef void (*retro_set_audio_sample_batch_t)(retro_audio_sample_batch_t);
+typedef void (*retro_set_input_poll_t)(retro_input_poll_t); typedef void (*retro_set_input_state_t)(retro_input_state_t);
+typedef bool (*retro_load_game_t)(const struct retro_game_info*); typedef void (*retro_unload_game_t)(void);
+typedef void (*retro_get_system_info_t)(struct retro_system_info*); typedef void (*retro_get_system_av_info_t)(struct retro_system_av_info*);
+
+int main(int argc, char** argv) {
+    if (argc < 3) { printf("uso: lume-medir CORE.prx ROM|- [segundos]\n"); return 2; }
+    double seg = argc > 3 ? atof(argv[3]) : 20; if (seg <= 0) seg = 20;
+    void* h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!h) { printf("ERRO: não abriu o core: %s\n", dlerror()); return 2; }
+    PEGA(retro_init) PEGA(retro_deinit) PEGA(retro_run) PEGA(retro_set_environment) PEGA(retro_set_video_refresh)
+    PEGA(retro_set_audio_sample) PEGA(retro_set_audio_sample_batch) PEGA(retro_set_input_poll) PEGA(retro_set_input_state)
+    PEGA(retro_load_game) PEGA(retro_unload_game) PEGA(retro_get_system_info) PEGA(retro_get_system_av_info)
+
+    struct retro_system_info si; memset(&si, 0, sizeof si); retro_get_system_info(&si);
+    printf("core: %s %s\n", si.library_name ? si.library_name : "?", si.library_version ? si.library_version : "");
+    retro_set_environment(env); retro_set_video_refresh(video); retro_set_audio_sample(audio1);
+    retro_set_audio_sample_batch(audioLote); retro_set_input_poll(inputPoll); retro_set_input_state(inputState);
+    retro_init();
+
+    struct retro_game_info gi; memset(&gi, 0, sizeof gi);
+    void* buf = NULL;
+    if (strcmp(argv[2], "-") != 0) {
+        gi.path = argv[2];
+        if (!si.need_fullpath) {
+            FILE* f = fopen(argv[2], "rb"); if (!f) { printf("ERRO: não abriu %s\n", argv[2]); return 2; }
+            fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+            buf = malloc(n > 0 ? n : 1); if (fread(buf, 1, n, f) != (size_t)n) { printf("ERRO: leitura\n"); return 2; }
+            fclose(f); gi.data = buf; gi.size = (size_t)n;
+        }
+    }
+    if (!retro_load_game(strcmp(argv[2], "-") ? &gi : NULL)) { printf("ERRO: o core não carregou o jogo\n"); return 3; }
+    struct retro_system_av_info av; memset(&av, 0, sizeof av); retro_get_system_av_info(&av);
+    double alvo = av.timing.fps > 0 ? av.timing.fps : 60;
+    printf("jogo: %s  (console a %.2f quadros/s, imagem %ux%u)\n", argv[2], alvo, av.geometry.base_width, av.geometry.base_height);
+    temperaturas("antes");
+
+    for (int i = 0; i < 60; i++) { frameAtual++; retro_run(); }   // aquecimento (fora da conta)
+    quadros = quadrosComImagem = amostras = 0;
+    double t0 = agora(), t; long long rodados = 0; double pior = 0, tq = t0;
+    while ((t = agora()) - t0 < seg) {
+        frameAtual++; retro_run(); rodados++;
+        double t2 = agora(); if (t2 - tq > pior) pior = t2 - tq; tq = t2;
+    }
+    double dur = agora() - t0, fps = rodados / dur;
+    printf("resultado: %.1f quadros/s = %.0f%% da velocidade do console  (pior quadro %.1f ms; limite %.1f ms)\n",
+           fps, 100.0 * fps / alvo, pior * 1000, 1000.0 / alvo);
+    printf("imagem: %lld de %lld quadros com imagem, ultima %ux%u; som: %.0f amostras/s\n",
+           quadrosComImagem, quadros, largura, altura, amostras / dur);
+    printf("veredito: %s\n", fps >= alvo * 0.98 ? "RODA LISO" : fps >= alvo * 0.85 ? "QUASE (pequenas travadas)" : "LENTO");
+    temperaturas("depois");
+    retro_unload_game(); retro_deinit(); free(buf);
+    return 0;
+}

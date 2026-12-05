@@ -5,6 +5,7 @@
 //   som     -> ALSA, dispositivo "default" (que o lume-audio aponta para a P2 ou o HDMI)
 //   PKG, teclado do sistema e abrir outro app -> não existem no Linux: devolvem erro e o Lume avisa.
 #include "orbis/orbis_compat.h"
+#include "lume_linux_remoto.h"   // lume-botao: controle pela rede para os testes
 
 #include <SDL2/SDL.h>
 #include <alsa/asoundlib.h>
@@ -304,6 +305,7 @@ extern "C" int scePadReadState(int handle, OrbisPadData* d) {
             {SDL_SCANCODE_A, ORBIS_PAD_BUTTON_SQUARE}, {SDL_SCANCODE_S, ORBIS_PAD_BUTTON_TRIANGLE}, {SDL_SCANCODE_Q, ORBIS_PAD_BUTTON_L1}, {SDL_SCANCODE_W, ORBIS_PAD_BUTTON_R1},
             {SDL_SCANCODE_1, ORBIS_PAD_BUTTON_L2}, {SDL_SCANCODE_2, ORBIS_PAD_BUTTON_R2}, {SDL_SCANCODE_TAB, ORBIS_PAD_BUTTON_OPTIONS}, {SDL_SCANCODE_F1, ORBIS_PAD_BUTTON_TOUCH_PAD}};
         if (k) for (unsigned i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) if (k[KEYS[i].s]) d->buttons |= KEYS[i].m;
+        d->buttons |= lume_linux_botoes_remotos();   // lume-botao (testes pela rede)
         if (d->buttons & ORBIS_PAD_BUTTON_L2) d->analogButtons.l2 = 255;
         if (d->buttons & ORBIS_PAD_BUTTON_R2) d->analogButtons.r2 = 255;
         d->connected = true;

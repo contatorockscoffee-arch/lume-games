@@ -1,0 +1,35 @@
+#!/bin/sh
+# Controle do Lume pela rede (testes sem ninguém na frente da TV). Ver linux/app/compat/lume_linux_remoto.h.
+#   lume-botao cruz            aperta e solta (0,15 s)      lume-botao "baixo direita" 0.5   segura meio segundo
+#   lume-botao baixo 4         aperta "baixo" 4 vezes
+#   lume-botao foto            grava a tela em /tmp/lume-tela.bmp
+# Botões: cruz bola quadrado triangulo l1 r1 l2 r2 l3 r3 options touchpad cima baixo esquerda direita
+set -eu
+B=${1:-}
+[ -n "$B" ] || { echo "uso: lume-botao BOTAO [vezes | segundos] | foto"; exit 2; }
+
+if [ "$B" = foto ]; then
+    rm -f /tmp/lume-tela.bmp
+    touch /tmp/lume-foto
+    n=0
+    while [ ! -s /tmp/lume-tela.bmp ]; do
+        n=$((n + 1)); [ "$n" -ge 50 ] && { rm -f /tmp/lume-foto; echo "o Lume não respondeu (está aberto?)"; exit 1; }
+        sleep 0.1
+    done
+    echo /tmp/lume-tela.bmp
+    exit 0
+fi
+
+ARG=${2:-1}
+case "$ARG" in
+    *.*) VEZES=1; SEGURA=$ARG ;;     # número com ponto = segundos segurando
+    *)   VEZES=$ARG; SEGURA=0.15 ;;
+esac
+i=0
+while [ "$i" -lt "$VEZES" ]; do
+    echo "$B" > /tmp/lume-botao
+    sleep "$SEGURA"
+    rm -f /tmp/lume-botao
+    sleep 0.15
+    i=$((i + 1))
+done

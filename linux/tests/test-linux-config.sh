@@ -254,6 +254,14 @@ else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi
 
+# --- controle pela rede (lume-botao) ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/linux/app/compat" -o "$T/remoto" "$REPO/linux/tests/remoto/teste-remoto.c" || falha "teste-remoto não compilou"
+    [ "$("$T/remoto")" = "1 1 1 1 1" ] && ok "lume-botao: nomes dos botões viram os botões certos" || falha "lume-botao: botões errados: $("$T/remoto")"
+else
+    echo "aviso: sem compilador C, teste do controle pela rede pulado"
+fi
+
 # --- disco: imagem gravada direto no SSD (1 GB) cresce para o disco inteiro; já cheio, não mexe ---
 CD="$REPO/linux/buildroot/overlay/usr/bin/lume-crescer-disco"
 if [ "$(uname -s)" = Linux ]; then
