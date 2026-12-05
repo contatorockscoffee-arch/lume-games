@@ -3361,7 +3361,11 @@ int main(int, char**) {
 
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
+#ifdef LUME_LINUX
+        if (lume_tick(dt) || lume_linux_foto_pedida()) present();   // foto pela rede com a tela parada
+#else
         if (lume_tick(dt)) present();
+#endif
         else SDL_Delay(8);
     }
     return 0;

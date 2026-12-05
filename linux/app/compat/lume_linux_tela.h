@@ -82,6 +82,10 @@ static inline void lume_linux_foto(SDL_Surface* src) {
     if (SDL_SaveBMP(src, "/tmp/lume-tela.tmp") == 0) rename("/tmp/lume-tela.tmp", "/tmp/lume-tela.bmp");
 }
 
+// 1 = "lume-botao foto" pediu a foto. O Lume só desenha quando algo muda: com a tela parada o laço
+// principal desenha de novo por causa do pedido (senão a foto nunca sai).
+static inline int lume_linux_foto_pedida(void) { return access("/tmp/lume-foto", F_OK) == 0; }
+
 // Copia src (1920x1080) para a tela dst já ajustada. Mesmo tamanho: cópia direta.
 static inline void lume_linux_blit(SDL_Surface* src, SDL_Surface* dst) {
     lume_linux_foto(src);
