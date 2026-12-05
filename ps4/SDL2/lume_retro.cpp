@@ -27,6 +27,7 @@
 #include "lume_core.h"
 #include "lume_retro.h"
 #include "lume_png.h"
+#include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
 #include "lume_https.h"
 #include "lume_botoes.h"
@@ -1097,10 +1098,12 @@ static int mtapKind = MT_NONE;
 static int mtapMode = 0;              // 0 desligado; 1 ligado (Mega Drive: 1 = Team Player Sega, 2 = 4 Way Play EA)
 static bool mtapUserSet = false;      // o usuário escolheu no menu: não liga sozinho
 static retro_audio_buffer_status_callback_t audioStatusCb = nullptr; // RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK
+static bool coreFaltaBios = false;   // o core avisou que falta a BIOS (zera a cada jogo)
 static void coreLog(enum retro_log_level level, const char* fmt, ...) {
     if (level < RETRO_LOG_WARN) return;
     char b[512]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     printf("[core] %s", b);
+    if (lume_log_falta_bios(b)) coreFaltaBios = true;   // vale só se o jogo não abrir (ver lume_msg_falha)
 }
 
 static void buildLut(int fmt) {
@@ -2153,7 +2156,7 @@ const char* lume_retro_play(int game) {
     { char cn[64]; int k = 0; for (const char* p = C->name; *p && k < 63; p++) cn[k++] = ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) ? *p : '_'; cn[k] = 0;
       snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s.txt", cn); }
     rotation = 0; audioStatusCb = nullptr; pixfmt = RETRO_PIXEL_FORMAT_0RGB1555; buildLut(pixfmt); hasDisk = false; memset(&diskCb, 0, sizeof diskCb);
-    stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
+    coreFaltaBios = false; stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
     memset(&av, 0, sizeof av);
 
     C->set_environment(environment);
@@ -2193,7 +2196,7 @@ const char* lume_retro_play(int game) {
     gi.path = loadPath; gi.data = si.need_fullpath ? nullptr : data; gi.size = si.need_fullpath ? 0 : size;
     if (!C->load_game(noGame ? nullptr : &gi)) {
         free(data); C->deinit();
-        snprintf(err, sizeof err, "O emulador (%s) não conseguiu abrir este arquivo", C->name);
+        lume_msg_falha(err, sizeof err, C->name, coreFaltaBios);
         return err;
     }
     if (jitState == 1 && !strcmp(MODS[S.core].file, "pcsx_rearmed")) { // PS1 com recompilador: marca a sessão
