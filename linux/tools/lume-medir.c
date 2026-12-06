@@ -6,6 +6,8 @@
 // Ex.:  lume-medir /app0/sce_module/lume_snes9x2010.prx /data/testes/snes/240p.sfc 20
 // Vários jogadores: LUME_JOGADORES=core:pasta:modo liga o adaptador com o jogo aberto, como no menu "Jogadores"
 // (lume_jogadores.h), e mostra quais controles o emulador leu. Ex.: LUME_JOGADORES=snes9x2010:snes:1
+// Emulador que usa a placa de vídeo (N64, PS2): mede com a leitura da imagem de volta, como no Lume.
+// LUME_FOTO=arquivo.ppm guarda a última imagem desses emuladores.
 #include <dirent.h>
 #include <dlfcn.h>
 #include <stdarg.h>
@@ -15,6 +17,7 @@
 #include <string.h>
 #include <time.h>
 #include "libretro.h"
+#include "../app/compat/lume_linux_gl.h"
 #include "lume_jogadores.h"
 #include "lume_perf.h"
 
@@ -22,7 +25,10 @@ static long long quadros, quadrosComImagem, amostras;
 static unsigned largura, altura;
 static unsigned long long frameAtual;
 
-static void video(const void* data, unsigned w, unsigned h, size_t pitch) { (void)pitch; quadros++; if (data) { quadrosComImagem++; largura = w; altura = h; } }
+static const uint32_t* foto; static unsigned fotoW, fotoH;
+static void video(const void* data, unsigned w, unsigned h, size_t pitch) { quadros++;
+    if (data == RETRO_HW_FRAME_BUFFER_VALID) { data = lume_gl_ler(&w, &h, &pitch); if (data) { foto = (const uint32_t*)data; fotoW = w; fotoH = h; } }
+    if (data) { quadrosComImagem++; largura = w; altura = h; } }
 static void audio1(int16_t l, int16_t r) { (void)l; (void)r; amostras++; }
 static size_t audioLote(const int16_t* d, size_t n) { (void)d; amostras += (long long)n; return n; }
 static void inputPoll(void) {}
@@ -76,7 +82,7 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = jogMudou; jogMudou = false; return true;
-        case RETRO_ENVIRONMENT_SET_HW_RENDER: fprintf(stderr, "[medir] o core pediu OpenGL (HW render): ainda não suportado\n"); return false;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar((struct retro_hw_render_callback*)data) != 0;
         default: return false;
     }
 }
@@ -139,6 +145,7 @@ int main(int argc, char** argv) {
     struct retro_system_av_info av; memset(&av, 0, sizeof av); retro_get_system_av_info(&av);
     double alvo = av.timing.fps > 0 ? av.timing.fps : 60;
     printf("jogo: %s  (console a %.2f quadros/s, imagem %ux%u)\n", argv[2], alvo, av.geometry.base_width, av.geometry.base_height);
+    if (!lume_gl_thread_inicio(av.geometry.max_width, av.geometry.max_height)) { printf("ERRO: placa de vídeo: %s\n", lume_gl_erro()); return 4; }
     temperaturas("antes");
     char jc[32] = "", jp[32] = ""; int jm = 0; const char* je = getenv("LUME_JOGADORES");
     if (je && sscanf(je, "%31[^:]:%31[^:]:%d", jc, jp, &jm) == 3) {
@@ -166,6 +173,13 @@ int main(int argc, char** argv) {
     printf("veredito: %s\n", fps >= alvo * 0.98 ? "RODA LISO" : fps >= alvo * 0.85 ? "QUASE (pequenas travadas)" : "LENTO");
     if (je) { char b[80]; lume_jog_nome(jogTipo, jogModo, b, sizeof b); printf("jogadores: %s; controles lidos:", b); for (int p = 0; p < 32; p++) if (lidos >> p & 1) printf(" %d", p + 1); printf("\n"); }
     temperaturas("depois");
-    retro_unload_game(); retro_deinit(); free(buf);
+    const char* arq = getenv("LUME_FOTO"); FILE* ff = arq && foto ? fopen(arq, "wb") : NULL;
+    if (ff) {
+        fprintf(ff, "P6\n%u %u\n255\n", fotoW, fotoH);
+        for (size_t i = 0; i < (size_t)fotoW * fotoH; i++) { fputc(foto[i] >> 16 & 255, ff); fputc(foto[i] >> 8 & 255, ff); fputc(foto[i] & 255, ff); }
+        fclose(ff);
+    }
+    fflush(stdout);
+    lume_gl_antes_de_fechar(); retro_unload_game(); lume_gl_liberar(); retro_deinit(); free(buf);
     return 0;
 }

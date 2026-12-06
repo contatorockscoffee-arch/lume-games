@@ -39,7 +39,7 @@ OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
 all: $(OUT)/lume $(OUT)/lume-medir
 
 # Medidor de desempenho dos emuladores (sem tela): /app0/lume-medir CORE ROM [segundos]
-$(OUT)/lume-medir: $(CURDIR)/../tools/lume-medir.c $(SRC)/lume_jogadores.h $(SRC)/lume_perf.h
+$(OUT)/lume-medir: $(CURDIR)/../tools/lume-medir.c $(SRC)/lume_jogadores.h $(SRC)/lume_perf.h $(CURDIR)/compat/lume_linux_gl.h
 	@mkdir -p $(dir $@)
 	$(CC) -O2 $(ARCH) -DLUME_LINUX -I$(SRC) -I$(PS4)/vendor/cores/include -o $@ $< -ldl -lm   # -lm: cores que usam funções de matemática da libm (ex.: Amiga, log10l), como no Lume
 
