@@ -1622,7 +1622,16 @@ static void drawMenu(uint32_t* snap, const char* title, const char* const* items
     presentFn();
 }
 // Lê o controle do jogador 1 e devolve os botões que acabaram de ser apertados (com repetição no direcional).
+#ifdef LUME_LINUX
+static void fotoMenu() {   // lume-botao foto com o menu de pausa aberto (ele só redesenha quando algo muda)
+    static SDL_Surface* s = SDL_CreateRGBSurfaceFrom(lume_framebuffer(), FB_W, FB_H, 32, FB_W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
+    if (s) lume_linux_foto(s);
+}
+#else
+static void fotoMenu() {}
+#endif
 static uint32_t menuButtons(uint32_t& prev, uint32_t& heldSince) {
+    fotoMenu();
     pollPads(); uint32_t b = ps[0].raw;
     uint32_t down = prev == ~0u ? 0 : (b & ~prev);
     const uint32_t DIRS = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT;
