@@ -4,7 +4,7 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
   push:
     branches: [linux-emuladores]
   workflow_dispatch:
@@ -76,3 +76,26 @@ jobs:
           name: lume-linux-x86_64
           path: linux/app/build/lume
           retention-days: 14
+
+  # Doom parado na abertura: as demonstrações passam em sequência e a de 3 jogadores do Freedoom derrubava o Lume.
+  # Emulador na versão da imagem, com os remendos dela, e o Freedoom (jogo livre): 60 s acelerados = horas de abertura.
+  doom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Doom não cai na abertura
+        run: |
+          P="$PWD/linux/buildroot/external/package/lume-core-prboom"
+          V=$(sed -n 's/^LUME_CORE_PRBOOM_VERSION = //p' "$P/lume-core-prboom.mk")
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -Ips4/vendor/cores/include -ldl -lm
+          cd "$RUNNER_TEMP"
+          curl -sfL https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip -o f.zip && unzip -qj f.zip '*/freedoom1.wad'
+          echo "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d  freedoom1.wad" | sha256sum -c
+          git clone -q https://github.com/libretro/libretro-prboom doom && git -C doom checkout -q "$V"
+          for r in "$P"/*.patch; do patch -d doom -p1 < "$r"; done
+          make -C doom -j"$(nproc)" platform=unix > make.txt 2>&1 || { tail -n 20 make.txt; exit 1; }
+          sudo mkdir -p /data && sudo chown "$(id -u)" /data
+          ./lume-medir doom/prboom_libretro.so "$PWD/freedoom1.wad" 60 > saida.txt 2>&1 && s=0 || s=$?
+          grep -v FindFile saida.txt | tail -n 8; echo "saida=$s"
+          [ "$s" = 0 ] && grep -q '^resultado:' saida.txt
