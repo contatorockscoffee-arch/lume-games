@@ -21,6 +21,7 @@
 #include <orbis/UserService.h>
 #ifdef LUME_LINUX
 #include "lume_linux_tela.h"   // linux/app/compat
+#include "lume_linux_gpu.h"   // a placa de vídeo amplia a imagem de todos os emuladores
 #include "lume_linux_gl.h"     // placa de vídeo para os emuladores que desenham com ela (N64)
 #endif
 
@@ -28,6 +29,8 @@
 #include "lume_core.h"
 #include "lume_retro.h"
 #include "lume_png.h"
+#include "lume_imagem.h"
+#include "lume_ritmo.h"
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
@@ -1122,6 +1125,8 @@ static void buildLut(int fmt) {
     lutFmt = fmt;
 }
 
+static double emuFps = 60.0;                  // quadros por segundo do console (o core pode mudar no meio do jogo)
+static volatile bool emuLockstep = true;      // ver "Compasso", em emuThreadMain
 static bool environment(unsigned cmd, void* data) {
     switch (cmd) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
@@ -1146,7 +1151,15 @@ static bool environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *(unsigned*)data = 0; return true;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
         case RETRO_ENVIRONMENT_SET_GEOMETRY: { const retro_game_geometry* g = (const retro_game_geometry*)data; av.geometry.base_width = g->base_width; av.geometry.base_height = g->base_height; av.geometry.aspect_ratio = g->aspect_ratio; lastDw = -1; return true; }
-        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av = *(const retro_system_av_info*)data; lastDw = -1; return true;
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+            av = *(const retro_system_av_info*)data; lastDw = -1;
+            // o console mudou de modo de tela (ex.: Amiga): o ritmo acompanha; fora de ~60 Hz não dá para seguir a TV
+            if (av.timing.fps > 1 && av.timing.fps != emuFps) {
+                emuFps = av.timing.fps; if (emuFps <= 55.0 || emuFps >= 65.0) emuLockstep = false;
+                printf("[retro] o console mudou para %.3f fps\n", emuFps);
+            }
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_ROTATION: rotation = *(const unsigned*)data & 3; lastDw = -1; return true;
         case RETRO_ENVIRONMENT_SET_MESSAGE: { const retro_message* m = (const retro_message*)data; if (m && m->msg) { snprintf(osdText, sizeof osdText, "%s", m->msg); osdUntil = SDL_GetTicks() + 2500; } return true; }
         case RETRO_ENVIRONMENT_GET_LANGUAGE: *(unsigned*)data = RETRO_LANGUAGE_PORTUGUESE_BRAZIL; return true;
@@ -1308,17 +1321,7 @@ static void scaleTo(const ConvBuf& c, uint32_t* fb, int fs, int bit) {
     if (!c.px || !c.w || !c.h || !fb) return;
     int smooth = lume_setting("smooth"), scale = lume_setting("scale"), scan = lume_setting("scanlines");
     int cw = (int)c.w, ch = (int)c.h; float aspect = c.aspect;
-    int dw, dh;
-    if (scale == 2) { dw = FB_W; dh = FB_H; }                       // esticar
-    else {
-        dh = FB_H; dw = (int)(FB_H * aspect + .5f);
-        if (dw > FB_W) { dw = FB_W; dh = (int)(FB_W / aspect + .5f); }
-        if (scale == 1 && dh >= ch) {                                // pixels inteiros (na altura)
-            int k = dh / ch; dh = k * ch; dw = (int)(dh * aspect + .5f);
-            if (dw > FB_W) { dw = FB_W; }
-        }
-    }
-    int dx = (FB_W - dw) / 2, dy = (FB_H - dh) / 2;
+    int dx, dy, dw, dh; lume_imagem_rect(FB_W, FB_H, ch, aspect, scale, &dx, &dy, &dw, &dh);
     int mode = smooth | (scan << 2) | (scale << 4);
     if (dx != lastDx || dy != lastDy || dw != lastDw || dh != lastDh || mode != lastMode) { // mudou (ou lastDw = -1): todos os destinos limpam as bordas
         clearMask = 0xFF; lastDx = dx; lastDy = dy; lastDw = dw; lastDh = dh; lastMode = mode;
@@ -1992,7 +1995,7 @@ static volatile uint32_t skipTotal = 0;               // quadros não desenhados
 static char hudL1[96], hudL2[96]; static int hudPrevMode = 0;
 static uint32_t hudT0 = 0, hudPres = 0, hudEmu0 = 0, hudSkip0 = 0, hudTempT = 0;
 static void hudReset() { hudT0 = SDL_GetTicks(); hudPres = 0; hudEmu0 = emuFramesNow(); hudSkip0 = skipTotal; hudTempT = 0; hudL1[0] = hudL2[0] = 0; }
-static void hudOnTarget(uint32_t* dst, int stride, int mode) {
+static void hudUpdate(int mode) {   // textos do contador (1x por segundo)
     uint32_t now = SDL_GetTicks(); hudPres++;
     if (!hudL1[0] || now - hudT0 >= 1000) {
         double dt = (now - hudT0) / 1000.0; if (dt <= 0) dt = 1;
@@ -2001,13 +2004,65 @@ static void hudOnTarget(uint32_t* dst, int stride, int mode) {
         hudT0 = now; hudPres = 0; hudEmu0 = ef; hudSkip0 = skipTotal;
     }
     if (mode == 2 && (!hudTempT || now - hudTempT >= 2000)) { readTemps(); tempText(hudL2, sizeof hudL2); hudTempT = now; }
+}
+static void hudOnTarget(uint32_t* dst, int stride, int mode) {
+    hudUpdate(mode);
     uint32_t* fb = lume_framebuffer(); const int rx = 24, ry = 20, rw = 760, rh = 130;
     for (int y = ry; y < ry + rh; y++) memcpy(fb + y * FB_W + rx, dst + (size_t)y * stride + rx, rw * 4);
     lume_draw_hud(hudL1, mode == 2 ? hudL2 : "");
     for (int y = ry; y < ry + rh; y++) memcpy(dst + (size_t)y * stride + rx, fb + y * FB_W + rx, rw * 4);
 }
+#ifdef LUME_LINUX
+// ---- a placa de vídeo amplia e mostra o quadro (lume_linux_gpu.h). Falhou uma vez: o processador assume.
+static LumeGpu gpu; static bool gpuFalhou = false; static char gpuTxt[2][256];
+static SDL_Renderer* gpuRenderer() {
+    SDL_Renderer* r = gpuFalhou || !gameWin ? nullptr : SDL_GetRenderer(gameWin); SDL_RendererInfo i;
+    return r && SDL_GetRendererInfo(r, &i) == 0 && (i.flags & SDL_RENDERER_ACCELERATED) && (i.flags & SDL_RENDERER_TARGETTEXTURE) ? r : nullptr;
+}
+// aviso (0) e contador (1): só redesenha quando o texto muda
+static bool gpuCamada(int i, const char* a, const char* b, int rx, int ry, int rw, int rh, SDL_Rect tela) {
+    char t[256]; snprintf(t, sizeof t, "%s\n%s", a, b);
+    uint32_t* px = nullptr; bool ok = true;
+    if (!gpu.camada[i] || strcmp(t, gpuTxt[i])) {
+        uint32_t* fb = lume_framebuffer(); size_t n = (size_t)rw * rh; px = (uint32_t*)malloc(n * 2 * 4); if (!px) return false;
+        for (int k = 0; k < 2; k++) {   // sobre preto e sobre branco
+            for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) fb[(size_t)(ry + y) * FB_W + rx + x] = k ? 0xFFFFFFFFu : 0xFF000000u;
+            if (i) lume_draw_hud(a, b); else lume_draw_osd(a);
+            for (int y = 0; y < rh; y++) memcpy(px + n * k + (size_t)y * rw, fb + (size_t)(ry + y) * FB_W + rx, (size_t)rw * 4);
+        }
+        lume_gpu_transparencia(px, px + n, (int)n);
+        snprintf(gpuTxt[i], sizeof gpuTxt[i], "%s", t);
+    }
+    SDL_Rect d = {tela.x + rx * tela.w / FB_W, tela.y + ry * tela.h / FB_H, rw * tela.w / FB_W, rh * tela.h / FB_H};
+    ok = lume_gpu_camada(&gpu, i, px, rw, rh, d); free(px);
+    return ok;
+}
+static bool presentGpu(int idx) {
+    SDL_Renderer* r = gpuRenderer(); if (!r) return false;
+    const ConvBuf& c = cv[idx]; if (!c.px || !c.w || !c.h) return true;
+    uint64_t t0 = SDL_GetPerformanceCounter();
+    int W = 0, H = 0; SDL_GetRendererOutputSize(r, &W, &H);
+    SDL_Rect d; lume_imagem_rect(W, H, (int)c.h, c.aspect, lume_setting("scale"), &d.x, &d.y, &d.w, &d.h);
+    SDL_Rect tela = lume_linux_fit(FB_W, FB_H, W, H);
+    bool ok = lume_gpu_jogo(&gpu, r, c.px, (int)c.w, (int)c.h, d, lume_setting("smooth"), lume_setting("scanlines"));
+    if (ok && osdUntil) { if (SDL_GetTicks() < osdUntil) ok = gpuCamada(0, osdText, "", FB_W - 980, 24, 980, 96, tela); else osdUntil = 0; }
+    int hud = lume_setting("hud");
+    if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; }
+    if (ok && hud) { hudUpdate(hud); ok = gpuCamada(1, hudL1, hud == 2 ? hudL2 : "", 24, 20, 760, 130, tela); }
+    if (!ok) { printf("[retro] placa de video: %s; a imagem volta para o processador\n", SDL_GetError()); gpuFalhou = true; lastDw = -1; poolStart(); return false; }
+    lume_gpu_foto(r);
+    uint64_t u0 = SDL_GetPerformanceCounter(); perfScale += u0 - t0;
+    SDL_RenderPresent(r);
+    uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;
+    presTicks += u1 - t0; presCount++;
+    return true;
+}
+#endif
 // (thread principal) escala o quadro idx na tela e mostra
 static void presentBuffer(int idx) {
+#ifdef LUME_LINUX
+    if (presentGpu(idx)) return;
+#endif
     uint64_t t0 = SDL_GetPerformanceCounter();
     SDL_Surface* ws = SDL_GetWindowSurface(gameWin);
     if (!ws) return;
@@ -2044,12 +2099,10 @@ static void presentBuffer(int idx) {
     uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;
     presTicks += u1 - t0; presCount++;
 }
-static double emuFps = 60.0;
 // Compasso (jogos de ~60 Hz): a thread principal libera UM quadro do emulador por quadro mostrado na
 // tela (emuGrant), e o som se ajusta sozinho (pushAudio). Sem isso, o emulador seguia o relógio do som e
 // a tela o do vídeo; a diferença entre os dois fazia quadros repetirem/sumirem ("não fica liso").
 // Jogos PAL (50 Hz) não casam com a tela: continuam no ritmo do som (emuLockstep = false).
-static volatile bool emuLockstep = true;
 static volatile int emuGrant = 0; static volatile uint32_t emuFrames = 0;
 static uint32_t emuFramesNow() { return __atomic_load_n(&emuFrames, __ATOMIC_ACQUIRE); }
 static int emuThreadMain(void*) {
@@ -2116,11 +2169,9 @@ static int emuThreadMain(void*) {
         uint64_t t2 = SDL_GetPerformanceCounter(); pPresent += t2 - t1;
         if (!emuLockstep) { // PAL ou sem compasso: ritmo pelo áudio (anel cheio = espera); sem áudio, pelo relógio
             if (emuHaveAudio) { int guard = 0; while (ringFill() > AUDIO_TARGET + 2400 && guard++ < 100) SDL_Delay(1); }
-            else {
-                next += (uint64_t)(freq / emuFps);
-                uint64_t now = SDL_GetPerformanceCounter();
-                if (next > now) SDL_Delay((uint32_t)((next - now) * 1000 / freq)); else next = now;
-            }
+            // o relógio é o teto: jogo em silêncio não enche a fila de som e rodava sem freio (lume_ritmo.h)
+            uint64_t falta = lume_ritmo_espera(&next, SDL_GetPerformanceCounter(), freq, emuFps, !emuHaveAudio || semSom >= LUME_PULO_SILENCIO);
+            if (falta) SDL_Delay((uint32_t)(falta * 1000 / freq));
             pWait += SDL_GetPerformanceCounter() - t2;
         }
         if (SDL_GetTicks() - perfT0 >= 2000) {
@@ -2251,6 +2302,9 @@ const char* lume_retro_play(int game) {
     emuHaveAudio = haveAudio;
     emuMenuReq = emuExit = emuDone = 0;
     if (!presBuffers()) { audioStop(); C->unload_game(); C->deinit(); free(data); return "Sem memória para a imagem do jogo"; }
+#ifdef LUME_LINUX
+    if (gpuRenderer()) printf("[retro] imagem ampliada pela placa de video\n"); else   // as threads de escala nem abrem
+#endif
     poolStart();
     int mainPrio = -1; scePthreadGetprio(scePthreadSelf(), &mainPrio);
     setThreadPrio("principal (jogo)", 352);           // mostra os quadros: acima de downloads e capas

@@ -2552,6 +2552,46 @@ static bool looksLikeImage(const uint8_t* d, int n) {
     return false;
 }
 
+// Baixa as listas oficiais da versão `servidor` e grava a marca. true = chegaram todas.
+// capas: já põe na fila as capas dos itens novos.
+static bool oficialBaixar(int servidor, bool capas) {
+    int ok = 0;
+    for (int i = 0; i < LUME_OFICIAL_N; i++) {
+        char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
+        int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
+        if (!json || json[0] != '{') { free(json); continue; }
+        char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
+        char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
+        int oldLen = 0; char* old = readFile(path, &oldLen);
+        if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
+        free(old);
+        if (capas) lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
+        free(json); ok++;
+    }
+    // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
+    if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); }
+    printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
+    return ok == LUME_OFICIAL_N;
+}
+static int oficialGuardada() {   // versão da marca (0 = nenhuma)
+    int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
+    int v = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); return v < 0 ? 0 : v;
+}
+#ifdef LUME_LINUX
+// Bartop: fica sempre ligado, então pergunta ao servidor a cada 5 minutos se o dono publicou algo no desktop.
+static int oficialNaTela = 0;                 // versão que esta abertura carregou
+static int oficialVigia(void*) {
+    for (;;) {
+        SDL_Delay(5 * 60 * 1000);
+        while (coverPaused) SDL_Delay(1000);   // jogo aberto: a rede e o processador ficam para o emulador
+        if (!httpInit()) continue;
+        int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
+        int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
+        if (servidor > 0 && servidor != oficialGuardada()) oficialBaixar(servidor, false);   // as capas vêm ao reabrir
+    }
+    return 0;
+}
+#endif
 static int workerMain(void*) {
     setStatus("Conectando à internet\xE2\x80\xA6");
     if (!httpInit()) { wNetFail = 1; setStatus("Sem conexão com a internet"); wFinished = 1; return 0; }
@@ -2563,30 +2603,14 @@ static int workerMain(void*) {
     // 2.4.9: catálogo oficial (publicado pelo dono no desktop). Vale na próxima abertura, como as outras listas.
     bool oficial = false;
     if (!coversOnly) {
-        int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
-        int guardada = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); if (guardada < 0) guardada = 0;
+        int guardada = oficialGuardada();
         int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
         int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
         int acao = lume_oficial_decide(servidor, guardada);
         if (acao == 2) { remove(CATALOGO_OFICIAL_MARCA); printf("[lume] catalogo oficial: nada publicado, listas de antes\n"); }
         if (acao == 1) {
             setStatus("Atualizando o catálogo do Lume\xE2\x80\xA6");
-            int ok = 0;
-            for (int i = 0; i < LUME_OFICIAL_N; i++) {
-                char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
-                int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
-                if (!json || json[0] != '{') { free(json); continue; }
-                char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
-                char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
-                int oldLen = 0; char* old = readFile(path, &oldLen);
-                if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
-                free(old);
-                lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
-                free(json); ok++;
-            }
-            // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
-            if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); oficial = true; feedsOk = 1; }
-            printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
+            if (oficialBaixar(servidor, true)) { oficial = true; feedsOk = 1; }
         }
         if (!oficial && guardada > 0 && acao != 2) oficial = true;   // sem resposta ou lista faltando: fica o oficial guardado
     }
@@ -2691,8 +2715,10 @@ static int padHandle = -1, curDir = -1;
 static uint32_t prevButtons = 0;
 static SDL_Joystick* sdlPad = nullptr; static bool sdlHasHat = false;
 
+static uint32_t ultimoToque = 0;   // último botão apertado ou solto
 static void setDirection(int dir) {
     if (dir == curDir) return;
+    ultimoToque = SDL_GetTicks();
     if (curDir >= 0) lume_button(DIRS[curDir], 0);
     if (dir >= 0) lume_button(DIRS[dir], 1);
     curDir = dir;
@@ -2719,7 +2745,7 @@ static void padPoll() {
         {ORBIS_PAD_BUTTON_TRIANGLE, LB_TRIANGLE}, {ORBIS_PAD_BUTTON_L1, LB_L1}, {ORBIS_PAD_BUTTON_R1, LB_R1}, {ORBIS_PAD_BUTTON_OPTIONS, LB_OPTIONS},
         {ORBIS_PAD_BUTTON_L2, LB_L2}, {ORBIS_PAD_BUTTON_R2, LB_R2}};
     for (unsigned i = 0; i < sizeof(MAP) / sizeof(MAP[0]); i++)
-        if ((b ^ prevButtons) & MAP[i].mask) lume_button(MAP[i].lb, (b & MAP[i].mask) ? 1 : 0);
+        if ((b ^ prevButtons) & MAP[i].mask) ultimoToque = SDL_GetTicks(), lume_button(MAP[i].lb, (b & MAP[i].mask) ? 1 : 0);
     prevButtons = b;
     // Uma direção por vez: o direcional manda; o analógico só vale com o direcional solto.
     int dir = -1;
@@ -2744,7 +2770,7 @@ static int sdlMapButton(int b) {
 static void sdlPadEvent(const SDL_Event& e) {
     if (e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) {
         int b = sdlMapButton(e.jbutton.button);
-        if (b >= 0) lume_button(b, e.type == SDL_JOYBUTTONDOWN);
+        if (b >= 0) ultimoToque = SDL_GetTicks(), lume_button(b, e.type == SDL_JOYBUTTONDOWN);
         else if (!sdlHasHat && e.jbutton.button >= 11 && e.jbutton.button <= 14) {
             // sem hat: usa os botões 11..14 como direcional, um por vez
             int dir = e.jbutton.button - 11;
@@ -3065,6 +3091,9 @@ int main(int, char**) {
     lume_begin_catalog();
     int versaoOficial = 0;
     { int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml); if (marca) { versaoOficial = lume_oficial_versao(marca, ml); free(marca); } }
+#ifdef LUME_LINUX
+    oficialNaTela = versaoOficial > 0 ? versaoOficial : 0;
+#endif
     if (versaoOficial > 0) {
         for (int i = 0; i < LUME_OFICIAL_N; i++) {
             char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
@@ -3160,6 +3189,9 @@ int main(int, char**) {
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
     startUpdateThread();
+#ifdef LUME_LINUX
+    if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
+#endif
     uint32_t lastSave = SDL_GetTicks();
 
     uint32_t last = SDL_GetTicks();
@@ -3281,7 +3313,26 @@ int main(int, char**) {
             else if (act == LUME_ACT_PAIR_CANCEL) { lume_cloud_pair_cancel(); pairing = false; }
             else handleAction(act, game);
         }
-        if (played) last = SDL_GetTicks();
+        if (played) last = ultimoToque = SDL_GetTicks();
+#ifdef LUME_LINUX
+        {   // lista nova publicada pelo dono (baixada na abertura ou pelo oficialVigia): reabre com tudo parado
+            static uint32_t proxima = 0; uint32_t agora = SDL_GetTicks();
+            if (agora >= proxima) {
+                proxima = agora + 5000;
+                int ocupado = pairing || mode == 1 || lume_cloud_busy();
+                SDL_LockMutex(dlMtx);
+                for (int i = 0; i < nDl; i++) if (!dls[i].removed && (dls[i].state == LUME_DL_DOWNLOADING || dls[i].state == LUME_DL_QUEUED || dls[i].state == LUME_DL_INSTALLING)) ocupado = 1;
+                SDL_UnlockMutex(dlMtx);
+                int baixada = oficialGuardada();
+                if (lume_oficial_reabrir(oficialNaTela, baixada, agora - ultimoToque, ocupado)) {
+                    printf("[lume] catalogo oficial v%d -> v%d: reabrindo\n", oficialNaTela, baixada);
+                    lume_draw_loading("Lista de jogos nova", "O Lume reabre em instantes");
+                    presentRaw(); SDL_Delay(400);
+                    lume_linux_sair();
+                }
+            }
+        }
+#endif
         // Rolagem/filtro pode revelar capas que ainda não estavam na janela
         // inicial. Agenda essas capas e reinicia apenas a thread de sincronização
         // (sem reconstruir o catálogo nem bloquear a interface).

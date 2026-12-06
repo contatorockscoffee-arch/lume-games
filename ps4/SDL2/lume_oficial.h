@@ -62,4 +62,11 @@ static int lume_oficial_decide(int versaoServidor, int versaoGuardada) {
     if (versaoServidor == 0) return versaoGuardada > 0 ? 2 : 0;
     return 1;   // sempre baixa: as listas são pequenas e o conteúdo pode mudar sem a versão (capa enviada depois)
 }
+
+// Bartop (sempre ligado): o dono publicou uma versão diferente da que está na tela e ela já foi baixada. O Lume
+// reabre sozinho (3 s) para mostrá-la, mas só com o controle parado há 1 minuto e nada em andamento.
+#define LUME_OFICIAL_PARADO_MS 60000u
+static int lume_oficial_reabrir(int naTela, int baixada, unsigned paradoMs, int ocupado) {
+    return baixada > 0 && baixada != naTela && paradoMs >= LUME_OFICIAL_PARADO_MS && !ocupado;
+}
 #endif
