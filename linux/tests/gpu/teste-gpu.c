@@ -9,6 +9,7 @@ static int perto(unsigned a, unsigned b) { for (int s = 0; s <= 16; s += 8) if (
 static void ret(int W, int H, int ch, float a, int e) { int x, y, w, h; lume_imagem_rect(W, H, ch, a, e, &x, &y, &w, &h); printf("%d,%d,%dx%d\n", x, y, w, h); }
 int main(void) {
     ret(1360, 768, 240, 4 / 3.0f, 0); ret(1360, 768, 240, 4 / 3.0f, 1); ret(1360, 768, 240, 4 / 3.0f, 2); ret(800, 600, 160, 1.5f, 0);
+    ret(1360, 768, 480, 4 / 3.0f, 1); ret(1920, 1080, 480, 4 / 3.0f, 1);   // 480 linhas (N64, PS1): em 768 não pode ficar pequena no meio da TV
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "opengles2");   // X11 de teste: mesmo caminho da tela do Bartop
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL: %s\n", SDL_GetError()); return 1; }
     SDL_Window* win = SDL_CreateWindow("t", 0, 0, 64, 40, 0);

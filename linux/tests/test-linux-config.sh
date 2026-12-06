@@ -287,6 +287,7 @@ saida=0" ] && ! grep -q 'SDL_Quit(); exit(0)' "$REPO/ps4/SDL2/main.cpp" && ok "o
     O=$("$T/foto" | tr '\n' ' ')
     [ "$O" = "sem pedido=0 com pedido=1 foto=1 depois=0 " ] && ok "foto da tela sai mesmo com a tela parada" || falha "foto da tela: $O"
     grep -q 'lume_tick(dt) || lume_linux_foto_pedida()' "$REPO/ps4/SDL2/main.cpp" && ok "laço principal desenha quando pedem a foto" || falha "main.cpp não atende o pedido de foto"
+    grep -A3 'static uint32_t menuButtons(' "$REPO/ps4/SDL2/lume_retro.cpp" | grep -q 'fotoMenu()' && ok "foto da tela sai no menu de pausa" || falha "menu de pausa não atende o pedido de foto"
     grep -q 'lume_linux_pedido_fechar(&e)' "$REPO/ps4/SDL2/main.cpp" && grep -q 'lume_linux_fechar_pendente()' "$REPO/ps4/SDL2/lume_retro.cpp" \
         && ok "menu e emulador atendem o SIGTERM" || falha "main.cpp/lume_retro.cpp não atendem o SIGTERM"
 else
@@ -355,7 +356,7 @@ if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
     # a placa amplia a imagem de todos os emuladores (tela virtual, Mesa por software)
     if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/SDL2" -o "$T/gpu" "$REPO/linux/tests/gpu/teste-gpu.c" $(pkg-config --cflags --libs sdl2); then
         O=$(LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER=x11 xvfb-run -a -s "-screen 0 640x480x24" "$T/gpu" 2>&1 | tr '\n' ' ')
-        [ "$O" = "168,0,1024x768 200,24,960x720 0,0,1360x768 0,33,800x533 nitida=1 cores=1 faixas=1 suave=1 mistura=1 nitida_suave=1 cores=1 linhas=1 clara=1 escura=1 aviso=1 meio=1 cheio=1 nada=1 menu=1 " ] \
+        [ "$O" = "168,0,1024x768 200,24,960x720 0,0,1360x768 0,33,800x533 168,0,1024x768 320,60,1280x960 nitida=1 cores=1 faixas=1 suave=1 mistura=1 nitida_suave=1 cores=1 linhas=1 clara=1 escura=1 aviso=1 meio=1 cheio=1 nada=1 menu=1 " ] \
             && grep -q 'if (presentGpu(idx)) return;' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "a placa de vídeo amplia a imagem dos emuladores" || falha "ampliação na placa: $O"
     else falha "teste-gpu não compilou"; fi
 else
