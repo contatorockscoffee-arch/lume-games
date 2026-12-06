@@ -301,6 +301,13 @@ if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1; then
     case "$O" in *"queda: sinal 11, endereco 0x10"*funcao_que_cai*saida=139*) grep -q 'lume_queda_instalar();' "$REPO/ps4/SDL2/main.cpp" && ok "queda do Lume fica explicada no log" || falha "main.cpp não instala o registro de queda";; *) falha "registro de queda: $O";; esac
 fi
 
+# --- emulador que chama o Lume sem dados (NULL) não derruba o Lume ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/ambiente" "$REPO/linux/tests/ambiente/teste-ambiente.c" || falha "teste-ambiente não compilou"
+    O=$("$T/ambiente")
+    [ "$O" = "existe=111 nao=000 segue=-1-1-1 comdados=-1" ] && grep -q 'lume_ambiente_sem_dados(cmd, data)' "$REPO/ps4/SDL2/lume_retro.cpp"         && ok "emulador que chama sem dados não derruba o Lume" || falha "chamada sem dados: $O"
+fi
+
 # --- jogo em silêncio não é jogo atrasado (frameskip) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"
