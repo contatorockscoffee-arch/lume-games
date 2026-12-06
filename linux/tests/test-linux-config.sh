@@ -301,6 +301,18 @@ if command -v cc >/dev/null 2>&1; then
         && ok "jogo em silêncio não perde quadros" || falha "frameskip: $O"
 fi
 
+# --- lista do dono aparece sozinha; jogo de 50 Hz em silêncio na velocidade certa ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -o "$T/lista" "$REPO/linux/tests/lista/teste-lista.c" || falha "teste-lista não compilou"
+    O=$("$T/lista")
+    [ "$O" = "nova=1 igual=0 nada=0 mexendo=0 ocupado=0 desfeita=1 primeira=1" ] && grep -q 'lume_oficial_reabrir(oficialNaTela' "$REPO/ps4/SDL2/main.cpp" \
+        && grep -q 'SDL_CreateThread(oficialVigia' "$REPO/ps4/SDL2/main.cpp" && ok "lista publicada pelo dono aparece sozinha" || falha "lista do dono: $O"
+    cc -I "$REPO/ps4/SDL2" -o "$T/ritmo" "$REPO/linux/tests/ritmo/teste-ritmo.c" || falha "teste-ritmo não compilou"
+    O=$("$T/ritmo")
+    [ "$O" = "mudo=1 som=1 travou=1" ] && grep -q 'lume_ritmo_espera(&next' "$REPO/ps4/SDL2/lume_retro.cpp" \
+        && ok "jogo de 50 Hz em silêncio na velocidade certa" || falha "ritmo: $O"
+fi
+
 # --- placa de rede que fica desligada depois de reiniciar (lume-rede): /sys inventado ---
 if [ "$(uname -s)" = Linux ]; then
     rede() { # $1 = sinal (0/1)
@@ -340,6 +352,12 @@ if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
         [ "$O" = "opengl_pc=0 aceitou=1 callbacks=1 tela_no_jogo=1 thread=1 resets=1 comeca=FF000000 quadro=16x8 pitch=64 cima=FF204080 baixo=FFFF0000 destroys=1 ativo=0 tela_depois=1 " ] \
             && ok "placa de vídeo: quadro certo (cores, de cima para baixo, começa preto) e a tela do Lume volta" || falha "placa de vídeo: $O"
     else falha "teste-gl não compilou"; fi
+    # a placa amplia a imagem de todos os emuladores (tela virtual, Mesa por software)
+    if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/SDL2" -o "$T/gpu" "$REPO/linux/tests/gpu/teste-gpu.c" $(pkg-config --cflags --libs sdl2); then
+        O=$(LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER=x11 xvfb-run -a -s "-screen 0 640x480x24" "$T/gpu" 2>&1 | tr '\n' ' ')
+        [ "$O" = "168,0,1024x768 200,24,960x720 0,0,1360x768 0,33,800x533 nitida=1 cores=1 faixas=1 suave=1 mistura=1 nitida_suave=1 cores=1 linhas=1 clara=1 escura=1 aviso=1 meio=1 cheio=1 nada=1 menu=1 " ] \
+            && grep -q 'if (presentGpu(idx)) return;' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "a placa de vídeo amplia a imagem dos emuladores" || falha "ampliação na placa: $O"
+    else falha "teste-gpu não compilou"; fi
 else
     echo "aviso: sem LUME_TESTE_GL=1 (Mesa), teste da placa de vídeo pulado"
 fi
