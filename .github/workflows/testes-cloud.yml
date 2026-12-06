@@ -23,3 +23,5 @@ jobs:
         run: node test-catalogo.mjs
       - name: Perfil, Comunidade e Mensagens
         run: node test-comunidade.mjs
+      - name: Internet Archive fora do ar não derruba o servidor
+        run: node test-archive-queda.mjs
