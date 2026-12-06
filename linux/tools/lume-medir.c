@@ -29,7 +29,7 @@ static void inputPoll(void) {}
 static unsigned lidos;   // controles que o emulador leu (bit 0 = jogador 1)
 static int jogTipo, jogModo; static bool jogMudou;
 static int16_t inputState(unsigned porta, unsigned dev, unsigned idx, unsigned id) { (void)idx;
-    if (porta < 32) lidos |= 1u << porta;
+    unsigned quem = lume_jog_controle(jogTipo, jogModo, porta); if (quem < 32) lidos |= 1u << quem;
     if (porta != 0 || dev != RETRO_DEVICE_JOYPAD) return 0;
     unsigned long long f = frameAtual % 600;
     if (id == RETRO_DEVICE_ID_JOYPAD_START && f >= 100 && f < 106) return 1;

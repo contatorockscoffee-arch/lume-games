@@ -1,7 +1,7 @@
 // Vários jogadores: o adaptador (multitap) que cada console tinha e como ligar cada um no emulador.
 // Sem estado e sem SDL, para testar sozinho (linux/tests/jogadores). Números conferidos no código dos emuladores
 // nas versões usadas pelo Lume. Quem não aparece aqui já lê os controles direto, sem ligar nada: N64 e Atari (4),
-// Amiga (4), PC Engine (5, "sgx_multitap" já ligado), fliperama (6 no FBNeo, 8 no MAME) e Mr.Boom (8).
+// Amiga (4), Atari 2600 (4, QuadTari, pelo jogo), PC Engine (5, "sgx_multitap" já ligado), fliperama (6 no FBNeo, 8 no MAME) e Mr.Boom (8).
 #pragma once
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +13,7 @@
 #define LUME_MAX_JOG 4      // PS4: um por usuário, e o PS4 só deixa 4 entrarem
 #endif
 
-enum { MT_NONE, MT_PS1, MT_SNES, MT_MD, MT_NES, MT_32X, MT_SATURN, MT_C64 };
+enum { MT_NONE, MT_PS1, MT_SNES, MT_MD, MT_NES, MT_32X, MT_SATURN, MT_C64, MT_JAGUAR };
 
 static inline int lume_jog_tipo(const char* core, const char* pasta) {
     if (!strcmp(core, "pcsx_rearmed")) return MT_PS1;
@@ -23,6 +23,7 @@ static inline int lume_jog_tipo(const char* core, const char* pasta) {
     if (!strcmp(core, "picodrive")) return MT_32X;
     if (!strcmp(core, "yabause")) return MT_SATURN;
     if (!strcmp(core, "vice_x64sc")) return MT_C64;
+    if (!strcmp(core, "virtualjaguar")) return MT_JAGUAR;
     return MT_NONE;
 }
 
@@ -42,7 +43,8 @@ static const struct { int tipo; int max; const char* nome; } LUME_JOG_MODOS[] = 
     {MT_NES, 0, "automático, pelo jogo"}, {MT_NES, 4, "Four Score"}, {MT_NES, 4, "adaptador do Famicom"},
     {MT_32X, 2, "sem adaptador"}, {MT_32X, 4, "Team Player"}, {MT_32X, 4, "4 Way Play da EA"},
     {MT_SATURN, 2, "sem adaptador"}, {MT_SATURN, 12, "multitap"},
-    {MT_C64, 2, "sem adaptador"}, {MT_C64, 4, "adaptador Protovision"}, {MT_C64, 4, "adaptador Hitmen"}};
+    {MT_C64, 2, "sem adaptador"}, {MT_C64, 4, "adaptador Protovision"}, {MT_C64, 4, "adaptador Hitmen"},
+    {MT_JAGUAR, 2, "sem adaptador"}, {MT_JAGUAR, 4, "Team Tap na entrada 1"}, {MT_JAGUAR, 5, "Team Tap na entrada 2"}};
 #define LUME_JOG_NMODOS ((int)(sizeof LUME_JOG_MODOS / sizeof LUME_JOG_MODOS[0]))
 
 static inline int lume_jog_modos(int tipo) {
@@ -74,9 +76,18 @@ static inline unsigned lume_jog_aparelho(int tipo, int modo, int porta, int liga
             if (modo && (porta == 2 || porta == 3)) return RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1);
             if (modo && porta == 4) return modo == 2 ? RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2) : RETRO_DEVICE_NONE;
             break;
+        case MT_JAGUAR: if (modo && porta == modo - 1) return RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0); break;
         case MT_SATURN: if (modo && porta >= 2 && !ligado) return RETRO_DEVICE_NONE; break;   // lugar vazio no adaptador
     }
     return RETRO_DEVICE_JOYPAD;
+}
+
+// Controle que responde por cada porta do emulador. Só o Jaguar embaralha: a tomada 1 de cada entrada são as portas 1 e
+// 2, e as outras três vêm depois (3 a 5 na entrada 1, 6 a 8 na entrada 2). Com o Team Tap na entrada 1, o jogador 2
+// também responde pela entrada 2, para os jogos de 2 jogadores continuarem funcionando.
+static inline unsigned lume_jog_controle(int tipo, int modo, unsigned porta) {
+    static const unsigned J[2][8] = {{0, 1, 1, 2, 3, 99, 99, 99}, {0, 1, 99, 99, 99, 2, 3, 4}};
+    return tipo == MT_JAGUAR && modo && porta < 8 ? J[modo - 1][porta] : porta;
 }
 
 // Opção do emulador que liga o adaptador; NULL = vale a escolha de "Opções do emulador".

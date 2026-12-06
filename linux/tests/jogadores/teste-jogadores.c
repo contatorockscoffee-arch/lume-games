@@ -11,10 +11,11 @@ static void portas(const char* q, int t, int m, int n) { printf("%s%d:", q, m); 
 static const char* op(int t, int m, const char* k) { const char* v = lume_jog_opcao(t, m, k); return v ? v : "-"; }
 int main(void) {
     nomes("snes9x2010", "snes"); nomes("pcsx_rearmed", "ps1"); nomes("genesis_plus_gx", "megadrive"); nomes("genesis_plus_gx", "gamegear");
-    nomes("fceumm", "nes"); nomes("yabause", "saturn"); nomes("picodrive", "sega32x"); nomes("vice_x64sc", "c64"); nomes("prboom", "prboom");
+    nomes("fceumm", "nes"); nomes("yabause", "saturn"); nomes("picodrive", "sega32x"); nomes("vice_x64sc", "c64"); nomes("virtualjaguar", "jaguar"); nomes("prboom", "prboom");
     portas("snes", MT_SNES, 0, 2); portas("snes", MT_SNES, 1, 2);
     for (int m = 0; m < 4; m++) portas("md", MT_MD, m, 2);
     for (int m = 0; m < 3; m++) portas("nes", MT_NES, m, 5);
+    for (int m = 0; m < 3; m++) { portas("jaguar", MT_JAGUAR, m, 2); for (unsigned p = 0; p < 8; p++) printf("%u ", lume_jog_controle(MT_JAGUAR, m, p)); printf("%u", lume_jog_controle(MT_SNES, 1, 4)); puts(""); }
     portas("saturn", MT_SATURN, 1, 8);
     for (int m = 0; m < 4; m++) printf("ps1=%s ", op(MT_PS1, m, "pcsx_rearmed_multitap"));
     printf("saturn=%s/%s 32x=%s/%s c64=%s/%s outra=%s\n", op(MT_SATURN, 0, "yabause_multitap_port1"), op(MT_SATURN, 1, "yabause_multitap_port2"),

@@ -1,0 +1,11 @@
+./Jogo Teste (Disc 1).srm
+./Jogo Teste (Disc 1).srm
+./Jogo Teste (USA) (Disc 1) (Rev 1).srm
+./Jogo Teste [CD1].srm
+./Jogo Teste (Disco 1 de 4).srm
+./Jogo Teste (Disc 12).srm
+./Jogo Teste 2.srm
+./Cartucho (Disc 2).srm
+1 disco troca disco 
+./Antigo (Disc 2).srm
+4 novo sobra=0 semPasta=0

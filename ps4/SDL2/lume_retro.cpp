@@ -33,6 +33,7 @@
 #include "lume_ritmo.h"
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
+#include "lume_saves.h"      // memory card e bateria: caminho e gravação
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
@@ -1074,7 +1075,7 @@ static void optsSave() {
     char buf[16384]; int n = 0;
     for (int i = 0; i < nOpts && n < (int)sizeof buf - 200; i++) n += snprintf(buf + n, sizeof buf - n, "%s=%s\n", opts[i].key, opts[i].value);
     sceKernelMkdir(OPTS_DIR, 0777);
-    if (writeAll(optsFile, buf, n)) optsChanged = false;
+    if (lume_gravar_seguro(optsFile, buf, n)) optsChanged = false;
 }
 static void setVariables(const retro_variable* v) {
     nOpts = 0;
@@ -1478,7 +1479,7 @@ static void botoesSave() {
     if (!botoesChanged) return;
     static char buf[BT_MAXCON * BT_NFUNC * 48 + 1024]; int n = lume_bt_dump(&botoes, buf, sizeof buf);
     mkdirs("/data/lume-retro");
-    if (n == 0) remove(BOTOES_FILE); else if (!writeAll(BOTOES_FILE, buf, (size_t)n)) return;
+    if (n == 0) remove(BOTOES_FILE); else if (!lume_gravar_seguro(BOTOES_FILE, buf, (size_t)n)) return;
     botoesChanged = false;
 }
 // ---- vários jogadores. Cada controle é um usuário (PS4: até 4 logados; Bartop: até 8 controles) e pads[0] é o jogador 1.
@@ -1543,6 +1544,7 @@ static void pollPads() {
 static bool inputBlocked = false; // menu acabou de fechar: ignora até soltar os botões
 static void inputPoll() {}
 static int16_t inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+    port = lume_jog_controle(mtapKind, mtapMode, port);
     if (port >= LUME_MAX_JOG || inputBlocked) return 0;
     const PadState& s = ps[port];
     switch (device & RETRO_DEVICE_MASK) {
@@ -1576,12 +1578,12 @@ static void sramSave(bool force) {
     size_t n = C->get_memory_size(RETRO_MEMORY_SAVE_RAM); void* p = C->get_memory_data(RETRO_MEMORY_SAVE_RAM);
     if (!n || !p) return;
     if (!force && sramCopy && sramLen == n && memcmp(sramCopy, p, n) == 0) return;
-    if (writeAll(savePath, p, n)) { if (sramLen != n) { free(sramCopy); sramCopy = (uint8_t*)malloc(n); sramLen = n; } memcpy(sramCopy, p, n); }
+    if (lume_gravar_seguro(savePath, p, n)) { if (sramLen != n) { free(sramCopy); sramCopy = (uint8_t*)malloc(n); sramLen = n; } memcpy(sramCopy, p, n); }
 }
 static bool stateSave() {
     size_t n = C->serialize_size(); if (!n) return false;
     char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
-    void* b = malloc(n); bool ok = b && C->serialize(b, n) && writeAll(p, b, n); free(b); return ok;
+    void* b = malloc(n); bool ok = b && C->serialize(b, n) && lume_gravar_seguro(p, b, n); free(b); return ok;
 }
 static bool stateLoad() {
     char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
@@ -2239,7 +2241,7 @@ const char* lume_retro_play(int game) {
     snprintf(saveDir, sizeof saveDir, SAVE_DIR "/%s", S.folder); mkdirs(saveDir);
     botoesLoad(); lume_bt_conkey(S.folder, curCon); curConName = lume_sys_name(sys); botoesApply(); // botões deste console
     char stDir[260]; snprintf(stDir, sizeof stDir, STATE_DIR "/%s", S.folder); mkdirs(stDir);
-    snprintf(savePath, sizeof savePath, "%s/%s.srm", saveDir, base);
+    lume_save_caminho(saveDir, base, S.flags & SF_CUE, savePath, sizeof savePath);
     snprintf(stateBase, sizeof stateBase, "%s/%s", stDir, base);
 
     // estado limpo para este core

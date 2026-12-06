@@ -309,6 +309,15 @@ if command -v cc >/dev/null 2>&1; then
         && grep -q "MAX_LOGIN_USERS 8" "$REPO/linux/app/compat/orbis/orbis_compat.h"; then ok "vários jogadores: adaptador de cada console"; else falha "vários jogadores"; fi
 fi
 
+# --- save normal: memory card de jogo com vários discos e gravação segura ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/saves"
+    c++ -DLUME_LINUX -I "$REPO/ps4/SDL2" -o "$T/saves/teste" "$REPO/linux/tests/saves/teste-saves.cpp" || falha "teste-saves não compilou"
+    (cd "$T/saves" && ./teste > saida.txt)
+    if diff "$REPO/linux/tests/saves/esperado.txt" "$T/saves/saida.txt" && grep -q "lume_gravar_seguro(savePath, p, n)" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q "lume_save_caminho(saveDir, base, " "$REPO/ps4/SDL2/lume_retro.cpp"; then
+        ok "memory card: um por jogo, mesmo com vários discos, e gravado no disco"; else falha "save normal"; fi
+fi
+
 # --- emulador que chama o Lume sem dados (NULL) não derruba o Lume ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/ambiente" "$REPO/linux/tests/ambiente/teste-ambiente.c" || falha "teste-ambiente não compilou"
