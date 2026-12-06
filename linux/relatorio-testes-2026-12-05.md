@@ -5,6 +5,65 @@ aberto na TV. Os jogos usados são **homebrew e ROMs de teste livres** (feitos p
 liberada). As ROMs comerciais da Loja não foram baixadas, por direito autoral e pela regra de não mexer
 no conteúdo dos catálogos.
 
+## Atualização de 6 de dezembro
+
+Desta vez **cada console foi aberto dentro do próprio Lume**, com foto da tela e botões apertados pela rede. Isso
+mostrou defeitos que a medição fora do Lume (seção 2) não via.
+
+| O que foi achado | Situação |
+|---|---|
+| **O Bartop sumia da rede depois de reiniciar** e só voltava tirando da tomada | corrigido e testado: 9 de 9 reinícios com rede; se a placa sumir mesmo assim, ele reinicia sozinho e volta em cerca de 1 minuto |
+| **Master System e Game Gear derrubavam o Lume** ao abrir (o Mega Drive usa o mesmo emulador) | corrigido; os três abrem a 60 quadros/s |
+| **PlayStation 1 ficava no modo lento** depois de fechar o Lume com um jogo aberto | corrigido: de 10,3 para 0,6 ms por quadro |
+| **Doom fechava o Lume** sozinho, parado alguns minutos na abertura | corrigido; horas de abertura simuladas no GitHub sem queda |
+| **Nintendo 64 congelava a TV** | corrigido; o jogo de teste Tecto roda a 60 quadros/s |
+| **Um console atrapalhava o outro** (o Atari 800 depois do 5200, o SuperGrafx depois do PC Engine) | corrigido: o emulador sai da memória ao trocar de jogo |
+| **MSX com tela preta e Atari 5200 no modo errado** | corrigido; o MSX usa uma BIOS livre (C-BIOS) |
+| **Quake e Lutro não abriam** | corrigido |
+| **Ampliação da imagem no processador** (uns 11 ms por quadro no N64) | agora é a **placa de vídeo**, em todos os emuladores: 0,2 a 1,3 ms |
+| **Saturn pulava quadros na TV** | no mesmo jogo de teste, 60 de 60 na TV; jogos 3D pesados continuam sem teste |
+| **Lista de jogos só mudava ao reabrir o Lume** | o Bartop confere a cada 5 minutos e reabre sozinho, parado há 1 minuto |
+| **Queda sem explicação no registro** | agora o `/data/lume.log` mostra onde foi |
+
+### O que há de novo
+
+- **Vários jogadores** nos consoles e fliperamas que tinham. Com cada controle mexendo só no seu jogador, foi visto no
+  Super Nintendo, no Saturn e no Mr.Boom (5 jogadores). No fliperama (MAME) e no PS1 (8), no Mega Drive e no PC Engine
+  (5) e no NES (4), só confirmei que o emulador lê os controles. Nintendo 64 com 4 não foi testado.
+- **Memory card do PS1**: um jogo de teste gravou, e o "disco 2" leu e gravou no mesmo cartão.
+- **Abertura original do console**, ligada de fábrica, com opção para desligar no menu do emulador. Vista no Jaguar e no
+  Game Boy (com uma BIOS livre, só para o teste). PS1, GBA, Mega Drive, Master System e Game Gear precisam da BIOS
+  original na pasta `bios` e não foram testados.
+- **ROM baixada da Loja** vai para a pasta do console dela; um teste automático confere isso.
+
+### PlayStation 2 (experiência; não está no Lume)
+
+Emulador Play!, que não usa a BIOS original, medido no Bartop com a placa de vídeo, fora do Lume:
+
+| Demonstração livre (kit ps2sdk) | Velocidade no Bartop | Pior quadro |
+|---|---|---|
+| Cubo colorido | 156% | 15,4 ms |
+| Cubo com textura | 153% | 17,2 ms |
+| Dezenas de cubos com textura (igual em arquivo e em disco) | 147% | 22,5 ms |
+
+São programas muito simples, e mesmo assim a folga é de só uns 50%. **Jogos comerciais, bem mais pesados, devem ficar lentos**;
+nenhum foi testado. Outras 4 demonstrações não funcionaram nos testes do GitHub: uma trava e três param com erro.
+
+### Continua em aberto
+
+- **Precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision. O MSX2 fica preto
+  com a BIOS livre.
+- **Nintendo 64**: dos 5 jogos livres testados, só o Tecto funcionou. Os outros 4 usam a mesma biblioteca caseira
+  (libdragon). Nenhum jogo comercial foi testado. O chuvisco na borda da imagem precisa ser visto de novo.
+- **Amiga**: o programa de teste roda a 92 quadros/s seguindo o som, com a imagem embaralhada; a causa provável é a falta
+  do Kickstart.
+- **Nintendo DS**: o Runner funciona; o FlyingSaturn só mostra a tela branca, e não investiguei por quê.
+- **Loja**: um download com link quebrado (erro 404) fica tentando para sempre na fila.
+- **Som e controles sem fio**: o emulador entrega o som, mas ninguém ouviu na TV ainda.
+- **Rede**: falta testar desligar pelo menu e ligar no botão; só reinícios foram testados.
+
+O texto abaixo é o da noite de 4 para 5 de dezembro; onde houver diferença, vale esta atualização.
+
 ## Resumo em 30 segundos
 
 - O Bartop foi **atualizado sem apagar nada** (jogos, saves, rede, som e acesso continuaram) e o disco
