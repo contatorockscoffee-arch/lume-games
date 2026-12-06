@@ -308,6 +308,15 @@ if command -v cc >/dev/null 2>&1; then
     [ "$O" = "existe=111 nao=000 segue=-1-1-1 comdados=-1" ] && grep -q 'lume_ambiente_sem_dados(cmd, data)' "$REPO/ps4/SDL2/lume_retro.cpp"         && ok "emulador que chama sem dados não derruba o Lume" || falha "chamada sem dados: $O"
 fi
 
+# --- Bartop desligado no botão com o PS1 aberto: o PS1 continua no modo rápido ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/ps1"
+    sed -n '/^#define JIT_FILE/,/^static int optChoiceCount/p' "$REPO/ps4/SDL2/lume_retro.cpp" | grep -v '^static int optChoiceCount' | sed "s|/data/lume-retro|$T/ps1|" > "$T/ps1/jit-trecho.h"
+    c++ -w -DLUME_LINUX -I "$T/ps1" -o "$T/ps1/teste" "$REPO/linux/tests/ps1/teste-ps1.cpp" || falha "teste-ps1 não compilou"
+    O=$("$T/ps1/teste" | tail -n 1)
+    [ "$O" = "rapido=1" ] && ok "PS1 continua rápido depois de desligar no botão" || falha "PS1 ficou no modo lento: $O"
+fi
+
 # --- jogo em silêncio não é jogo atrasado (frameskip) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"
