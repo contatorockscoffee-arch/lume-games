@@ -24,6 +24,9 @@ int main(void) {
     SDL_Rect e = {2, 0, 50, 40};   // 25x20 por ponto: sem borrão no meio do ponto
     ok = lume_gpu_jogo(&g, r, q, 2, 2, e, 2, 0);
     printf("nitida_suave=%d cores=%d\n", ok, perto(px(14, 10), 0xFF0000) && perto(px(40, 10), 0x00FF00) && perto(px(14, 30), 0x0000FF));
+    SDL_Rect f = {2, 0, 51, 40};   // 25,5 por ponto: sem suavização também não pode ter pontos de larguras diferentes
+    ok = lume_gpu_jogo(&g, r, q, 2, 2, f, 0, 0); m = px(27, 10);
+    printf("quebrada=%d cores=%d emenda=%d\n", ok, perto(px(25, 10), 0xFF0000) && perto(px(30, 10), 0x00FF00), (m >> 16 & 255) > 60 && (m >> 8 & 255) > 60);
     ok = lume_gpu_jogo(&g, r, q, 2, 2, d, 0, 2);
     printf("linhas=%d clara=%d escura=%d\n", ok, perto(px(20, 2), 0xFF0000), perto(px(20, 18), 0x7F0000));
     // aviso: caixa preta a 50% com um ponto amarelo cheio e um ponto sem nada
