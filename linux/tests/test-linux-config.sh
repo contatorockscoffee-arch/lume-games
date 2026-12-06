@@ -294,6 +294,13 @@ else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi
 
+# --- uma queda deixa no log onde foi ---
+if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1; then
+    cc -rdynamic -I "$REPO/linux/app/compat" -o "$T/queda" "$REPO/linux/tests/queda/teste-queda.c" || falha "teste-queda não compilou"
+    O=$(sh -c '"$1"; echo "saida=$?"' - "$T/queda" 2>&1)
+    case "$O" in *"queda: sinal 11, endereco 0x10"*funcao_que_cai*saida=139*) grep -q 'lume_queda_instalar();' "$REPO/ps4/SDL2/main.cpp" && ok "queda do Lume fica explicada no log" || falha "main.cpp não instala o registro de queda";; *) falha "registro de queda: $O";; esac
+fi
+
 # --- jogo em silêncio não é jogo atrasado (frameskip) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"
