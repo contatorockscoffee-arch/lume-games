@@ -1,0 +1,4 @@
+sem bios: padrao
+so a do MSX1: msx=MSX1 msx2=padrao outra=padrao
+com a do MSX2+: padrao
+a52: bin=1 a52=0 A52=0 atari800=0

@@ -28,6 +28,7 @@ int      sceKernelGettimeofday(OrbisKernelTimeval* tv);
 uint64_t sceKernelGetProcessTime(void);
 // Cores dos emuladores: no PS4 são .prx; no Linux o mesmo caminho aponta para uma biblioteca .so.
 int      sceKernelLoadStartModule(const char* path, size_t argc, const void* argv, uint32_t flags, void* opt, int* res);
+int      sceKernelStopUnloadModule(int handle, size_t argc, const void* argv, uint32_t flags, void* opt, int* res);
 int      sceKernelDlsym(int handle, const char* symbol, void** addr);
 int      sceKernelGetModuleList(OrbisKernelModule* list, size_t max, size_t* count);
 int      sceKernelGetModuleInfo(OrbisKernelModule mod, OrbisKernelModuleInfo* info);

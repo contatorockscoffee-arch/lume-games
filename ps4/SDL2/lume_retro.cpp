@@ -34,6 +34,7 @@
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
 #include "lume_perf.h"       // relógio para os emuladores (Lutro)
+#include "lume_console.h"    // ajustes por console (MSX, Atari 5200)
 #include "lume_saves.h"      // memory card e bateria: caminho e gravação
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
@@ -93,7 +94,7 @@ enum { K_FCEUMM, K_SNES9X, K_GAMBATTE, K_MGBA, K_GENESIS, K_PCSX, K_STELLA, K_MA
        K_PCE, K_NGP, K_WSWAN, K_VB, K_HANDY, K_PROSYSTEM, K_ATARI800, K_FMSX, K_COLECO, K_VECX, K_INTV, K_O2EM, K_POKEMINI,
        K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD,
        K_DESMUME, K_YABAUSE, K_PICODRIVE, K_VJAGUAR, K_VICE, K_PUAE, K_DOSBOX, K_PCFX, K_MUPEN, K_COUNT };   // estes 9: só no Linux (por enquanto)
-struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; };
+struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; int handle; };
 static CoreMod MODS[K_COUNT] = {
     {"FCEUmm", "fceumm", "fceumm"}, {"Snes9x 2010", "snes9x2010", "snes9x2010"}, {"Gambatte", "gambatte", "gambatte"},
     {"mGBA", "mgba", "mgba"}, {"Genesis Plus GX", "genesis_plus_gx", "genesis"}, {"PCSX ReARMed", "pcsx_rearmed", "pcsx"},
@@ -136,10 +137,20 @@ static const char* loadCore(int k) { // nullptr = pronto; senão a mensagem de e
         if (sceKernelDlsym(h, s, &p) != 0 || !p) { snprintf(m.err, sizeof m.err, "O emulador %s está incompleto (%s)", m.name, s); printf("[retro] %s\n", m.err); return m.err; }
         memcpy(t.dst, &p, sizeof p);
     }
-    m.ok = true;
+    m.ok = true; m.handle = h;
     printf("[retro] emulador %s carregado em %u ms\n", m.name, (unsigned)(SDL_GetTicks() - t0));
     return nullptr;
 }
+
+#ifdef LUME_LINUX
+// Cada jogo começa com o emulador recém-carregado: os cores guardam restos do jogo anterior (lume_linux_modulos.h).
+static void unloadCores() {
+    for (int k = 0; k < K_COUNT; k++) if (MODS[k].ok) {
+        if (sceKernelStopUnloadModule(MODS[k].handle, 0, nullptr, 0, nullptr, nullptr) != 0) printf("[retro] o emulador %s nao saiu da memoria\n", MODS[k].name);
+        MODS[k].ok = MODS[k].tried = false; CORES[k] = CoreApi();
+    }
+}
+#endif
 
 // ------------------------------------------------------------------ consoles
 // Um console por linha. folder = pasta principal (criada em /data/lume/roms e usada para saves, estados e
@@ -1091,6 +1102,7 @@ static void setVariables(const retro_variable* v) {
             for (int k = 0; k < n; k++) { optChoice(o, k, c, sizeof c); if (!strcmp(c, OPT_OVERRIDE[i].value)) snprintf(o.value, sizeof o.value, "%s", c); }
         }
     }
+    for (int i = 0; i < nOpts; i++) if (const char* p = lume_console_opcao(SYSTEMS[curSys].folder, opts[i].key, BIOS_DIR)) snprintf(opts[i].value, sizeof opts[i].value, "%s", p);
     // escolhas salvas do usuário
     size_t len = 0; char* t = (char*)readAll(optsFile, &len, 1 << 20);
     if (t) {
@@ -2215,7 +2227,10 @@ const char* lume_retro_play(int game) {
     int sys = lume_game_sys(game);
     if (sys < 0) return "Este item não é um jogo da biblioteca";
     const SysDef& S = SYSTEMS[sys];
-    // o emulador é um módulo separado: carrega na primeira vez que um jogo deste console abre
+#ifdef LUME_LINUX
+    unloadCores();
+#endif
+    // o emulador é um módulo separado: carrega na primeira vez que um jogo deste console abre (no Linux, a cada jogo)
     if (!MODS[S.core].ok) { lume_draw_loading(lume_game_title(game), "Preparando o emulador\xE2\x80\xA6"); presentFn(); }
     if (const char* le = loadCore(S.core)) return le;
     C = &CORES[S.core];
@@ -2250,7 +2265,7 @@ const char* lume_retro_play(int game) {
     // estado limpo para este core
     nOpts = 0; optsUpdated = optsChanged = false; lastMode = -1;
     { char cn[64]; int k = 0; for (const char* p = C->name; *p && k < 63; p++) cn[k++] = ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) ? *p : '_'; cn[k] = 0;
-      snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s.txt", cn); }
+      snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s%s.txt", cn, !strcmp(S.folder, "msx") ? "-msx" : ""); }   // MSX e MSX2: mesmo emulador, modos diferentes
     rotation = 0; audioStatusCb = nullptr; pixfmt = RETRO_PIXEL_FORMAT_0RGB1555; buildLut(pixfmt); hasDisk = false; memset(&diskCb, 0, sizeof diskCb);
     coreFaltaBios = false; stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
     memset(&av, 0, sizeof av);
@@ -2258,6 +2273,14 @@ const char* lume_retro_play(int game) {
     lume_gl_liberar();   // sobra de um jogo que não chegou a abrir (o emulador recusou depois do SET_HW_RENDER)
 #endif
 
+#ifdef LUME_LINUX
+    // MSX sem BIOS: usa a C-BIOS, que é livre e vem na imagem (a original, se o usuário colocar, fica no lugar)
+    if (!strcmp(S.folder, "msx") && !lume_console_tem(BIOS_DIR, "MSX.ROM")) {
+        size_t n = 0; uint8_t* b = readAll("/app0/assets/bios-livre/MSX.ROM", &n, 1 << 20);
+        if (b && writeAll(BIOS_DIR "/MSX.ROM", b, n)) printf("[retro] MSX: BIOS livre (C-BIOS) instalada\n");
+        free(b);
+    }
+#endif
     C->set_environment(environment);
     C->init();
     C->set_video_refresh(videoRefresh);
@@ -2290,6 +2313,15 @@ const char* lume_retro_play(int game) {
     } else if (!noGame && !si.need_fullpath) {
         data = readAll(path, &size, 512u << 20);
         if (!data) { C->deinit(); return "Não deu para ler o arquivo do jogo"; }
+    }
+    bool tmpRom = isZip && si.need_fullpath;   // cópia em TMP_DIR: apagada ao sair
+    if (!noGame && lume_console_vira_a52(S.folder, loadPath)) {
+        char a52[512]; snprintf(a52, sizeof a52, TMP_DIR "/%s.a52", base);
+        if (!data) data = readAll(path, &size, 16u << 20);
+        bool gravou = data && writeAll(a52, data, size);
+        if (tmpRom) remove(loadPath);
+        if (!gravou) { free(data); C->deinit(); return "Não deu para preparar o jogo (sem espaço?)"; }
+        snprintf(loadPath, sizeof loadPath, "%s", a52); tmpRom = true;
     }
     retro_game_info gi; memset(&gi, 0, sizeof gi);
     gi.path = loadPath; gi.data = si.need_fullpath ? nullptr : data; gi.size = si.need_fullpath ? 0 : size;
@@ -2409,7 +2441,7 @@ const char* lume_retro_play(int game) {
     lume_gl_liberar();
 #endif
     free(data);
-    if (isZip && si.need_fullpath) remove(loadPath);
+    if (tmpRom) remove(loadPath);
     for (int i = 0; i < 3; i++) { free(cv[i].px); cv[i] = ConvBuf(); }
     if (stageSurf) { SDL_FreeSurface(stageSurf); stageSurf = nullptr; } free(stage); stage = nullptr;
     if (jitSession) { remove(JIT_SESSION); jitSession = false; }

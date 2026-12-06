@@ -309,6 +309,22 @@ if command -v cc >/dev/null 2>&1; then
         && grep -q "MAX_LOGIN_USERS 8" "$REPO/linux/app/compat/orbis/orbis_compat.h"; then ok "vários jogadores: adaptador de cada console"; else falha "vários jogadores"; fi
 fi
 
+# --- cada jogo começa com o emulador limpo (Atari 800 depois do 5200; SuperGrafx depois do PC Engine) ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    cc -shared -fPIC -o "$T/inventado.so" "$REPO/linux/tests/modulos/core-inventado.c" && c++ -I "$REPO/linux/app/compat" -o "$T/modulos" "$REPO/linux/tests/modulos/teste-modulos.cpp" -ldl || falha "teste-modulos não compilou"
+    O=$("$T/modulos" "$T/inventado.so")
+    [ "$O" = "1 2 | 0 0 | 1 | -1 0" ] && grep -q '^    unloadCores();' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador sai da memória entre um jogo e outro" || falha "emulador na memória: $O"
+fi
+
+# --- ajustes por console: MSX com a BIOS que existe, .bin do Atari 5200, BIOS livre na imagem ---
+if command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/console/bios"
+    c++ -I "$REPO/ps4/SDL2" -o "$T/console/teste" "$REPO/linux/tests/console/teste-console.cpp" || falha "teste-console não compilou"
+    (cd "$T/console" && ./teste > saida.txt)
+    if diff "$REPO/linux/tests/console/esperado.txt" "$T/console/saida.txt" && grep -q 'lume_console_opcao(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'lume_console_vira_a52(S.folder' "$REPO/ps4/SDL2/lume_retro.cpp" \
+        && [ "$(wc -c < "$REPO/linux/app/bios-livre/MSX.ROM")" -eq 32768 ] && grep -q 'bios-livre' "$REPO/linux/app/Makefile"; then ok "MSX e Atari 5200 abrem no modo certo"; else falha "ajustes por console"; fi
+fi
+
 # --- relógio para os emuladores: sem ele o Lutro não abre ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/perf" "$REPO/linux/tests/perf/teste-perf.c" || falha "teste-perf não compilou"

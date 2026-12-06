@@ -69,6 +69,7 @@ app0: $(OUT)/lume $(OUT)/lume-medir
 	cp $(OUT)/lume $(DEST)/lume
 	cp $(OUT)/lume-medir $(DEST)/lume-medir
 	cp -r $(PS4)/assets $(DEST)/assets
+	cp -r $(CURDIR)/bios-livre $(DEST)/assets/bios-livre
 
 clean:
 	rm -rf $(OUT)

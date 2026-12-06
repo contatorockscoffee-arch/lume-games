@@ -5,6 +5,7 @@
 //   som     -> ALSA, dispositivo "default" (que o lume-audio aponta para a P2 ou o HDMI)
 //   PKG, teclado do sistema e abrir outro app -> não existem no Linux: devolvem erro e o Lume avisa.
 #include "orbis/orbis_compat.h"
+#include "lume_linux_modulos.h"  // emuladores: abrir, achar funções e tirar da memória
 #include "lume_linux_remoto.h"   // lume-botao: controle pela rede para os testes
 
 #include <SDL2/SDL.h>
@@ -44,23 +45,15 @@ static uint64_t monoUs() { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
 static const uint64_t startUs = monoUs();
 extern "C" uint64_t sceKernelGetProcessTime(void) { return monoUs() - startUs; }
 
-// Cores: o Lume pede /app0/sce_module/lume_<core>.prx e as funções <prefixo>_retro_*. No Linux esse
-// arquivo é uma biblioteca .so comum do core (funções retro_*), aberta com RTLD_LOCAL: cada core fica
-// isolado, como os .prx no PS4.
-static std::mutex modMtx; static std::vector<void*> mods;   // handle = índice + 1
+// Cores dos emuladores (lume_linux_modulos.h)
 extern "C" int sceKernelLoadStartModule(const char* path, size_t, const void*, uint32_t, void*, int* res) {
-    void* h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (!h) { printf("[linux] dlopen %s: %s\n", path, dlerror()); return ERR_FAIL; }
-    std::lock_guard<std::mutex> g(modMtx);
-    mods.push_back(h); if (res) *res = 0;
-    return (int)mods.size();
+    int h = lume_mod_abrir(path); if (h < 0) return ERR_FAIL;
+    if (res) *res = 0;
+    return h;
 }
+extern "C" int sceKernelStopUnloadModule(int handle, size_t, const void*, uint32_t, void*, int* res) { if (res) *res = 0; return lume_mod_fechar(handle) == 0 ? 0 : ERR_FAIL; }
 extern "C" int sceKernelDlsym(int handle, const char* symbol, void** addr) {
-    void* h = nullptr;
-    { std::lock_guard<std::mutex> g(modMtx); if (handle >= 1 && (size_t)handle <= mods.size()) h = mods[handle - 1]; }
-    if (!h || !symbol || !addr) return ERR_FAIL;
-    void* p = dlsym(h, symbol);
-    if (!p) { const char* r = strstr(symbol, "_retro_"); if (r) p = dlsym(h, r + 1); }   // snes9x2010_retro_run -> retro_run
+    void* p = addr ? lume_mod_funcao(handle, symbol) : nullptr;
     if (!p) return ERR_FAIL;
     *addr = p; return 0;
 }
