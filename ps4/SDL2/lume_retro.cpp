@@ -2178,7 +2178,7 @@ static int emuThreadMain(void*) {
         uint64_t t2 = SDL_GetPerformanceCounter(); pPresent += t2 - t1;
         if (!emuLockstep) { // PAL ou sem compasso: ritmo pelo áudio (anel cheio = espera); sem áudio, pelo relógio
             if (emuHaveAudio) { int guard = 0; while (ringFill() > AUDIO_TARGET + 2400 && guard++ < 100) SDL_Delay(1); }
-            // o relógio é o teto: jogo em silêncio não enche a fila de som e rodava sem freio (lume_ritmo.h)
+            // jogo em silêncio não enche a fila de som: o relógio segura (lume_ritmo.h)
             uint64_t falta = lume_ritmo_espera(&next, SDL_GetPerformanceCounter(), freq, emuFps, !emuHaveAudio || semSom >= LUME_PULO_SILENCIO);
             if (falta) SDL_Delay((uint32_t)(falta * 1000 / freq));
             pWait += SDL_GetPerformanceCounter() - t2;
