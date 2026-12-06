@@ -31,6 +31,7 @@
 #include "lume_png.h"
 #include "lume_imagem.h"
 #include "lume_ritmo.h"
+#include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
@@ -1128,6 +1129,8 @@ static void buildLut(int fmt) {
 static double emuFps = 60.0;                  // quadros por segundo do console (o core pode mudar no meio do jogo)
 static volatile bool emuLockstep = true;      // ver "Compasso", em emuThreadMain
 static bool environment(unsigned cmd, void* data) {
+    int semDados = lume_ambiente_sem_dados(cmd, data);
+    if (semDados >= 0) { static unsigned ultimo = 0; if (cmd != ultimo) { ultimo = cmd; printf("[retro] o emulador chamou %u sem dados\n", cmd & 0xFFFF); } return semDados != 0; }
     switch (cmd) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
@@ -1140,7 +1143,7 @@ static bool environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback*)data)->log = coreLog; return true;
         case RETRO_ENVIRONMENT_SET_VARIABLES: setVariables((const retro_variable*)data); return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
-            retro_variable* v = (retro_variable*)data; v->value = nullptr;
+            retro_variable* v = (retro_variable*)data; v->value = nullptr; if (!v->key) return false;
             if (!strcmp(v->key, "pcsx_rearmed_drc") && !jitAvailable()) { v->value = "disabled"; return true; } // sem JIT no PS4
             if (!strcmp(v->key, "pcsx_rearmed_multitap")) { v->value = mtapMode ? "port 2" : "disabled"; return true; } // jogadores 2-4 no adaptador da porta 2
             for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].value; return true; }
