@@ -2,6 +2,7 @@
 // para 1920x1080 (3 threads) e depois encolhia para a resolução da TV: uns 11 ms por quadro no Pentium G2030.
 // Aqui o quadro pequeno vai para a placa e ela faz o resto, com as mesmas opções do menu de pausa:
 //   suave 0 = pixels nítidos, 1 = suave, 2 = "nítida suave" (amplia por número inteiro e suaviza só a sobra);
+//   Tamanho que não é múltiplo do jogo: a 0 vira 2, senão uns pixels ficam mais largos que os outros e a tela treme.
 //   linhas 0 = sem, 1 = 75%, 2 = 50% (TV antiga).
 // Usa o renderizador que o próprio SDL já mantém para a janela. Qualquer falha devolve 0 e o Lume volta ao processador.
 #pragma once
@@ -32,7 +33,8 @@ static inline int lume_gpu_jogo(LumeGpu* g, SDL_Renderer* r, const uint32_t* px,
     if (SDL_UpdateTexture(g->jogo, NULL, px, cw * 4) != 0) return 0;
     SDL_SetTextureBlendMode(g->jogo, SDL_BLENDMODE_NONE);
     SDL_Texture* fonte = g->jogo;
-    int kx = d.w / cw, ky = d.h / ch; if (kx < 1) kx = 1; if (ky < 1) ky = 1;
+    int kx = (d.w + cw - 1) / cw, ky = (d.h + ch - 1) / ch;   // para cima: a sobra é encolhida, não borrada
+    if (suave == 0 && (d.w % cw || d.h % ch)) suave = 2;
     SDL_SetTextureScaleMode(g->jogo, suave == 1 || (suave == 2 && kx * ky == 1) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
     if (suave == 2 && kx * ky > 1) {
         if (!lume_gpu_tex(r, &g->pre, &g->pw, &g->ph, cw * kx, ch * ky, SDL_TEXTUREACCESS_TARGET)) return 0;
