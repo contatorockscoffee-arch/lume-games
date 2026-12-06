@@ -18,6 +18,9 @@ static int lume_linux_esticar = 0;
 // SIGTERM (killall lume: S95lume stop, lume-atualizar-sistema, medição) chega pelo SDL como SDL_QUIT.
 // O Lume tem que fechar: se seguir aberto, o S95lume abre um segundo Lume e os dois brigam pela tela.
 static inline int lume_linux_pedido_fechar(const SDL_Event* e) { return e && e->type == SDL_QUIT; }
+// Fecha o Lume: devolve a tela e termina na hora. Sem _exit, o exit() desmonta o OpenSSL enquanto a sincronização
+// ("lume-sync") ainda usa a rede, e o Lume caía com "Segmentation fault" ao fechar.
+static inline void lume_linux_sair(void) { SDL_Quit(); fflush(stdout); fflush(stderr); _exit(0); }
 // No emulador (que só faz SDL_PumpEvents): vê o pedido sem tirar o evento da fila, para o menu fechar depois.
 static inline int lume_linux_fechar_pendente(void) { return SDL_QuitRequested() ? 1 : 0; }
 

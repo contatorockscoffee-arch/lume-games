@@ -28,6 +28,7 @@
 #include "lume_core.h"
 #include "lume_retro.h"
 #include "lume_png.h"
+#include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
 #include "lume_https.h"
@@ -2055,7 +2056,7 @@ static int emuThreadMain(void*) {
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint32_t lastSram = SDL_GetTicks(), touchSince = 0;
     // medição (aparece no log a cada 2 s)
-    uint64_t pRun = 0, pPresent = 0, pWait = 0; int nRun = 0, nShown = 0, nSkip = 0, skipRun = 0; uint32_t perfT0 = SDL_GetTicks();
+    uint64_t pRun = 0, pPresent = 0, pWait = 0; int nRun = 0, nShown = 0, nSkip = 0, skipRun = 0, semSom = 0; uint32_t perfT0 = SDL_GetTicks();
     perfVideo = 0; perfScale = 0;
     setThreadPrio("do emulador", 320); // acima das threads do app (downloads, capas, rede)
 #ifdef LUME_LINUX
@@ -2092,7 +2093,8 @@ static int emuThreadMain(void*) {
         pWait += SDL_GetPerformanceCounter() - tw0;
 
         // frameskip automático: som quase acabando = jogo atrasado; roda sem desenhar (no máximo 3 seguidos)
-        skipVideo = emuHaveAudio && ringFill() < 1400 && skipRun < 3;
+        // (jogo em silêncio não conta como atraso: ver lume_pulo.h)
+        skipVideo = lume_pular_quadro(emuHaveAudio, ringFill(), semSom, skipRun);
         if (skipVideo) { skipRun++; nSkip++; __atomic_add_fetch(&skipTotal, 1, __ATOMIC_RELAXED); } else skipRun = 0;
 
         if (audioStatusCb) { // frameskip "auto" dos cores: ocupação da fila de som (alvo ~2400 quadros = 100%)
@@ -2100,7 +2102,9 @@ static int emuThreadMain(void*) {
             audioStatusCb(emuHaveAudio, occ, emuHaveAudio && fill < 1000);
         }
         uint64_t t0 = SDL_GetPerformanceCounter();
+        uint32_t somAntes = rHead;
         C->run();
+        if (rHead != somAntes) semSom = 0; else if (semSom < LUME_PULO_SILENCIO) semSom++;
         uint64_t t1 = SDL_GetPerformanceCounter(); pRun += t1 - t0; nRun++;
 
         if (frameReady) { // (o aviso OSD é desenhado pela principal, ao mostrar)

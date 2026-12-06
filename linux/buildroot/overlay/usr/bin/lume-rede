@@ -1,0 +1,46 @@
+#!/bin/sh
+# Placa de rede com fio do Bartop (Realtek RTL8105e): em 5/12/2026 ela ficou desligada depois de um reinício
+# (nenhuma luz, nem no switch) e só voltou tirando o PC da tomada.
+#   1. liga o Wake-on-LAN: com ele o driver não desliga o chip ao reiniciar ou desligar;
+#   2. se a placa ficar sem sinal, recarrega o driver (2 tentativas) e anota em /data/lume-rede.log.
+# Sem cabo de rede também fica "sem sinal": as tentativas não atrapalham nada.
+#
+# Para os testes: LUME_SYS (padrão /sys), LUME_REDE_LOG, LUME_REDE_ESPERA (segundos) e LUME_ETHTOOL.
+set -u
+SYS=${LUME_SYS:-/sys}
+LOG=${LUME_REDE_LOG:-/data/lume-rede.log}
+ESPERA=${LUME_REDE_ESPERA:-30}
+ETHTOOL=${LUME_ETHTOOL:-ethtool}
+
+placa() { # primeira placa com fio de verdade (PCI/USB), sem Wi-Fi
+    for n in "$SYS"/class/net/*; do
+        [ -e "$n/device" ] && [ ! -e "$n/wireless" ] && [ ! -e "$n/phy80211" ] && [ "$(cat "$n/type" 2>/dev/null)" = 1 ] && { basename "$n"; return 0; }
+    done
+    return 1
+}
+sinal() { [ "$(cat "$SYS/class/net/$1/carrier" 2>/dev/null)" = 1 ]; }
+wol() { "$ETHTOOL" -s "$1" wol g 2>/dev/null; }
+espera_sinal() {
+    i=0
+    while [ "$i" -lt "$ESPERA" ]; do
+        P=$(placa) && sinal "$P" && return 0
+        sleep 1; i=$((i + 1))
+    done
+    P=$(placa) && sinal "$P"
+}
+
+P=$(placa) || { echo "$(date) nenhuma placa de rede com fio" >> "$LOG"; exit 1; }
+wol "$P"
+espera_sinal && exit 0
+DEV=$(basename "$(readlink -f "$SYS/class/net/$P/device")")
+DRV=$(readlink -f "$SYS/class/net/$P/device/driver")
+# o registro não cresce sem fim (sem cabo, cada boot anota de novo)
+[ -f "$LOG" ] && tail -c 50000 "$LOG" > "$LOG.1" && mv "$LOG.1" "$LOG"
+{ echo "=== $(date) $P ($DEV) sem sinal depois de $ESPERA s"; dmesg 2>/dev/null | grep -iE "r8169|$P" | tail -n 20; } >> "$LOG"
+for t in 1 2; do
+    echo "$(date) recarregando o driver ($t de 2)" >> "$LOG"
+    echo "$DEV" > "$DRV/unbind"; sleep 2; echo "$DEV" > "$DRV/bind"
+    if espera_sinal; then echo "$(date) a placa voltou" >> "$LOG"; P=$(placa) && wol "$P"; exit 0; fi
+done
+echo "$(date) continua sem sinal: cabo solto, ou tirar o PC da tomada por 1 minuto" >> "$LOG"
+exit 1

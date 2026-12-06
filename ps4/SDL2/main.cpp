@@ -2767,7 +2767,7 @@ static void presentRaw() {
     // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
     if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
     // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
-    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) { SDL_Quit(); exit(0); }
+    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
 #else
     if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
 #endif
@@ -2793,7 +2793,7 @@ static void lume_linux_aplicar() {
     if (!reabrir) return;
     lume_draw_loading("Aplicando a configuração", "O Lume reabre em instantes");
     presentRaw(); SDL_Delay(400);
-    SDL_Quit(); exit(0);
+    lume_linux_sair();
 }
 #endif
 
@@ -3182,7 +3182,7 @@ int main(int, char**) {
         while (SDL_PollEvent(&e)) {
 #ifdef LUME_LINUX
             // killall lume (SIGTERM, ex.: S95lume stop): fecha de verdade, senão o S95lume abre um segundo Lume
-            if (lume_linux_pedido_fechar(&e)) { printf("[lume] pedido para fechar (SIGTERM)\n"); fflush(stdout); SDL_Quit(); exit(0); }
+            if (lume_linux_pedido_fechar(&e)) { printf("[lume] pedido para fechar (SIGTERM)\n"); lume_linux_sair(); }
 #endif
             if (e.type == SDL_JOYDEVICEADDED && padHandle < 0 && !sdlPad) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
             if (padHandle < 0) sdlPadEvent(e);

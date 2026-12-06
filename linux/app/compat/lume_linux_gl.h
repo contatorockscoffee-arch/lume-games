@@ -31,6 +31,8 @@ typedef unsigned LglBool;
 #define LGL_EGL_OPENGL_ES3_BIT 0x0040
 #define LGL_EGL_OPENGL_ES_API 0x30A0
 #define LGL_EGL_CONTEXT_MAJOR 0x3098
+#define LGL_EGL_DRAW 0x3059
+#define LGL_EGL_READ 0x305A
 #define LGL_EGL_CONTEXT_MINOR 0x30FB
 #define LGL_EGL_PLATFORM_GBM 0x31D7
 #define LGL_EGL_PLATFORM_SURFACELESS 0x31DD
@@ -50,6 +52,7 @@ typedef unsigned LglBool;
 #define LGL_GL_NEAREST 0x2600
 #define LGL_GL_PACK_ALIGNMENT 0x0D05
 #define LGL_GL_RENDERER 0x1F01
+#define LGL_GL_COLOR_BUFFER_BIT 0x4000
 
 struct LumeGl {
     void *libEgl, *libGles, *libGbm;
@@ -62,6 +65,7 @@ struct LumeGl {
     LglPtr (*createContext)(LglPtr, LglPtr, LglPtr, const LglInt*);
     LglBool (*makeCurrent)(LglPtr, LglPtr, LglPtr, LglPtr);
     LglBool (*destroyContext)(LglPtr, LglPtr);
+    LglPtr (*getCurrentContext)(void); LglPtr (*getCurrentDisplay)(void); LglPtr (*getCurrentSurface)(LglInt);
     LglInt (*getError)(void);
     // GLES (as poucas funções que o próprio Lume usa)
     void (*genFramebuffers)(int, unsigned*); void (*bindFramebuffer)(unsigned, unsigned); void (*deleteFramebuffers)(int, const unsigned*);
@@ -75,10 +79,11 @@ struct LumeGl {
     void (*texParameteri)(unsigned, unsigned, int);
     void (*readPixels)(int, int, int, int, unsigned, unsigned, void*);
     void (*pixelStorei)(unsigned, int);
-    void (*finish)(void);
+    void (*finish)(void); void (*clearColor)(float, float, float, float); void (*clear)(unsigned);
     const unsigned char* (*getString)(unsigned);
 
     LglPtr dpy, ctx; void* gbm; int gbmFd;
+    LglPtr telaDpy, telaCtx, telaDraw, telaRead;   // o contexto da tela do Lume (SDL), ver lume_gl_guarda_tela
     unsigned fbo, tex, rb; unsigned fboW, fboH;
     int ativo, resetFeito, libsOk;
     struct retro_hw_render_callback cb;
@@ -110,9 +115,11 @@ static int lume_gl_libs(void) {
     LGL_EGL(getProcAddress, "eglGetProcAddress"); LGL_EGL(initialize, "eglInitialize"); LGL_EGL(bindApi, "eglBindAPI");
     LGL_EGL(chooseConfig, "eglChooseConfig"); LGL_EGL(createContext, "eglCreateContext"); LGL_EGL(makeCurrent, "eglMakeCurrent");
     LGL_EGL(destroyContext, "eglDestroyContext"); LGL_EGL(getError, "eglGetError");
+    LGL_EGL(getCurrentContext, "eglGetCurrentContext"); LGL_EGL(getCurrentDisplay, "eglGetCurrentDisplay"); LGL_EGL(getCurrentSurface, "eglGetCurrentSurface");
 #undef LGL_EGL
     if (lgl.getProcAddress) *(void**)&lgl.getPlatformDisplay = lgl.getProcAddress("eglGetPlatformDisplayEXT");
-    if (!lgl.getProcAddress || !lgl.getPlatformDisplay || !lgl.initialize || !lgl.bindApi || !lgl.chooseConfig || !lgl.createContext || !lgl.makeCurrent || !lgl.destroyContext) {
+    if (!lgl.getProcAddress || !lgl.getPlatformDisplay || !lgl.initialize || !lgl.bindApi || !lgl.chooseConfig || !lgl.createContext || !lgl.makeCurrent || !lgl.destroyContext
+        || !lgl.getCurrentContext || !lgl.getCurrentDisplay || !lgl.getCurrentSurface) {
         snprintf(lgl.erro, sizeof lgl.erro, "o EGL desta máquina não tem o que o Lume precisa"); return 0;
     }
 #define LGL_GL(campo, nome) *(void**)&lgl.campo = lume_gl_proc(nome); if (!lgl.campo) { snprintf(lgl.erro, sizeof lgl.erro, "falta %s", nome); return 0; }
@@ -123,6 +130,7 @@ static int lume_gl_libs(void) {
     LGL_GL(renderbufferStorage, "glRenderbufferStorage") LGL_GL(genTextures, "glGenTextures") LGL_GL(bindTexture, "glBindTexture")
     LGL_GL(deleteTextures, "glDeleteTextures") LGL_GL(texImage2D, "glTexImage2D") LGL_GL(texParameteri, "glTexParameteri")
     LGL_GL(readPixels, "glReadPixels") LGL_GL(pixelStorei, "glPixelStorei") LGL_GL(finish, "glFinish") LGL_GL(getString, "glGetString")
+    LGL_GL(clearColor, "glClearColor") LGL_GL(clear, "glClear")
 #undef LGL_GL
     lgl.libsOk = 1;
     return 1;
@@ -150,14 +158,30 @@ static int lume_gl_display(void) {
     return lgl.dpy != NULL;
 }
 
+// A tela do Lume (SDL) também usa a placa, na thread principal, e o SDL não percebe se outro contexto toma o
+// lugar do dele: "eglSwapBuffers failed" a cada quadro e a TV parada na última imagem. Por isso, na thread
+// principal, quem ativa o contexto do emulador guarda o da tela antes e devolve depois.
+static void lume_gl_guarda_tela(void) {
+    LglPtr c = lgl.getCurrentContext();
+    if (c && c == lgl.ctx) return;   // já é o do emulador: o da tela foi guardado antes
+    lgl.telaCtx = c; lgl.telaDpy = c ? lgl.getCurrentDisplay() : NULL;
+    lgl.telaDraw = c ? lgl.getCurrentSurface(LGL_EGL_DRAW) : NULL; lgl.telaRead = c ? lgl.getCurrentSurface(LGL_EGL_READ) : NULL;
+}
+static void lume_gl_devolve_tela(void) {
+    lgl.makeCurrent(lgl.dpy, NULL, NULL, NULL);
+    if (lgl.telaCtx && !lgl.makeCurrent(lgl.telaDpy, lgl.telaDraw, lgl.telaRead, lgl.telaCtx)) printf("[gl] a tela do Lume não voltou (EGL 0x%X)\n", lgl.getError ? (unsigned)lgl.getError() : 0u);
+    lgl.telaDpy = lgl.telaCtx = lgl.telaDraw = lgl.telaRead = NULL;
+}
+
 // Fecha o que sobrou do jogo anterior (contexto e área de desenho). Pode chamar sempre.
 static void lume_gl_liberar(void) {
     if (lgl.ctx) {
+        lume_gl_guarda_tela();
         lgl.makeCurrent(lgl.dpy, NULL, NULL, lgl.ctx);
         if (lgl.fbo) lgl.deleteFramebuffers(1, &lgl.fbo);
         if (lgl.tex) lgl.deleteTextures(1, &lgl.tex);
         if (lgl.rb) lgl.deleteRenderbuffers(1, &lgl.rb);
-        lgl.makeCurrent(lgl.dpy, NULL, NULL, NULL);
+        lume_gl_devolve_tela();
         lgl.destroyContext(lgl.dpy, lgl.ctx);
     }
     lgl.ctx = NULL; lgl.fbo = lgl.tex = lgl.rb = 0; lgl.fboW = lgl.fboH = 0;
@@ -186,6 +210,7 @@ static int lume_gl_aceitar(struct retro_hw_render_callback* cb) {
     LglPtr cfg = NULL; LglInt n = 0;
     if (!lgl.chooseConfig(lgl.dpy, want, &cfg, 1, &n) || n < 1) cfg = NULL;   // NULL = EGL_NO_CONFIG_KHR (o Mesa aceita)
     LglInt attr[] = {LGL_EGL_CONTEXT_MAJOR, ma, LGL_EGL_CONTEXT_MINOR, mi, LGL_EGL_NONE};
+    lume_gl_guarda_tela();
     lgl.ctx = lgl.createContext(lgl.dpy, cfg, NULL, attr);
     if (!lgl.ctx || !lgl.makeCurrent(lgl.dpy, NULL, NULL, lgl.ctx)) {
         snprintf(lgl.erro, sizeof lgl.erro, "a placa de vídeo recusou OpenGL ES %d.%d (EGL 0x%X)", ma, mi, (unsigned)lgl.getError());
@@ -193,7 +218,7 @@ static int lume_gl_aceitar(struct retro_hw_render_callback* cb) {
     }
     const unsigned char* r = lgl.getString(LGL_GL_RENDERER);
     printf("[gl] OpenGL ES %d.%d em %s\n", ma, mi, r ? (const char*)r : "?");
-    lgl.makeCurrent(lgl.dpy, NULL, NULL, NULL);   // a thread do emulador assume (lume_gl_thread_inicio)
+    lume_gl_devolve_tela();   // a thread do emulador assume o contexto novo (lume_gl_thread_inicio)
     cb->get_current_framebuffer = lume_gl_fbo_atual;
     cb->get_proc_address = lume_gl_proc_core;
     lgl.cb = *cb; lgl.ativo = 1; lgl.erro[0] = 0;
@@ -219,6 +244,8 @@ static int lume_gl_area(unsigned w, unsigned h) {
     }
     unsigned st = lgl.checkFramebufferStatus(LGL_GL_FRAMEBUFFER);
     if (st != LGL_GL_FRAMEBUFFER_COMPLETE) { snprintf(lgl.erro, sizeof lgl.erro, "área de desenho incompleta (0x%X)", st); printf("[gl] %s\n", lgl.erro); return 0; }
+    // memória nova da placa vem com restos de outras imagens: começa preta (o N64 não desenha nas bordas)
+    lgl.clearColor(0, 0, 0, 1); lgl.clear(LGL_GL_COLOR_BUFFER_BIT);
     lgl.fboW = w; lgl.fboH = h;
     printf("[gl] área de desenho %ux%u\n", w, h);
     return 1;
@@ -242,6 +269,7 @@ static void lume_gl_thread_fim(void) {
 // Antes do unload_game (thread principal): o contexto vem para cá e o emulador solta os recursos dele.
 static void lume_gl_antes_de_fechar(void) {
     if (!lgl.ativo) return;
+    lume_gl_guarda_tela();   // devolvido no lume_gl_liberar, depois do unload_game
     lgl.makeCurrent(lgl.dpy, NULL, NULL, lgl.ctx);
     if (lgl.resetFeito && lgl.cb.context_destroy) lgl.cb.context_destroy();
     lgl.resetFeito = 0;
