@@ -27,6 +27,8 @@ grep -v '^#' "$TSV" | grep -v '^$' | while IFS="$TAB" read -r arq repo commit su
     VAR=$(echo "$pkg" | tr 'a-z-' 'A-Z_')
     dir="$EXT/package/$pkg"
     mkdir -p "$dir"
+    # remendos do core (linux/cores/remendos/<core>/*.patch): o Buildroot aplica os que estão na pasta do pacote
+    if [ -d "$REPO/linux/cores/remendos/$arq" ]; then cp "$REPO/linux/cores/remendos/$arq"/*.patch "$dir/"; fi
     [ "$vars" = "-" ] && vars=""
     cat > "$dir/Config.in" <<CFG
 $MARCA
