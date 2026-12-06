@@ -325,6 +325,18 @@ if command -v c++ >/dev/null 2>&1; then
         && [ "$(wc -c < "$REPO/linux/app/bios-livre/MSX.ROM")" -eq 32768 ] && grep -q 'bios-livre' "$REPO/linux/app/Makefile"; then ok "MSX e Atari 5200 abrem no modo certo"; else falha "ajustes por console"; fi
 fi
 
+# --- abertura original do console: ligada por padrão, só com a BIOS no lugar, e com a opção no menu do jogo ---
+if command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/abertura/bios"
+    c++ -I "$REPO/ps4/SDL2" -o "$T/abertura/teste" "$REPO/linux/tests/abertura/teste-abertura.cpp" || falha "teste-abertura não compilou"
+    (cd "$T/abertura" && ./teste > saida.txt)
+    if diff "$REPO/linux/tests/abertura/esperado.txt" "$T/abertura/saida.txt" && grep -q 'lume_abertura_forca(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF "if (!introFixo[0])" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'case M_INTRO' "$REPO/ps4/SDL2/lume_retro.cpp"; then
+        ok "abertura do console"; else falha "abertura do console"; fi
+fi
+
+# --- ROM da loja vai para a pasta do console dela ---
+if command -v node >/dev/null 2>&1; then node "$REPO/linux/tests/pastas/teste-pastas.js" && ok "cada console da loja tem a sua pasta" || falha "pastas dos consoles"; fi
+
 # --- relógio para os emuladores: sem ele o Lutro não abre ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/perf" "$REPO/linux/tests/perf/teste-perf.c" || falha "teste-perf não compilou"

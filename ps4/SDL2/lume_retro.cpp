@@ -35,6 +35,7 @@
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
 #include "lume_perf.h"       // relógio para os emuladores (Lutro)
 #include "lume_console.h"    // ajustes por console (MSX, Atari 5200)
+#include "lume_abertura.h"   // abertura original do console (BIOS)
 #include "lume_saves.h"      // memory card e bateria: caminho e gravação
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
@@ -1018,6 +1019,7 @@ static retro_disk_control_callback diskCb; static bool hasDisk = false;
 struct Opt { char key[96]; char desc[96]; char choices[600]; char value[96]; };
 static Opt opts[256]; static int nOpts = 0; static bool optsUpdated = false, optsChanged = false;
 static char optsFile[200];
+static char introFixo[96];   // abertura do console com que este jogo abriu: trocar no meio reiniciaria o Mega Drive
 static const struct { const char* key; const char* value; } OPT_OVERRIDE[] = { // padrões do Lume
     {"mame2003-plus_skip_disclaimer", "enabled"},
     {"mame2003-plus_skip_warnings", "enabled"},
@@ -1103,6 +1105,7 @@ static void setVariables(const retro_variable* v) {
         }
     }
     for (int i = 0; i < nOpts; i++) if (const char* p = lume_console_opcao(SYSTEMS[curSys].folder, opts[i].key, BIOS_DIR)) snprintf(opts[i].value, sizeof opts[i].value, "%s", p);
+    if (const LumeAbertura* a = lume_abertura(SYSTEMS[curSys].folder)) for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, a->chave)) snprintf(opts[i].value, sizeof opts[i].value, "%s", a->liga);
     // escolhas salvas do usuário
     size_t len = 0; char* t = (char*)readAll(optsFile, &len, 1 << 20);
     if (t) {
@@ -1165,7 +1168,13 @@ static bool environment(unsigned cmd, void* data) {
             retro_variable* v = (retro_variable*)data; v->value = nullptr; if (!v->key) return false;
             if (!strcmp(v->key, "pcsx_rearmed_drc") && !jitAvailable()) { v->value = "disabled"; return true; } // sem JIT no PS4
             if (const char* j = lume_jog_opcao(mtapKind, mtapMode, v->key)) { v->value = j; return true; } // adaptador escolhido em "Jogadores"
-            for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].value; return true; }
+            if (const char* a = lume_abertura_forca(SYSTEMS[curSys].folder, v->key, BIOS_DIR)) { v->value = a; return true; } // abertura sem a BIOS: o jogo abre direto
+            for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) {
+                const LumeAbertura* a = lume_abertura(SYSTEMS[curSys].folder);
+                if (a && !strcmp(a->chave, v->key)) { if (!introFixo[0]) snprintf(introFixo, sizeof introFixo, "%s", opts[i].value); v->value = introFixo; }
+                else v->value = opts[i].value;
+                return true;
+            }
             for (int i = 0; OPT_OVERRIDE[i].key; i++) if (!strcmp(OPT_OVERRIDE[i].key, v->key)) { v->value = OPT_OVERRIDE[i].value; return true; }
             return false;
         }
@@ -1626,7 +1635,7 @@ static void tempText(char* out, int n) {
 
 // ------------------------------------------------------------------ menu de pausa
 static void osd(const char* t) { snprintf(osdText, sizeof osdText, "%s", t); osdUntil = SDL_GetTicks() + 2000; }
-enum { M_CONTINUE, M_SAVE, M_LOAD, M_DISK, M_SMOOTH, M_SCALE, M_SCAN, M_OPTS, M_RESET, M_EXIT, M_MTAP, M_HUD, M_BUTTONS };
+enum { M_CONTINUE, M_SAVE, M_LOAD, M_DISK, M_SMOOTH, M_SCALE, M_SCAN, M_OPTS, M_RESET, M_EXIT, M_MTAP, M_HUD, M_BUTTONS, M_INTRO };
 static const int MENU_ROWS = 9; // linhas visíveis (o resto rola)
 
 // Desenha o menu sobre `snap` mostrando no máximo MENU_ROWS itens em volta do selecionado.
@@ -1772,13 +1781,18 @@ static int pauseMenu(const char* title) {
     auto si = [](int id) { return id == M_HUD ? 3 : id - M_SMOOTH; };
     char foot[200]; { readTemps(); char tt[96]; tempText(tt, sizeof tt);
       snprintf(foot, sizeof foot, "Cruz confirma   \xE2\x80\xA2   Esquerda/direita muda   \xE2\x80\xA2   Bola volta ao jogo   \xE2\x80\xA2   %s", tt); }
-    int ids[13]; int n = 0;
+    const LumeAbertura* intro = lume_abertura(SYSTEMS[curSys].folder); Opt* introOpt = nullptr;
+    if (intro) for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, intro->chave)) introOpt = &opts[i];
+    bool introBios = introOpt && lume_abertura_tem_bios(intro, BIOS_DIR);
+    int ids[14]; int n = 0;
     ids[n++] = M_CONTINUE; ids[n++] = M_SAVE; ids[n++] = M_LOAD;
     if (hasDisk && diskCb.get_num_images && diskCb.get_num_images() > 1) ids[n++] = M_DISK;
     if (lume_jog_modos(mtapKind)) ids[n++] = M_MTAP;
-    ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD; ids[n++] = M_OPTS;
+    ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD;
+    if (introOpt) ids[n++] = M_INTRO;
+    ids[n++] = M_OPTS;
     ids[n++] = M_RESET; ids[n++] = M_EXIT;
-    static char labels[13][120]; const char* items[13];
+    static char labels[14][120]; const char* items[14];
     int sel = 0; uint32_t prev = ~0u, hs = 0; int result = M_CONTINUE; bool redraw = true;
     for (;;) {
         uint32_t d = menuButtons(prev, hs);
@@ -1790,6 +1804,9 @@ static int pauseMenu(const char* title) {
         if (id == M_MTAP && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
             int cnt = lume_jog_modos(mtapKind); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
             mtapUserSet = true; mtapApply(); redraw = true;
+        } else if (id == M_INTRO && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
+            snprintf(introOpt->value, sizeof introOpt->value, "%s", strcmp(introOpt->value, intro->desliga) ? intro->desliga : intro->liga);
+            optsChanged = true; optsSave(); redraw = true;   // vale na próxima vez que o jogo abrir
         } else if (isSet && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
             const char* key = SET_KEY[si(id)]; int cnt = lume_setting_count(key);
             lume_setting_set(key, (lume_setting(key) + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt);
@@ -1812,6 +1829,10 @@ static int pauseMenu(const char* title) {
                     case M_OPTS: snprintf(labels[i], sizeof labels[i], "Opções do emulador"); break;
                     case M_BUTTONS: snprintf(labels[i], sizeof labels[i], "Botões do controle"); break;
                     case M_MTAP: snprintf(labels[i], sizeof labels[i], i == sel ? "Jogadores:  < %s >" : "Jogadores:  %s", mtapLabel()); break;
+                    case M_INTRO: {
+                        const char* v = !strcmp(introOpt->value, intro->desliga) ? "Desligada" : introBios ? "Ligada" : "Ligada (falta a BIOS)";
+                        snprintf(labels[i], sizeof labels[i], i == sel ? "Abertura do console:  < %s >" : "Abertura do console:  %s", v); break;
+                    }
                     case M_RESET: snprintf(labels[i], sizeof labels[i], "Reiniciar o jogo"); break;
                     case M_EXIT: snprintf(labels[i], sizeof labels[i], "Sair do jogo"); break;
                     default: {
@@ -1821,7 +1842,8 @@ static int pauseMenu(const char* title) {
                 }
                 items[i] = labels[i];
             }
-            drawMenu(snap, title, items, n, sel, foot);
+            drawMenu(snap, title, items, n, sel, ids[sel] != M_INTRO ? foot : introBios ? "Esquerda/direita muda   \xE2\x80\xA2   Vale na próxima vez que abrir o jogo"
+                : "Para a abertura aparecer, coloque a BIOS original deste console em /data/lume/bios");
             redraw = false;
         }
         SDL_Delay(16);
@@ -2263,7 +2285,7 @@ const char* lume_retro_play(int game) {
     snprintf(stateBase, sizeof stateBase, "%s/%s", stDir, base);
 
     // estado limpo para este core
-    nOpts = 0; optsUpdated = optsChanged = false; lastMode = -1;
+    nOpts = 0; optsUpdated = optsChanged = false; introFixo[0] = 0; lastMode = -1;
     { char cn[64]; int k = 0; for (const char* p = C->name; *p && k < 63; p++) cn[k++] = ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) ? *p : '_'; cn[k] = 0;
       snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s%s.txt", cn, !strcmp(S.folder, "msx") ? "-msx" : ""); }   // MSX e MSX2: mesmo emulador, modos diferentes
     rotation = 0; audioStatusCb = nullptr; pixfmt = RETRO_PIXEL_FORMAT_0RGB1555; buildLut(pixfmt); hasDisk = false; memset(&diskCb, 0, sizeof diskCb);
