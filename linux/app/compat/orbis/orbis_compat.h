@@ -113,7 +113,7 @@ int scePadOpen(int userId, int type, int index, const void* param);
 int scePadReadState(int handle, OrbisPadData* data);
 
 // ---------------------------------------------------------------- usuários (no Linux: um por controle)
-#define ORBIS_USER_SERVICE_MAX_LOGIN_USERS 4
+#define ORBIS_USER_SERVICE_MAX_LOGIN_USERS 8   // no PS4 são 4; aqui, um por controle
 #define ORBIS_USER_SERVICE_USER_ID_INVALID (-1)
 #define ORBIS_USER_SERVICE_USER_ID_SYSTEM  0xFF
 typedef struct OrbisUserServiceInitializeParams { int32_t priority; } OrbisUserServiceInitializeParams;

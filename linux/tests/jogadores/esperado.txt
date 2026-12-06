@@ -1,0 +1,21 @@
+snes9x2010 snes: [2 (sem adaptador)] [até 5 (multitap)] portas=4 sozinho=01
+pcsx_rearmed ps1: [2 (sem adaptador)] [até 5 (multitap na entrada 2)] [até 5 (multitap na entrada 1)] [até 8 (dois multitaps)] portas=8 sozinho=01
+genesis_plus_gx megadrive: [2 (sem adaptador)] [até 5 (Team Player na entrada 2)] [até 5 (Team Player na entrada 1)] [até 4 (4 Way Play da EA)] portas=4 sozinho=01
+genesis_plus_gx gamegear: portas=4 sozinho=00
+fceumm nes: [automático, pelo jogo] [até 4 (Four Score)] [até 4 (adaptador do Famicom)] portas=5 sozinho=00
+yabause saturn: [2 (sem adaptador)] [até 8 (multitap)] portas=8 sozinho=01
+picodrive sega32x: [2 (sem adaptador)] [até 4 (Team Player)] [até 4 (4 Way Play da EA)] portas=4 sozinho=01
+vice_x64sc c64: [2 (sem adaptador)] [até 4 (adaptador Protovision)] [até 4 (adaptador Hitmen)] portas=4 sozinho=01
+prboom prboom: portas=4 sozinho=00
+snes0: 1 1
+snes1: 1 101
+md0: 1 1
+md1: 1 701
+md2: 701 1
+md3: 501 501
+nes0: 1 1 1 1 1
+nes1: 1 1 201 201 0
+nes2: 1 1 201 201 301
+saturn1: 1 1 1 1 1 0 0 0
+ps1=disabled ps1=port 2 ps1=port 1 ps1=ports 1 and 2 saturn=disabled/enabled 32x=-/team player c64=-/CGA outra=-
+lugar=1 3 -1 2

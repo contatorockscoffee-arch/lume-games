@@ -2,9 +2,17 @@
 # Controle do Lume pela rede (testes sem ninguém na frente da TV). Ver linux/app/compat/lume_linux_remoto.h.
 #   lume-botao cruz            aperta e solta (0,15 s)      lume-botao "baixo direita" 0.5   segura meio segundo
 #   lume-botao baixo 4         aperta "baixo" 4 vezes
+#   lume-botao jogadores 5     liga controles simulados até o jogador 5 ("jogadores 1" desliga todos)
+#   lume-botao -j 3 cruz       aperta no controle do jogador 3 (simulado)
 #   lume-botao foto            grava a tela em /tmp/lume-tela.bmp
 # Botões: cruz bola quadrado triangulo l1 r1 l2 r2 l3 r3 options touchpad cima baixo esquerda direita
 set -eu
+ARQ=/tmp/lume-botao; J=1
+if [ "${1:-}" = -j ]; then
+    J=${2:-}; case "$J" in [1-8]) ;; *) echo "jogador de 1 a 8"; exit 2;; esac
+    shift 2
+fi
+[ "$J" = 1 ] || ARQ=/tmp/lume-botao-$J
 B=${1:-}
 [ -n "$B" ] || { echo "uso: lume-botao BOTAO [vezes | segundos] | foto"; exit 2; }
 
@@ -20,6 +28,14 @@ if [ "$B" = foto ]; then
     exit 0
 fi
 
+if [ "$B" = jogadores ]; then
+    case "${2:-}" in [1-8]) ;; *) echo "jogadores de 1 a 8"; exit 2;; esac
+    for j in 2 3 4 5 6 7 8; do
+        if [ "$j" -le "$2" ]; then : > "/tmp/lume-botao-$j"; else rm -f "/tmp/lume-botao-$j"; fi
+    done
+    exit 0
+fi
+
 ARG=${2:-1}
 case "$ARG" in
     *.*) VEZES=1; SEGURA=$ARG ;;     # número com ponto = segundos segurando
@@ -27,9 +43,9 @@ case "$ARG" in
 esac
 i=0
 while [ "$i" -lt "$VEZES" ]; do
-    echo "$B" > /tmp/lume-botao
+    echo "$B" > "$ARQ"
     sleep "$SEGURA"
-    rm -f /tmp/lume-botao
+    if [ "$J" = 1 ]; then rm -f "$ARQ"; else : > "$ARQ"; fi   # simulado: solta o botão, mas continua ligado
     sleep 0.15
     i=$((i + 1))
 done

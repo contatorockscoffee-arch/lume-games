@@ -4,6 +4,8 @@
 //
 // Uso: lume-medir CORE.prx ROM|- [segundos]     ("-" = core que roda sem jogo, ex.: Mr.Boom)
 // Ex.:  lume-medir /app0/sce_module/lume_snes9x2010.prx /data/testes/snes/240p.sfc 20
+// Vários jogadores: LUME_JOGADORES=core:pasta:modo liga o adaptador com o jogo aberto, como no menu "Jogadores"
+// (lume_jogadores.h), e mostra quais controles o emulador leu. Ex.: LUME_JOGADORES=snes9x2010:snes:1
 #include <dirent.h>
 #include <dlfcn.h>
 #include <stdarg.h>
@@ -13,6 +15,7 @@
 #include <string.h>
 #include <time.h>
 #include "libretro.h"
+#include "lume_jogadores.h"
 
 static long long quadros, quadrosComImagem, amostras;
 static unsigned largura, altura;
@@ -23,7 +26,10 @@ static void audio1(int16_t l, int16_t r) { (void)l; (void)r; amostras++; }
 static size_t audioLote(const int16_t* d, size_t n) { (void)d; amostras += (long long)n; return n; }
 static void inputPoll(void) {}
 // Aperta Start de vez em quando (passa da tela de título em muitos jogos) e segura "direita" depois.
+static unsigned lidos;   // controles que o emulador leu (bit 0 = jogador 1)
+static int jogTipo, jogModo; static bool jogMudou;
 static int16_t inputState(unsigned porta, unsigned dev, unsigned idx, unsigned id) { (void)idx;
+    if (porta < 32) lidos |= 1u << porta;
     if (porta != 0 || dev != RETRO_DEVICE_JOYPAD) return 0;
     unsigned long long f = frameAtual % 600;
     if (id == RETRO_DEVICE_ID_JOYPAD_START && f >= 100 && f < 106) return 1;
@@ -55,6 +61,7 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_SET_VARIABLES: guardaOpcoes((const struct retro_variable*)data); return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             struct retro_variable* v = (struct retro_variable*)data; v->value = NULL;
+            if (v->key && (v->value = lume_jog_opcao(jogTipo, jogModo, v->key))) return true;
             for (int i = 0; i < nOpc; i++) if (!strcmp(opcChave[i], v->key)) { v->value = opcValor[i]; return true; }
             return false;
         }
@@ -65,7 +72,7 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback*)data)->log = logCb; return true;
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
-        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = false; return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = jogMudou; jogMudou = false; return true;
         case RETRO_ENVIRONMENT_SET_HW_RENDER: fprintf(stderr, "[medir] o core pediu OpenGL (HW render): ainda não suportado\n"); return false;
         default: return false;
     }
@@ -95,6 +102,7 @@ typedef void (*retro_set_environment_t)(retro_environment_t); typedef void (*ret
 typedef void (*retro_set_audio_sample_t)(retro_audio_sample_t); typedef void (*retro_set_audio_sample_batch_t)(retro_audio_sample_batch_t);
 typedef void (*retro_set_input_poll_t)(retro_input_poll_t); typedef void (*retro_set_input_state_t)(retro_input_state_t);
 typedef bool (*retro_load_game_t)(const struct retro_game_info*); typedef void (*retro_unload_game_t)(void);
+typedef void (*retro_set_controller_port_device_t)(unsigned, unsigned);
 typedef void (*retro_get_system_info_t)(struct retro_system_info*); typedef void (*retro_get_system_av_info_t)(struct retro_system_av_info*);
 
 int main(int argc, char** argv) {
@@ -105,6 +113,7 @@ int main(int argc, char** argv) {
     PEGA(retro_init) PEGA(retro_deinit) PEGA(retro_run) PEGA(retro_set_environment) PEGA(retro_set_video_refresh)
     PEGA(retro_set_audio_sample) PEGA(retro_set_audio_sample_batch) PEGA(retro_set_input_poll) PEGA(retro_set_input_state)
     PEGA(retro_load_game) PEGA(retro_unload_game) PEGA(retro_get_system_info) PEGA(retro_get_system_av_info)
+    PEGA(retro_set_controller_port_device)
 
     struct retro_system_info si; memset(&si, 0, sizeof si); retro_get_system_info(&si);
     printf("core: %s %s\n", si.library_name ? si.library_name : "?", si.library_version ? si.library_version : "");
@@ -128,6 +137,16 @@ int main(int argc, char** argv) {
     double alvo = av.timing.fps > 0 ? av.timing.fps : 60;
     printf("jogo: %s  (console a %.2f quadros/s, imagem %ux%u)\n", argv[2], alvo, av.geometry.base_width, av.geometry.base_height);
     temperaturas("antes");
+    char jc[32] = "", jp[32] = ""; int jm = 0; const char* je = getenv("LUME_JOGADORES");
+    if (je && sscanf(je, "%31[^:]:%31[^:]:%d", jc, jp, &jm) == 3) {
+        jogTipo = lume_jog_tipo(jc, jp);
+        for (int p = 0; p < lume_jog_portas(jc); p++) retro_set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
+        for (int i = 0; i < 30; i++) { frameAtual++; retro_run(); }
+        jogModo = jm; jogMudou = true;
+        for (int p = 0; p < lume_jog_portas(jc); p++) retro_set_controller_port_device(p, lume_jog_aparelho(jogTipo, jogModo, p, 1));
+        for (int i = 0; i < 2; i++) { frameAtual++; retro_run(); }
+        lidos = 0;
+    }
 
     for (int i = 0; i < 60; i++) { frameAtual++; retro_run(); }   // aquecimento (fora da conta)
     quadros = quadrosComImagem = amostras = 0;
@@ -142,6 +161,7 @@ int main(int argc, char** argv) {
     printf("imagem: %lld de %lld quadros com imagem, ultima %ux%u; som: %.0f amostras/s\n",
            quadrosComImagem, quadros, largura, altura, amostras / dur);
     printf("veredito: %s\n", fps >= alvo * 0.98 ? "RODA LISO" : fps >= alvo * 0.85 ? "QUASE (pequenas travadas)" : "LENTO");
+    if (je) { char b[80]; lume_jog_nome(jogTipo, jogModo, b, sizeof b); printf("jogadores: %s; controles lidos:", b); for (int p = 0; p < 32; p++) if (lidos >> p & 1) printf(" %d", p + 1); printf("\n"); }
     temperaturas("depois");
     retro_unload_game(); retro_deinit(); free(buf);
     return 0;

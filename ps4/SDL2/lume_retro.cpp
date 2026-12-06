@@ -5,7 +5,7 @@
 //   - achar os backups do usuário (/data/lume/roms/<console>, pendrive) e casar com a base de dados
 //     (assets/retrodb/<console>.tsv: nome, gênero, ano, capa do libretro-thumbnails);
 //   - rodar o jogo: imagem (converte e escala para 1920x1080), som (reamostra para 48 kHz no
-//     sceAudioOut), controle (scePad, até 4 jogadores), saves (SRAM) e estados, menu de pausa.
+//     sceAudioOut), controle (scePad, vários jogadores), saves (SRAM) e estados, menu de pausa.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +32,7 @@
 #include "lume_imagem.h"
 #include "lume_ritmo.h"
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
+#include "lume_jogadores.h"  // adaptadores de vários jogadores
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
@@ -1103,10 +1104,9 @@ static void setVariables(const retro_variable* v) {
     }
 }
 
-// adaptador de 4 jogadores (ver mtapApply, na seção dos controles)
-enum { MT_NONE, MT_PS1, MT_SNES, MT_MD };
-static int mtapKind = MT_NONE;
-static int mtapMode = 0;              // 0 desligado; 1 ligado (Mega Drive: 1 = Team Player Sega, 2 = 4 Way Play EA)
+// adaptador de vários jogadores (ver mtapApply, na seção dos controles, e lume_jogadores.h)
+static int mtapKind = MT_NONE, mtapPorts = 4;
+static int mtapMode = 0;              // 0 desligado; os outros estão em LUME_JOG_MODOS
 static bool mtapUserSet = false;      // o usuário escolheu no menu: não liga sozinho
 static retro_audio_buffer_status_callback_t audioStatusCb = nullptr; // RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK
 static bool coreFaltaBios = false;   // o core avisou que falta a BIOS (zera a cada jogo)
@@ -1148,7 +1148,7 @@ static bool environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             retro_variable* v = (retro_variable*)data; v->value = nullptr; if (!v->key) return false;
             if (!strcmp(v->key, "pcsx_rearmed_drc") && !jitAvailable()) { v->value = "disabled"; return true; } // sem JIT no PS4
-            if (!strcmp(v->key, "pcsx_rearmed_multitap")) { v->value = mtapMode ? "port 2" : "disabled"; return true; } // jogadores 2-4 no adaptador da porta 2
+            if (const char* j = lume_jog_opcao(mtapKind, mtapMode, v->key)) { v->value = j; return true; } // adaptador escolhido em "Jogadores"
             for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].value; return true; }
             for (int i = 0; OPT_OVERRIDE[i].key; i++) if (!strcmp(OPT_OVERRIDE[i].key, v->key)) { v->value = OPT_OVERRIDE[i].value; return true; }
             return false;
@@ -1457,9 +1457,9 @@ static bool audioStart() {
 static void audioStop() { if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; } }
 
 // ------------------------------------------------------------------ controle
-static int pads[4] = {-1, -1, -1, -1}; static int padUser[4] = {-1, -1, -1, -1};
+static int pads[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padUser[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padOn[8];   // usados: LUME_MAX_JOG
 struct PadState { uint32_t raw; uint16_t mask; int16_t ax[2][2]; uint8_t l2, r2; };
-static PadState ps[4];
+static PadState ps[LUME_MAX_JOG];
 static uint32_t lastRaw = 0;
 // 2.4.8: botões configuráveis (lume_botoes.h). btMap = o que vale para o console do jogo aberto.
 #define BOTOES_FILE "/data/lume-retro/botoes.txt"
@@ -1481,51 +1481,45 @@ static void botoesSave() {
     if (n == 0) remove(BOTOES_FILE); else if (!writeAll(BOTOES_FILE, buf, (size_t)n)) return;
     botoesChanged = false;
 }
-static void openExtraPads() {
-    pads[0] = padMain; padUser[0] = mainUser;
-    OrbisUserServiceLoginUserIdList list; if (sceUserServiceGetLoginUserIdList(&list) != 0) return;
-    int port = 1;
-    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS && port < 4; i++) {
-        int u = list.userId[i]; if (u == ORBIS_USER_SERVICE_USER_ID_INVALID || u == mainUser) continue;
-        bool known = false; for (int k = 1; k < 4; k++) if (padUser[k] == u) known = true;
-        if (known) { port++; continue; }
-        int h = scePadOpen(u, 0, 0, NULL);
-        if (h >= 0) { pads[port] = h; padUser[port] = u; printf("[retro] controle %d: usuario %d\n", port + 1, u); port++; }
-    }
-}
-// ---- até 4 jogadores (2.2.0). Cada controle do PS4 é um usuário logado (pads[0..3] = portas 0..3).
-// Consoles que só têm 2 entradas precisam do adaptador (multitap); ele liga sozinho quando há 3 ou
-// mais controles e pode ser trocado no menu de pausa ("Jogadores"). NES (Four Score, pela base do
-// FCEUmm), PC Engine (sgx_multitap, já ligado), fliperamas e Mr.Boom já leem as 4 portas direto.
+// ---- vários jogadores. Cada controle é um usuário (PS4: até 4 logados; Bartop: até 8 controles) e pads[0] é o jogador 1.
+// O adaptador de cada console e como ligá-lo ficam em lume_jogadores.h. Ele liga sozinho com 3 ou mais controles e
+// pode ser trocado no menu de pausa ("Jogadores").
 static void osd(const char* t);
-static int mtapModes() { return mtapKind == MT_MD ? 3 : (mtapKind ? 2 : 0); }
-static int padCount() { int n = 0; for (int p = 0; p < 4; p++) if (pads[p] >= 0) n++; return n; }
-static const char* mtapLabel() {
-    if (!mtapMode) return "2 (sem adaptador)";
-    if (mtapKind == MT_MD) return mtapMode == 1 ? "até 4 (Team Player)" : "até 4 (4 Way Play da EA)";
-    return "até 4 (multitap)";
+static void mtapApply();
+static int padCount() { int n = 0; for (int p = 0; p < LUME_MAX_JOG; p++) n += padOn[p]; return n; }
+static void openExtraPads() {
+    pads[0] = padMain; padUser[0] = mainUser; padOn[0] = 1;
+    OrbisUserServiceLoginUserIdList list; if (sceUserServiceGetLoginUserIdList(&list) != 0) return;
+    int antes = 0, agora = 0;
+    for (int k = 1; k < LUME_MAX_JOG; k++) {
+        antes |= padOn[k] << k; padOn[k] = 0;
+        for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) if (pads[k] >= 0 && list.userId[i] == padUser[k]) padOn[k] = 1;
+    }
+    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        int u = list.userId[i]; if (u == ORBIS_USER_SERVICE_USER_ID_INVALID || u == mainUser) continue;
+        int p = lume_jog_lugar(padUser, padOn, LUME_MAX_JOG, u);
+        if (p < 1 || (padUser[p] == u && pads[p] >= 0)) continue;
+        int h = scePadOpen(u, 0, 0, NULL);
+        if (h >= 0) { pads[p] = h; padUser[p] = u; padOn[p] = 1; printf("[retro] controle %d: usuario %d\n", p + 1, u); }
+    }
+    for (int k = 1; k < LUME_MAX_JOG; k++) agora |= padOn[k] << k;
+    if (agora != antes && mtapKind == MT_SATURN && mtapMode) mtapApply();   // o Saturn mostra quem está ligado no adaptador
 }
-#define DEV_SNES_MULTITAP RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
-#define DEV_MD_6B_WAYPLAY RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 4)
-#define DEV_MD_6B_TEAMPLAYER RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 6)
+static const char* mtapLabel() { static char b[80]; lume_jog_nome(mtapKind, mtapMode, b, sizeof b); return b; }
 static void mtapApply() {
     if (!C) return;
-    switch (mtapKind) {
-        case MT_PS1: optsUpdated = true; break;   // o core relê pcsx_rearmed_multitap (ver environment)
-        case MT_SNES: C->set_controller_port_device(1, mtapMode ? DEV_SNES_MULTITAP : RETRO_DEVICE_JOYPAD); break;
-        case MT_MD:
-            C->set_controller_port_device(0, mtapMode == 2 ? DEV_MD_6B_WAYPLAY : RETRO_DEVICE_JOYPAD);
-            C->set_controller_port_device(1, mtapMode == 1 ? DEV_MD_6B_TEAMPLAYER : (mtapMode == 2 ? DEV_MD_6B_WAYPLAY : RETRO_DEVICE_JOYPAD));
-            break;
-    }
+    for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, lume_jog_aparelho(mtapKind, mtapMode, p, p < LUME_MAX_JOG && padOn[p]));
+    optsUpdated = true;   // alguns ligam por opção: o core relê (ver environment)
     printf("[retro] jogadores: %s (%d controles)\n", mtapLabel(), padCount());
 }
 static void mtapAuto() { // 3+ controles: liga o adaptador (se o usuário não escolheu outra coisa)
-    if (mtapKind && !mtapUserSet && !mtapMode && padCount() >= 3) { mtapMode = 1; mtapApply(); osd("Até 4 jogadores: adaptador ligado"); }
+    if (mtapUserSet || mtapMode || !lume_jog_liga_sozinho(mtapKind, padCount())) return;
+    mtapMode = 1; mtapApply();
+    char m[120]; snprintf(m, sizeof m, "Jogadores: %s", mtapLabel()); osd(m);
 }
 static int16_t axis(uint8_t v) { int d = (int)v - 128; return (int16_t)(d >= 0 ? d * 32767 / 127 : d * 32768 / 128); }
 static void pollPads() {
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < LUME_MAX_JOG; p++) {
         PadState& s = ps[p];
         if (pads[p] < 0) { s = PadState(); continue; }
         OrbisPadData d; if (scePadReadState(pads[p], &d) != 0 || !d.connected) { s.raw = 0; s.mask = 0; continue; }
@@ -1549,7 +1543,7 @@ static void pollPads() {
 static bool inputBlocked = false; // menu acabou de fechar: ignora até soltar os botões
 static void inputPoll() {}
 static int16_t inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
-    if (port >= 4 || inputBlocked) return 0;
+    if (port >= LUME_MAX_JOG || inputBlocked) return 0;
     const PadState& s = ps[port];
     switch (device & RETRO_DEVICE_MASK) {
         case RETRO_DEVICE_JOYPAD:
@@ -1764,7 +1758,7 @@ static int pauseMenu(const char* title) {
     int ids[13]; int n = 0;
     ids[n++] = M_CONTINUE; ids[n++] = M_SAVE; ids[n++] = M_LOAD;
     if (hasDisk && diskCb.get_num_images && diskCb.get_num_images() > 1) ids[n++] = M_DISK;
-    if (mtapModes()) ids[n++] = M_MTAP;
+    if (lume_jog_modos(mtapKind)) ids[n++] = M_MTAP;
     ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD; ids[n++] = M_OPTS;
     ids[n++] = M_RESET; ids[n++] = M_EXIT;
     static char labels[13][120]; const char* items[13];
@@ -1777,7 +1771,7 @@ static int pauseMenu(const char* title) {
         int id = ids[sel];
         bool isSet = id == M_SMOOTH || id == M_SCALE || id == M_SCAN || id == M_HUD;
         if (id == M_MTAP && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
-            int cnt = mtapModes(); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
+            int cnt = lume_jog_modos(mtapKind); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
             mtapUserSet = true; mtapApply(); redraw = true;
         } else if (isSet && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
             const char* key = SET_KEY[si(id)]; int cnt = lume_setting_count(key);
@@ -2221,6 +2215,8 @@ const char* lume_retro_play(int game) {
     if (const char* le = loadCore(S.core)) return le;
     C = &CORES[S.core];
     curSys = sys;
+    mtapKind = lume_jog_tipo(MODS[S.core].file, S.folder); mtapPorts = lume_jog_portas(MODS[S.core].file);
+    mtapMode = 0; mtapUserSet = false;   // antes do init: o core já pergunta pelo adaptador
     const char* path = lume_game_path(game);
     const char* title = lume_game_title(game);
 
@@ -2302,13 +2298,10 @@ const char* lume_retro_play(int game) {
     }
     C->get_system_av_info(&av);
     printf("[retro] %ux%u aspecto %.3f, %.2f fps, %.0f Hz\n", av.geometry.base_width, av.geometry.base_height, av.geometry.aspect_ratio, av.timing.fps, av.timing.sample_rate);
-    for (unsigned p = 0; p < 4; p++) C->set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
+    for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, RETRO_DEVICE_JOYPAD);
     sramLoad();
     openExtraPads();
-    { const char* core = MODS[S.core].file;
-      mtapKind = !strcmp(core, "pcsx_rearmed") ? MT_PS1 : !strcmp(core, "snes9x2010") ? MT_SNES :
-                 (!strcmp(core, "genesis_plus_gx") && (!strcmp(S.folder, "megadrive") || !strcmp(S.folder, "segacd"))) ? MT_MD : MT_NONE;
-      mtapMode = 0; mtapUserSet = false; mtapAuto(); }
+    mtapAuto();
     bool haveAudio = audioStart();
     osd("Menu: L3 + R3 ou segure o touchpad");
 

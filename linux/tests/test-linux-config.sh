@@ -301,6 +301,14 @@ if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1; then
     case "$O" in *"queda: sinal 11, endereco 0x10"*funcao_que_cai*saida=139*) grep -q 'lume_queda_instalar();' "$REPO/ps4/SDL2/main.cpp" && ok "queda do Lume fica explicada no log" || falha "main.cpp não instala o registro de queda";; *) falha "registro de queda: $O";; esac
 fi
 
+# --- vários jogadores: adaptador certo em cada console, até 8 no Bartop ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/jogadores" "$REPO/linux/tests/jogadores/teste-jogadores.c" || falha "teste-jogadores não compilou"
+    "$T/jogadores" > "$T/jogadores.txt"
+    if diff "$REPO/linux/tests/jogadores/esperado.txt" "$T/jogadores.txt" && grep -q "if (port >= LUME_MAX_JOG || inputBlocked)" "$REPO/ps4/SDL2/lume_retro.cpp" \
+        && grep -q "MAX_LOGIN_USERS 8" "$REPO/linux/app/compat/orbis/orbis_compat.h"; then ok "vários jogadores: adaptador de cada console"; else falha "vários jogadores"; fi
+fi
+
 # --- emulador que chama o Lume sem dados (NULL) não derruba o Lume ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/ambiente" "$REPO/linux/tests/ambiente/teste-ambiente.c" || falha "teste-ambiente não compilou"
@@ -357,7 +365,8 @@ tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && gre
 # --- controle pela rede (lume-botao) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/linux/app/compat" -o "$T/remoto" "$REPO/linux/tests/remoto/teste-remoto.c" || falha "teste-remoto não compilou"
-    [ "$("$T/remoto")" = "1 1 1 1 1" ] && ok "lume-botao: nomes dos botões viram os botões certos" || falha "lume-botao: botões errados: $("$T/remoto")"
+    O=$(cd "$T" && ./remoto)
+    [ "$O" = "001 1 1 1 1 1 1" ] && ok "lume-botao: botões certos, também nos controles simulados" || falha "lume-botao: botões errados: $O"
 else
     echo "aviso: sem compilador C, teste do controle pela rede pulado"
 fi

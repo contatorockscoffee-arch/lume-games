@@ -88,7 +88,7 @@ jobs:
         run: |
           P="$PWD/linux/buildroot/external/package/lume-core-prboom"
           V=$(sed -n 's/^LUME_CORE_PRBOOM_VERSION = //p' "$P/lume-core-prboom.mk")
-          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -Ips4/vendor/cores/include -ldl -lm
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
           cd "$RUNNER_TEMP"
           curl -sfL https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip -o f.zip && unzip -qj f.zip '*/freedoom1.wad'
           echo "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d  freedoom1.wad" | sha256sum -c
@@ -99,3 +99,22 @@ jobs:
           ./lume-medir doom/prboom_libretro.so "$PWD/freedoom1.wad" 60 > saida.txt 2>&1 && s=0 || s=$?
           grep -v FindFile saida.txt | tail -n 8; echo "saida=$s"
           [ "$s" = 0 ] && grep -q '^resultado:' saida.txt
+
+  # Super Nintendo com 5 jogadores no emulador de verdade (versão da imagem) e uma ROM inventada: com o multitap ligado
+  # no meio do jogo, ele tem que ler os controles 1 a 5; sem, só o 1 e o 2.
+  jogadores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Super Nintendo lê 5 controles
+        run: |
+          V=$(sed -n 's/^LUME_CORE_SNES9X2010_VERSION = //p' linux/buildroot/external/package/lume-core-snes9x2010/lume-core-snes9x2010.mk)
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          sh linux/tests/jogadores/rom-snes.sh "$RUNNER_TEMP/t.sfc"
+          cd "$RUNNER_TEMP"
+          git clone -q https://github.com/libretro/snes9x2010 snes && git -C snes checkout -q "$V"
+          make -C snes -j"$(nproc)" platform=unix > make.txt 2>&1 || { tail -n 20 make.txt; exit 1; }
+          for m in 0 1; do LUME_JOGADORES=snes9x2010:snes:$m ./lume-medir snes/snes9x2010_libretro.so "$PWD/t.sfc" 2 | tee -a saida.txt; done
+          grep -q '^jogadores: 2 (sem adaptador); controles lidos: 1 2$' saida.txt
+          grep -q '^jogadores: até 5 (multitap); controles lidos: 1 2 3 4 5$' saida.txt

@@ -1,6 +1,8 @@
 // Controle pela rede, para testar o Bartop sem ninguém na frente da TV (usado pelo /usr/bin/lume-botao):
 //   botões: enquanto o arquivo /tmp/lume-botao existir, os botões escritos nele ficam apertados no controle 1
 //           (ex.: "cruz", "baixo direita", "options");
+//   vários jogadores: /tmp/lume-botao-2 a /tmp/lume-botao-8. Enquanto o arquivo existir, há um controle simulado
+//           naquele lugar (vazio = nada apertado);
 //   foto:   criar /tmp/lume-foto faz o Lume gravar a imagem da tela em /tmp/lume-tela.bmp (e apagar o pedido).
 // Só /tmp (memória): nada disso fica gravado no disco.
 #pragma once
@@ -32,8 +34,16 @@ static inline uint32_t lume_linux_botoes_txt(const char* t) {
     return m;
 }
 
-static inline uint32_t lume_linux_botoes_remotos(void) {
-    FILE* f = fopen("/tmp/lume-botao", "r");
+#ifndef LUME_BOTAO_ARQ
+#define LUME_BOTAO_ARQ "/tmp/lume-botao"
+#endif
+static inline const char* lume_linux_botao_arq(int jogador, char* b, size_t n) {
+    if (jogador <= 1) snprintf(b, n, "%s", LUME_BOTAO_ARQ); else snprintf(b, n, "%s-%d", LUME_BOTAO_ARQ, jogador);
+    return b;
+}
+static inline int lume_linux_controle_simulado(int jogador) { char a[64]; return jogador > 1 && access(lume_linux_botao_arq(jogador, a, sizeof a), F_OK) == 0; }
+static inline uint32_t lume_linux_botoes_remotos(int jogador) {
+    char a[64]; FILE* f = fopen(lume_linux_botao_arq(jogador, a, sizeof a), "r");
     if (!f) return 0;
     char t[128]; size_t n = fread(t, 1, sizeof t - 1, f); fclose(f); t[n] = 0;
     return lume_linux_botoes_txt(t);

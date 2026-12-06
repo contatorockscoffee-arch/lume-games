@@ -249,30 +249,31 @@ extern "C" int sceHttpDeleteConnection(int conn) { delObj(conns, conn); return 0
 extern "C" int sceHttpDeleteTemplate(int tpl) { delObj(tpls, tpl); return 0; }
 
 // ================================================================ controle
-// Usuário 1 = primeiro controle + teclado; usuários 2..4 = demais controles (como os usuários logados do PS4).
-static SDL_GameController* ctl[4];
+// Usuário 1 = primeiro controle + teclado; usuários 2..8 = demais controles (como os usuários logados do PS4).
+#define NCTL ORBIS_USER_SERVICE_MAX_LOGIN_USERS
+static SDL_GameController* ctl[NCTL];
 static uint32_t lastScan = 0;
 static void scanControllers() {
     uint32_t now = SDL_GetTicks();
     if (lastScan && now - lastScan < 1000) return;
     lastScan = now;
-    for (int s = 0; s < 4; s++) if (ctl[s] && !SDL_GameControllerGetAttached(ctl[s])) { SDL_GameControllerClose(ctl[s]); ctl[s] = nullptr; }
+    for (int s = 0; s < NCTL; s++) if (ctl[s] && !SDL_GameControllerGetAttached(ctl[s])) { SDL_GameControllerClose(ctl[s]); ctl[s] = nullptr; }
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
         if (!SDL_IsGameController(i)) continue;
         SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i); bool open = false;
-        for (int s = 0; s < 4; s++) if (ctl[s] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(ctl[s])) == id) open = true;
+        for (int s = 0; s < NCTL; s++) if (ctl[s] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(ctl[s])) == id) open = true;
         if (open) continue;
-        for (int s = 0; s < 4; s++) if (!ctl[s]) { ctl[s] = SDL_GameControllerOpen(i); if (ctl[s]) printf("[linux] controle %d: %s\n", s + 1, SDL_GameControllerName(ctl[s])); break; }
+        for (int s = 0; s < NCTL; s++) if (!ctl[s]) { ctl[s] = SDL_GameControllerOpen(i); if (ctl[s]) printf("[linux] controle %d: %s\n", s + 1, SDL_GameControllerName(ctl[s])); break; }
     }
 }
 extern "C" int scePadInit(void) {
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) { printf("[linux] SDL controles: %s\n", SDL_GetError()); return ERR_FAIL; }
     scanControllers(); return 0;
 }
-extern "C" int scePadOpen(int userId, int, int, const void*) { return (userId >= 1 && userId <= 4) ? userId : ERR_FAIL; }
+extern "C" int scePadOpen(int userId, int, int, const void*) { return (userId >= 1 && userId <= NCTL) ? userId : ERR_FAIL; }
 static uint8_t stickByte(Sint16 v) { return (uint8_t)((v + 32768) >> 8); }
 extern "C" int scePadReadState(int handle, OrbisPadData* d) {
-    if (handle < 1 || handle > 4) return ERR_FAIL;
+    if (handle < 1 || handle > NCTL) return ERR_FAIL;
     scanControllers();
     memset(d, 0, sizeof *d);
     d->leftStick.x = d->leftStick.y = d->rightStick.x = d->rightStick.y = 128;
@@ -305,10 +306,12 @@ extern "C" int scePadReadState(int handle, OrbisPadData* d) {
             {SDL_SCANCODE_A, ORBIS_PAD_BUTTON_SQUARE}, {SDL_SCANCODE_S, ORBIS_PAD_BUTTON_TRIANGLE}, {SDL_SCANCODE_Q, ORBIS_PAD_BUTTON_L1}, {SDL_SCANCODE_W, ORBIS_PAD_BUTTON_R1},
             {SDL_SCANCODE_1, ORBIS_PAD_BUTTON_L2}, {SDL_SCANCODE_2, ORBIS_PAD_BUTTON_R2}, {SDL_SCANCODE_TAB, ORBIS_PAD_BUTTON_OPTIONS}, {SDL_SCANCODE_F1, ORBIS_PAD_BUTTON_TOUCH_PAD}};
         if (k) for (unsigned i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) if (k[KEYS[i].s]) d->buttons |= KEYS[i].m;
-        d->buttons |= lume_linux_botoes_remotos();   // lume-botao (testes pela rede)
+        d->buttons |= lume_linux_botoes_remotos(1);   // lume-botao (testes pela rede)
         if (d->buttons & ORBIS_PAD_BUTTON_L2) d->analogButtons.l2 = 255;
         if (d->buttons & ORBIS_PAD_BUTTON_R2) d->analogButtons.r2 = 255;
         d->connected = true;
+    } else if (lume_linux_controle_simulado(handle)) {   // lume-botao jogadores N
+        d->buttons |= lume_linux_botoes_remotos(handle); d->connected = true;
     }
     return 0;
 }
@@ -316,7 +319,7 @@ extern "C" int sceUserServiceInitialize(OrbisUserServiceInitializeParams*) { ret
 extern "C" int sceUserServiceGetInitialUser(int32_t* user) { *user = 1; return 0; }
 extern "C" int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList* list) {
     scanControllers();
-    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) list->userId[i] = (i == 0 || ctl[i]) ? i + 1 : ORBIS_USER_SERVICE_USER_ID_INVALID;
+    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) list->userId[i] = (i == 0 || ctl[i] || lume_linux_controle_simulado(i + 1)) ? i + 1 : ORBIS_USER_SERVICE_USER_ID_INVALID;
     return 0;
 }
 
