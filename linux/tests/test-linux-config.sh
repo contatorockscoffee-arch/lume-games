@@ -277,6 +277,11 @@ if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     cc -I "$REPO/linux/app/compat" -o "$T/fechar" "$REPO/linux/tests/fechar/teste-fechar.c" $(pkg-config --cflags --libs sdl2) || falha "teste-fechar não compilou"
     O=$("$T/fechar" | tr '\n' ' ')
     [ "$O" = "antes=0 emulador=1 depois=1 " ] && ok "SIGTERM fecha o Lume (menu e emulador)" || falha "SIGTERM não fecha o Lume: $O"
+    # fechar não roda as limpezas do exit() com a sincronização ainda usando a rede (caía ao fechar)
+    cc -I "$REPO/linux/app/compat" -o "$T/sair" "$REPO/linux/tests/fechar/teste-sair.c" $(pkg-config --cflags --libs sdl2) || falha "teste-sair não compilou"
+    O=$("$T/sair"; echo "saida=$?")
+    [ "$O" = "fechando
+saida=0" ] && ! grep -q 'SDL_Quit(); exit(0)' "$REPO/ps4/SDL2/main.cpp" && ok "o Lume fecha sem desmontar a rede em uso" || falha "fechar o Lume: $O"
     # foto da tela pela rede (lume-botao foto) com a tela parada
     cc -I "$REPO/linux/app/compat" -o "$T/foto" "$REPO/linux/tests/foto/teste-foto.c" $(pkg-config --cflags --libs sdl2) || falha "teste-foto não compilou"
     O=$("$T/foto" | tr '\n' ' ')
@@ -287,6 +292,31 @@ if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
 else
     echo "aviso: sem cc/SDL2, teste das configurações de tela pulado"
 fi
+
+# --- jogo em silêncio não é jogo atrasado (frameskip) ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"
+    O=$("$T/pulo")
+    [ "$O" = "liso=60 atrasado=15 mudo=1 semplaca=60" ] && grep -q 'skipVideo = lume_pular_quadro(' "$REPO/ps4/SDL2/lume_retro.cpp" \
+        && ok "jogo em silêncio não perde quadros" || falha "frameskip: $O"
+fi
+
+# --- placa de rede que fica desligada depois de reiniciar (lume-rede): /sys inventado ---
+if [ "$(uname -s)" = Linux ]; then
+    rede() { # $1 = sinal (0/1)
+        R="$T/rede$1"; mkdir -p "$R/class/net/lo" "$R/class/net/wlan0/wireless" "$R/class/net/enp3s0" "$R/bus/r8169" "$R/pci/0000:03:00.0" "$R/pci/0000:04:00.0"
+        echo 772 > "$R/class/net/lo/type"; echo 1 > "$R/class/net/wlan0/type"; echo 1 > "$R/class/net/enp3s0/type"; echo "$1" > "$R/class/net/enp3s0/carrier"
+        ln -s "$R/pci/0000:04:00.0" "$R/class/net/wlan0/device"; ln -s "$R/pci/0000:03:00.0" "$R/class/net/enp3s0/device"; ln -s "$R/bus/r8169" "$R/pci/0000:03:00.0/driver"
+        printf '#!/bin/sh\necho "$@" >> "%s/ethtool.txt"\n' "$R" > "$R/ethtool"; chmod +x "$R/ethtool"
+        LUME_SYS="$R" LUME_REDE_LOG="$R/log" LUME_REDE_ESPERA=1 LUME_ETHTOOL="$R/ethtool" sh "$LX/overlay/usr/bin/lume-rede"
+    }
+    rede 1; S=$?
+    [ $S = 0 ] && [ "$(cat "$T/rede1/ethtool.txt")" = "-s enp3s0 wol g" ] && [ ! -e "$T/rede1/bus/r8169/unbind" ] && ok "rede com sinal: só liga o Wake-on-LAN" || falha "rede com sinal: saída $S"
+    rede 0; S=$?
+    [ $S = 1 ] && [ "$(cat "$T/rede0/bus/r8169/unbind")" = 0000:03:00.0 ] && [ "$(cat "$T/rede0/bus/r8169/bind")" = 0000:03:00.0 ] && grep -q 'continua sem sinal' "$T/rede0/log" \
+        && ok "rede sem sinal: recarrega o driver e anota" || falha "rede sem sinal: saída $S"
+fi
+tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && grep -q 'usr/bin/lume-rede' "$LX/post-build.sh" && ok "lume-rede entra na imagem" || falha "lume-rede fora da imagem"
 
 # --- controle pela rede (lume-botao) ---
 if command -v cc >/dev/null 2>&1; then
@@ -305,10 +335,10 @@ grep -q '"n64|v64|z64|zip", K_MUPEN' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 
     && tem "BR2_PACKAGE_LUME_CORE_MUPEN64PLUS_NEXT=y" && grep -q 'FORCE_GLES3=1' "$EXT/package/lume-core-mupen64plus-next/lume-core-mupen64plus-next.mk" \
     && ok "Nintendo 64 (Mupen64Plus-Next em OpenGL ES 3) na imagem" || falha "Nintendo 64 fora do Lume ou da imagem"
 if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
-    if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/vendor/cores/include" -o "$T/gl" "$REPO/linux/tests/gl/teste-gl.c" -ldl; then
+    if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/vendor/cores/include" -o "$T/gl" "$REPO/linux/tests/gl/teste-gl.c" -ldl -lpthread; then
         O=$(LIBGL_ALWAYS_SOFTWARE=1 "$T/gl" 2>&1 | grep -v '^\[gl\]' | tr '\n' ' ')
-        [ "$O" = "opengl_pc=0 aceitou=1 callbacks=1 thread=1 resets=1 quadro=16x8 pitch=64 cima=FF204080 baixo=FFFF0000 destroys=1 ativo=0 " ] \
-            && ok "quadro da placa de vídeo chega certo ao Lume (cores e de cima para baixo)" || falha "placa de vídeo: $O"
+        [ "$O" = "opengl_pc=0 aceitou=1 callbacks=1 tela_no_jogo=1 thread=1 resets=1 comeca=FF000000 quadro=16x8 pitch=64 cima=FF204080 baixo=FFFF0000 destroys=1 ativo=0 tela_depois=1 " ] \
+            && ok "placa de vídeo: quadro certo (cores, de cima para baixo, começa preto) e a tela do Lume volta" || falha "placa de vídeo: $O"
     else falha "teste-gl não compilou"; fi
 else
     echo "aviso: sem LUME_TESTE_GL=1 (Mesa), teste da placa de vídeo pulado"
