@@ -113,7 +113,7 @@ async function archiveProxy(req,res,db,url){
     const range=req.headers.range;if(range)headers.range=range;
     let upstream;
     try{upstream=await fetch(current,{redirect:'manual',headers,signal:abort.signal})}
-    catch(e){if(abort.signal.aborted)return;throw e}
+    catch(e){if(abort.signal.aborted)return;console.error('[archive-proxy]',e?.cause?.code||e?.name||'erro de conexão');return json(res,502,{error:'O Internet Archive não respondeu. Tente de novo em instantes.'})}
     if(upstream.status>=300&&upstream.status<400&&upstream.headers.get('location')){const next=new URL(upstream.headers.get('location'),current);if(!archiveTarget(next.href))return json(res,502,{error:'O redirecionamento saiu do Internet Archive.'});current=next;continue}
     const allowed=['content-type','content-length','content-range','accept-ranges','etag','last-modified'];const out={};for(const h of allowed){const v=upstream.headers.get(h);if(v)out[h]=v}out['cache-control']='no-store';
     res.writeHead(upstream.status,out);if(!upstream.body)return res.end();
@@ -373,7 +373,8 @@ const server=http.createServer(async(req,res)=>{try{
     try{const result=await archiveLogin(email,password);await archiveWrite(value.user.id,result.cookies);return json(res,200,{ok:true,authenticated:true,screenname:result.screenname||'',savedAt:new Date().toISOString()});}
     catch(error){return json(res,error.status||502,{error:error.message||'Não foi possível autenticar no Internet Archive.'});}
   }
-  if(req.method==='GET'&&url.pathname==='/archive/proxy')return archiveProxy(req,res,db,url);
+  // await: sem ele, um erro do relay escapa do catch do servidor e encerra o processo.
+  if(req.method==='GET'&&url.pathname==='/archive/proxy')return await archiveProxy(req,res,db,url);
 
   // ----- aparelhos
   if(req.method==='GET'&&(url.pathname==='/vincular'||url.pathname==='/link'))return text(res,200,linkPage(url.searchParams.get('c')),'text/html; charset=utf-8');
