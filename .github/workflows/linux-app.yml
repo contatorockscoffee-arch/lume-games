@@ -4,7 +4,7 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
   push:
     branches: [linux-emuladores]
   workflow_dispatch:
@@ -119,3 +119,29 @@ jobs:
           for m in 0 1; do LUME_JOGADORES=snes9x2010:snes:$m ./lume-medir snes/snes9x2010_libretro.so "$PWD/t.sfc" 2 | tee -a saida.txt; done
           grep -q '^jogadores: 2 (sem adaptador); controles lidos: 1 2$' saida.txt
           grep -q '^jogadores: até 5 (multitap); controles lidos: 1 2 3 4 5$' saida.txt
+
+  # Quake (LibreQuake, jogo livre, com o remendo da imagem) e Lutro (precisa do relógio do Lume): os dois não abriam.
+  abrem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quake e Lutro abrem
+        run: |
+          P="$PWD/linux/buildroot/external/package"
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          sudo mkdir -p /data && sudo chown "$(id -u)" /data
+          cd "$RUNNER_TEMP"
+          V=$(sed -n 's/^LUME_CORE_TYRQUAKE_VERSION = //p' "$P/lume-core-tyrquake/lume-core-tyrquake.mk")
+          git clone -q https://github.com/libretro/tyrquake quake && git -C quake checkout -q "$V"
+          for r in "$P"/lume-core-tyrquake/*.patch; do patch -d quake -p1 < "$r"; done
+          make -C quake -j"$(nproc)" platform=unix > q.txt 2>&1 || { tail -n 20 q.txt; exit 1; }
+          curl -sfL https://github.com/lavenderdotpet/LibreQuake/releases/download/v0.09-beta/lite.zip -o q.zip
+          mkdir id1 && unzip -qj q.zip 'lite/id1/*.pak' -d id1
+          echo "0dd895a425e75d9908025dcfe340f75f5b8166ada68b2d7ee54d8d91d29378ff  id1/pak0.pak" | sha256sum -c
+          ./lume-medir quake/tyrquake_libretro.so "$PWD/id1/pak0.pak" 5 | tee quake.txt; grep -q '^resultado:' quake.txt
+          V=$(sed -n 's/^LUME_CORE_LUTRO_VERSION = //p' "$P/lume-core-lutro/lume-core-lutro.mk")
+          git clone -q --recursive https://github.com/libretro/libretro-lutro lutro && git -C lutro checkout -q "$V" && git -C lutro submodule -q update --init --recursive
+          make -C lutro -j"$(nproc)" platform=unix > l.txt 2>&1 || { tail -n 20 l.txt; exit 1; }
+          git clone -q --depth 1 https://github.com/libretro/lutro-pong pong && (cd pong && zip -qr ../pong.lutro . -x '.git/*')
+          ./lume-medir lutro/lutro_libretro.so "$PWD/pong.lutro" 3 | tee lutro.txt; grep -q '^resultado:' lutro.txt

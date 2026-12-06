@@ -13,7 +13,8 @@ int main() {
     caso("Jogo Teste (Disc 1)", 1); caso("Jogo Teste (Disc 2)", 1); caso("Jogo Teste (USA) (Disc 3) (Rev 1)", 1);
     caso("Jogo Teste [CD2]", 1); caso("Jogo Teste (Disco 2 de 4)", 1); caso("Jogo Teste (Disc 12)", 1);
     caso("Jogo Teste 2", 1); caso("Cartucho (Disc 2)", 0);
-    printf("%d %s\n", lume_gravar_seguro("./Antigo (Disc 2).srm", "velho", 5), ordem.c_str());
+    bool ok = lume_gravar_seguro("./Antigo (Disc 2).srm", "velho", 5);   // antes do printf: a ordem dos argumentos varia
+    printf("%d %s\n", ok, ordem.c_str());
     caso("Antigo (Disc 2)", 1);   // já tinha save próprio: continua nele
     lume_gravar_seguro("./Antigo (Disc 2).srm", "novo", 4);
     char b[8] = ""; FILE* f = fopen("Antigo (Disc 2).srm", "rb"); size_t n = fread(b, 1, 7, f); fclose(f);

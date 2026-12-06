@@ -309,6 +309,13 @@ if command -v cc >/dev/null 2>&1; then
         && grep -q "MAX_LOGIN_USERS 8" "$REPO/linux/app/compat/orbis/orbis_compat.h"; then ok "vários jogadores: adaptador de cada console"; else falha "vários jogadores"; fi
 fi
 
+# --- relógio para os emuladores: sem ele o Lutro não abre ---
+if command -v cc >/dev/null 2>&1; then
+    cc -I "$REPO/ps4/SDL2" -I "$REPO/ps4/vendor/cores/include" -o "$T/perf" "$REPO/linux/tests/perf/teste-perf.c" || falha "teste-perf não compilou"
+    O=$("$T/perf")
+    [ "$O" = "1 1250 250 1 1 1" ] && grep -q "case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: return lume_perf_preencher" "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emuladores recebem o relógio (Lutro)" || falha "relógio dos emuladores: $O"
+fi
+
 # --- save normal: memory card de jogo com vários discos e gravação segura ---
 if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
     mkdir -p "$T/saves"

@@ -16,6 +16,7 @@
 #include <time.h>
 #include "libretro.h"
 #include "lume_jogadores.h"
+#include "lume_perf.h"
 
 static long long quadros, quadrosComImagem, amostras;
 static unsigned largura, altura;
@@ -56,6 +57,7 @@ static void guardaOpcoes(const struct retro_variable* v) {
         snprintf(opcChave[nOpc], sizeof opcChave[nOpc], "%s", v->key); nOpc++;
     }
 }
+static retro_time_t usec(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (retro_time_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
 static bool env(unsigned cmd, void* data) {
     switch (cmd) {
         case RETRO_ENVIRONMENT_SET_VARIABLES: guardaOpcoes((const struct retro_variable*)data); return true;
@@ -69,6 +71,7 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = "/tmp"; return true;
         case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: *(const char**)data = "/tmp"; return true;
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: return true;
+        case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: return lume_perf_preencher((struct retro_perf_callback*)data, usec);
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback*)data)->log = logCb; return true;
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;

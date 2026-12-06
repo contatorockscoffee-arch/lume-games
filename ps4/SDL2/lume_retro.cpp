@@ -33,6 +33,7 @@
 #include "lume_ritmo.h"
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
+#include "lume_perf.h"       // relógio para os emuladores (Lutro)
 #include "lume_saves.h"      // memory card e bateria: caminho e gravação
 #include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
 #include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
@@ -1132,6 +1133,7 @@ static void buildLut(int fmt) {
 
 static double emuFps = 60.0;                  // quadros por segundo do console (o core pode mudar no meio do jogo)
 static volatile bool emuLockstep = true;      // ver "Compasso", em emuThreadMain
+static retro_time_t RETRO_CALLCONV relogioUsec() { uint64_t f = SDL_GetPerformanceFrequency(), c = SDL_GetPerformanceCounter(); return (retro_time_t)(c / f * 1000000u + c % f * 1000000u / f); }
 static bool environment(unsigned cmd, void* data) {
     int semDados = lume_ambiente_sem_dados(cmd, data);
     if (semDados >= 0) { static unsigned ultimo = 0; if (cmd != ultimo) { ultimo = cmd; printf("[retro] o emulador chamou %u sem dados\n", cmd & 0xFFFF); } return semDados != 0; }
@@ -1144,6 +1146,7 @@ static bool environment(unsigned cmd, void* data) {
         }
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = sysDir; return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = saveDir; return true;
+        case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: return lume_perf_preencher((retro_perf_callback*)data, relogioUsec);
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback*)data)->log = coreLog; return true;
         case RETRO_ENVIRONMENT_SET_VARIABLES: setVariables((const retro_variable*)data); return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
