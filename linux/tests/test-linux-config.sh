@@ -310,7 +310,7 @@ if command -v cc >/dev/null 2>&1; then
         && grep -q 'SDL_CreateThread(oficialVigia' "$REPO/ps4/SDL2/main.cpp" && ok "lista publicada pelo dono aparece sozinha" || falha "lista do dono: $O"
     cc -I "$REPO/ps4/SDL2" -o "$T/ritmo" "$REPO/linux/tests/ritmo/teste-ritmo.c" || falha "teste-ritmo não compilou"
     O=$("$T/ritmo")
-    [ "$O" = "mudo=1 som=1 travou=1" ] && grep -q 'lume_ritmo_espera(&next' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    [ "$O" = "mudo=1 travou=1 amiga=0" ] && grep -q 'lume_ritmo_espera(&next' "$REPO/ps4/SDL2/lume_retro.cpp" \
         && ok "jogo de 50 Hz em silêncio na velocidade certa" || falha "ritmo: $O"
 fi
 
