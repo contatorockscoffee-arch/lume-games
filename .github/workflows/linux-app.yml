@@ -4,7 +4,7 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
   push:
     branches: [linux-emuladores]
   workflow_dispatch:
@@ -114,6 +114,7 @@ jobs:
           sh linux/tests/jogadores/rom-snes.sh "$RUNNER_TEMP/t.sfc"
           cd "$RUNNER_TEMP"
           git clone -q https://github.com/libretro/snes9x2010 snes && git -C snes checkout -q "$V"
+          for r in "$GITHUB_WORKSPACE"/linux/buildroot/external/package/lume-core-snes9x2010/*.patch; do patch -d snes -p1 < "$r"; done
           make -C snes -j"$(nproc)" platform=unix > make.txt 2>&1 || { tail -n 20 make.txt; exit 1; }
           for m in 0 1; do LUME_JOGADORES=snes9x2010:snes:$m ./lume-medir snes/snes9x2010_libretro.so "$PWD/t.sfc" 2 | tee -a saida.txt; done
           grep -q '^jogadores: 2 (sem adaptador); controles lidos: 1 2$' saida.txt
