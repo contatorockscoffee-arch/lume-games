@@ -1037,6 +1037,9 @@ static const struct { const char* key; const char* value; } OPT_OVERRIDE[] = { /
 static int jitState = -1; // -1 não testado, 0 não dá, 1 funciona
 static bool jitSession = false;
 static bool jitAvailable() {
+#ifdef LUME_LINUX
+    return true;   // no PC sempre dá; e desligar no botão com um jogo aberto não é falha do recompilador
+#endif
     if (jitState >= 0) return jitState == 1;
     { FILE* s = fopen(JIT_SESSION, "rb");
       if (s) { fclose(s); remove(JIT_SESSION); FILE* f = fopen(JIT_FILE, "wb"); if (f) { fputs("falhou (o app fechou durante um jogo de PS1)\n", f); fclose(f); } } }
