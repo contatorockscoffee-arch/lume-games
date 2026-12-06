@@ -389,20 +389,29 @@ if command -v cc >/dev/null 2>&1; then
         && ok "jogo de 50 Hz em silêncio na velocidade certa" || falha "ritmo: $O"
 fi
 
-# --- placa de rede que fica desligada depois de reiniciar (lume-rede): /sys inventado ---
+# --- placa de rede que some depois de reiniciar (lume-rede): /sys inventado ---
 if [ "$(uname -s)" = Linux ]; then
-    rede() { # $1 = sinal (0/1)
-        R="$T/rede$1"; mkdir -p "$R/class/net/lo" "$R/class/net/wlan0/wireless" "$R/class/net/enp3s0" "$R/bus/r8169" "$R/pci/0000:03:00.0" "$R/pci/0000:04:00.0"
-        echo 772 > "$R/class/net/lo/type"; echo 1 > "$R/class/net/wlan0/type"; echo 1 > "$R/class/net/enp3s0/type"; echo "$1" > "$R/class/net/enp3s0/carrier"
-        ln -s "$R/pci/0000:04:00.0" "$R/class/net/wlan0/device"; ln -s "$R/pci/0000:03:00.0" "$R/class/net/enp3s0/device"; ln -s "$R/bus/r8169" "$R/pci/0000:03:00.0/driver"
-        printf '#!/bin/sh\necho "$@" >> "%s/ethtool.txt"\n' "$R" > "$R/ethtool"; chmod +x "$R/ethtool"
-        LUME_SYS="$R" LUME_REDE_LOG="$R/log" LUME_REDE_ESPERA=1 LUME_ETHTOOL="$R/ethtool" sh "$LX/overlay/usr/bin/lume-rede"
+    rede() { # $1 = pasta do teste
+        LUME_SYS="$1" LUME_REDE_DADOS="$1" LUME_REDE_PROCURA=1 LUME_REDE_ESPERA=1 LUME_ETHTOOL="$1/ethtool" LUME_REBOOT="$1/reiniciar" sh "$LX/overlay/usr/bin/lume-rede"
     }
-    rede 1; S=$?
-    [ $S = 0 ] && [ "$(cat "$T/rede1/ethtool.txt")" = "-s enp3s0 wol g" ] && [ ! -e "$T/rede1/bus/r8169/unbind" ] && ok "rede com sinal: só liga o Wake-on-LAN" || falha "rede com sinal: saída $S"
-    rede 0; S=$?
-    [ $S = 1 ] && [ "$(cat "$T/rede0/bus/r8169/unbind")" = 0000:03:00.0 ] && [ "$(cat "$T/rede0/bus/r8169/bind")" = 0000:03:00.0 ] && grep -q 'continua sem sinal' "$T/rede0/log" \
-        && ok "rede sem sinal: recarrega o driver e anota" || falha "rede sem sinal: saída $S"
+    redesys() { # $1 = pasta, $2 = sinal (0/1) ou "sumida"
+        R="$1"; mkdir -p "$R/kernel/reboot" "$R/class/net/lo" "$R/class/net/wlan0/wireless" "$R/bus/r8169" "$R/pci/0000:03:00.0" "$R/pci/0000:04:00.0"
+        echo 772 > "$R/class/net/lo/type"; echo 1 > "$R/class/net/wlan0/type"; ln -s "$R/pci/0000:04:00.0" "$R/class/net/wlan0/device"
+        printf '#!/bin/sh\necho "$@" >> "%s/ethtool.txt"\n' "$R" > "$R/ethtool"; printf '#!/bin/sh\necho x >> "%s/reinicios.txt"\n' "$R" > "$R/reiniciar"; chmod +x "$R/ethtool" "$R/reiniciar"
+        [ "$2" = sumida ] && return
+        mkdir -p "$R/class/net/enp3s0"; echo 1 > "$R/class/net/enp3s0/type"; echo "$2" > "$R/class/net/enp3s0/carrier"
+        ln -s "$R/pci/0000:03:00.0" "$R/class/net/enp3s0/device"; ln -s "$R/bus/r8169" "$R/pci/0000:03:00.0/driver"
+    }
+    R="$T/rede1"; redesys "$R" 1; rede "$R"; S=$?
+    [ $S = 0 ] && [ "$(cat "$R/ethtool.txt")" = "-s enp3s0 wol d" ] && [ "$(cat "$R/kernel/reboot/type")" = pci ] && [ "$(cat "$R/kernel/reboot/mode")" = cold ] && [ ! -e "$R/bus/r8169/unbind" ] && [ ! -e "$R/reinicios.txt" ] \
+        && ok "rede com sinal: reinício completo e Wake-on-LAN desligado" || falha "rede com sinal: saída $S"
+    R="$T/rede0"; redesys "$R" 0; rede "$R"; S=$?
+    [ $S = 1 ] && [ "$(cat "$R/bus/r8169/unbind")" = 0000:03:00.0 ] && [ "$(cat "$R/bus/r8169/bind")" = 0000:03:00.0 ] && [ ! -e "$R/reinicios.txt" ] && grep -q 'continua sem sinal' "$R/lume-rede.log" \
+        && ok "rede sem sinal: recarrega o driver e anota, sem reiniciar" || falha "rede sem sinal: saída $S"
+    # PC que nunca teve placa com fio não reinicia; o que já teve reinicia 2 vezes e para
+    R="$T/redesem"; redesys "$R" sumida; rede "$R"; [ ! -e "$R/reinicios.txt" ] && ok "PC sem placa com fio: não reinicia" || falha "PC sem placa com fio reiniciou"
+    echo 0 > "$R/lume-rede.placa"; rede "$R"; rede "$R"; rede "$R"; rede "$R"
+    [ "$(grep -c x "$R/reinicios.txt")" = 2 ] && grep -q 'continua sumida' "$R/lume-rede.log" && ok "placa sumida: reinicia sozinho, no máximo 2 vezes" || falha "placa sumida: reinícios errados"
 fi
 tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && grep -q 'usr/bin/lume-rede' "$LX/post-build.sh" && ok "lume-rede entra na imagem" || falha "lume-rede fora da imagem"
 
