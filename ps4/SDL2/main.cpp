@@ -37,6 +37,7 @@
 #include <orbis/SystemService.h>
 #ifdef LUME_LINUX
 #include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
+#include "lume_linux_queda.h"  // queda: o log mostra onde
 #endif
 
 #include "lume_core.h"
@@ -3037,6 +3038,7 @@ int main(int, char**) {
       int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
       linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar; free(st);
       window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
+    lume_queda_instalar();
 #else
     window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
 #endif
