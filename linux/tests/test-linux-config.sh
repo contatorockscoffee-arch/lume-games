@@ -477,6 +477,12 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && grep -q 'usr/bin/lume-rede' "$LX/post-build.sh" && ok "lume-rede entra na imagem" || falha "lume-rede fora da imagem"
 
+# --- controles sem fio: lume-parear-controle com um Bluetooth de mentira ---
+if [ "$(uname -s)" = Linux ]; then
+    sh "$REPO/linux/tests/controles/teste-controles.sh" "$T/controles" > "$T/controles.txt" 2>&1
+    cmp -s "$T/controles.txt" "$REPO/linux/tests/controles/esperado.txt" && ok "controles sem fio: pareia, refaz a conexão pela metade e reconhece o que voltou" || { falha "lume-parear-controle diferente do esperado:"; diff "$REPO/linux/tests/controles/esperado.txt" "$T/controles.txt"; }
+fi
+
 # --- projetor em VGA por adaptador: 800x600 sai com o sincronismo do padrão (senão ele corta a imagem) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -g -fsanitize=undefined -std=gnu++17 -fno-exceptions -o "$T/modo" "$REPO/linux/tests/tela/teste-modo.cpp" "$REPO/linux/app/compat/lume_modo.cpp" || falha "teste-modo não compilou"
@@ -494,7 +500,7 @@ tem "BR2_PACKAGE_WPA_SUPPLICANT_EAP=y" && tem "BR2_PACKAGE_CONNMAN_WIFI=y" && te
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/4x3" "$REPO/linux/tests/tela/teste-4x3.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste-4x3 não compilou"
     ASAN_OPTIONS=detect_leaks=0 "$T/4x3" > "$T/4x3.txt" 2>&1
-    cmp -s "$T/4x3.txt" "$REPO/linux/tests/tela/esperado-4x3.txt" && ok "menu em 4:3 e janela do Wi-Fi" || { falha "menu em 4:3 ou janela do Wi-Fi:"; diff "$REPO/linux/tests/tela/esperado-4x3.txt" "$T/4x3.txt" | head -n 30; }
+    cmp -s "$T/4x3.txt" "$REPO/linux/tests/tela/esperado-4x3.txt" && ok "menu em 4:3, janelas do Wi-Fi e dos controles" || { falha "menu em 4:3 ou janela do Wi-Fi ou dos controles:"; diff "$REPO/linux/tests/tela/esperado-4x3.txt" "$T/4x3.txt" | head -n 30; }
 fi
 
 # --- controle pela rede (lume-botao) ---

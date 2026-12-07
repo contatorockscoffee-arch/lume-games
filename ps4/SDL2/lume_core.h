@@ -43,6 +43,7 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_EMU_ENTER, LUME_ACT_EMU_LEAVE, LUME_ACT_CONSOLE_OPEN, LUME_ACT_CONSOLE_CLOSE,
        LUME_ACT_PROFILE,     // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
        LUME_ACT_WIFI,        // Bartop: 0 procurar redes, 1 conectar (lume_wifi_ui_id/senha), 2 esquecer, 3 fechou a janela
+       LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
        LUME_ACT_COMM };      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
@@ -222,6 +223,13 @@ const char* lume_wifi_ui_id(void);
 const char* lume_wifi_ui_nome(void);
 const char* lume_wifi_ui_senha(void);
 int         lume_wifi_ui_aberta(void);
+// Controles sem fio (Configurações > Controles sem fio): comeco + um* + fim = lista nova; pronto = acabou de procurar ou esquecer.
+void        lume_controles_ui_comeco(void);
+void        lume_controles_ui_um(const char* id, const char* nome, int ligado, int bateria);   // bateria -1 = não diz
+void        lume_controles_ui_fim(int temPlaca);
+void        lume_controles_ui_pronto(const char* aviso);
+const char* lume_controles_ui_id(void);
+int         lume_controles_ui_aberta(void);
 void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
 #endif
 

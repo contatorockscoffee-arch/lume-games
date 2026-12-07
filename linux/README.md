@@ -146,7 +146,8 @@ O `wpa_supplicant` precisa do EAP mesmo em rede comum: sem ele o connman não us
 o cabinho tem que estar ligado). A imagem traz o firmware (`rtw88`, `rtl_bt`), o BlueZ e um agente (`S41lume-bluetooth`) que aceita sozinho.
 - **PS3 (DualShock 3):** plugue no USB uma vez e aperte PS (o sistema grava o endereço do PC no controle); depois ele conecta sem fio sozinho.
   Pelo cabo funciona sempre (driver `hid-sony`). Alguns paralelos (SHANWAN, GASIA) só funcionam pelo cabo.
-- **PS4, PS5, 8BitDo, Xbox:** controle em modo de pareamento e `lume-parear-controle` (pelo SSH, por enquanto; depois vira tela no Lume).
+- **PS4, PS5, 8BitDo, Xbox:** Configurações > Controles sem fio, com o controle em modo de pareamento (ou `lume-parear-controle` pelo SSH).
+  Depois basta apertar PS. O controle que foi usado em outro aparelho é pareado de novo do mesmo jeito.
 
 **Instalar no SSD (apaga o disco inteiro):** com o PC ligado pelo pendrive, pelo SSH:
 

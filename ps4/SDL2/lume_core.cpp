@@ -529,7 +529,7 @@ static char cloudVal[NCLOUD][160] = {"Não conectada", "Conecte a conta primeiro
 #endif
 // 2.4.0: a coluna da direita começa com "Seu perfil" (linha 0); as linhas da nuvem vêm depois (linha r = nuvem r - 1).
 #ifdef LUME_LINUX
-#define NROWR (NCLOUD + 2)   // Bartop: a última linha é o Wi-Fi
+#define NROWR (NCLOUD + 3)   // Bartop: as duas últimas linhas são Controles sem fio e Wi-Fi
 #else
 #define NROWR (NCLOUD + 1)
 #endif
@@ -548,6 +548,7 @@ static bool acctOn = false; static int acctBtn = 0;
 static bool updOn = false; static int updBtn = 0; static char updVer[32] = "", updNotes[620] = "";
 #ifdef LUME_LINUX
 static bool updReinicia = false; static char bartopVer[32] = "0.0.0";
+static char ctlLinha[40] = "Parear";           // texto da opção Controles sem fio
 static char wifiLinha[160] = "Procurando…";   // texto da opção Wi-Fi (lume_wifi_ui_linha)
 static bool remOn = false; static int remBtn = 1; static char remNome[64] = "", remCod[8] = "";   // acesso remoto (lume_remote_prompt)
 #endif
@@ -2075,7 +2076,7 @@ static void drawSettings() {
         y += passo;
     }
     if (zone == Z_LIST) {
-        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
+        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : setSel - NSET - 1 == NCLOUD ? "Cruz procura e conecta um controle de PS4, PS5 ou outro Bluetooth. Depois, basta apertar PS para ele conectar." : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
         if (estreita()) wrapText(LF_R15, M + 4, y + 2, aj, C_SOFT, w, 21, 2, true); else drawTextFit(LF_R15, M + 4, y + 2, aj, C_SOFT, w);
     }
     y += estreita() ? 52 : 28;
@@ -2118,7 +2119,7 @@ static void drawSettings() {
             hy += 64; continue;
         }
         int i = r - 1;
-        const char *rot = LUME_LINUX_OU(i >= NCLOUD ? "Wi-Fi" : CLOUD_LABEL[i], CLOUD_LABEL[i]), *val = LUME_LINUX_OU(i >= NCLOUD ? wifiLinha : cloudVal[i], cloudVal[i]);
+        const char *rot = LUME_LINUX_OU(i > NCLOUD ? "Wi-Fi" : i == NCLOUD ? "Controles sem fio" : CLOUD_LABEL[i], CLOUD_LABEL[i]), *val = LUME_LINUX_OU(i > NCLOUD ? wifiLinha : i == NCLOUD ? ctlLinha : cloudVal[i], cloudVal[i]);
         int lw = textW(LF_B17, rot);
         drawText(LF_B17, hx + 20, textYCenter(LF_B17, hy, 56), rot, C_TEXT);
         int maxV = cw - lw - 80; const char* v = ellipsize(LF_B15, val, -1, maxV - 32);
@@ -2130,7 +2131,8 @@ static void drawSettings() {
     hy += 30;
     drawText(LF_B13, hx, hy, "DURANTE O JOGO", C_MUTED, -1, 2); hy += 32;
     const char* help[7] = {"L3 + R3 (ou segurar o touchpad): menu", "Options = Start   \xE2\x80\xA2   Touchpad = Select", "No menu: salvar e carregar estado,", "trocar disco (PS1), imagem e", "opções do emulador.", "Pastas: os nomes do Batocera e do RetroBat", "(nes, snes, megadrive, psx, mame, fbneo...)"};
-    for (int i = 0; i < 7; i++) { if (i == 5) hy += 18; drawText(LF_R17, hx, hy, help[i], C_SOFT); hy += 30; }
+    const int nh = LUME_LINUX_OU(5, 7);   // Bartop: as pastas já estão na coluna da esquerda
+    for (int i = 0; i < nh; i++) { if (i == 5) hy += 18; drawText(LF_R17, hx, hy, help[i], C_SOFT); hy += 30; }
 }
 
 static void drawModal() {
@@ -2519,11 +2521,56 @@ static void drawWifi() {
     }
     if (nWifi > vis) { SB t; t.clear(); t.i(wifiSel + 1).s(" de ").i(nWifi); drawTextR(LF_R15, x + w, my + 52, t.b, C_MUTED); }
 }
+// ---------------------------------------------------------------- Controles sem fio (Configurações > Controles sem fio)
+// Quem procura e pareia é o app (linux/app/compat/lume_controles.cpp). Abrir a janela já começa a procurar.
+enum { CTL_MAX = 16 };
+struct Controle { char id[20], nome[64]; int ligado, bateria; };
+static Controle ctls[CTL_MAX]; static int nCtl = 0, ctlSel = 0;
+static bool ctlOn = false, ctlOcupado = false;
+static char ctlAviso[160] = "", ctlId[20] = "";
+static void ctlProcurar() { ctlOcupado = true; scpy(ctlAviso, sizeof ctlAviso, "Procurando controles…"); pushAction(LUME_ACT_CONTROLES, 0); }
+static void ctlAbrir() { ctlOn = true; ctlSel = 0; if (!ctlOcupado) ctlProcurar(); }   // fechou no meio da procura: ela continua
+static void ctlPress(int b) {
+    if (b == LB_CIRCLE) { ctlOn = false; pushAction(LUME_ACT_CONTROLES, 2); }
+    else if (b == LB_UP) { if (ctlSel > 0) ctlSel--; }
+    else if (b == LB_DOWN) { if (ctlSel < nCtl - 1) ctlSel++; }
+    else if (ctlOcupado) return;
+    else if (b == LB_CROSS) ctlProcurar();
+    else if (b == LB_TRIANGLE && ctlSel < nCtl) {
+        if (ctls[ctlSel].ligado) { toast("Desligue o controle antes de esquecer"); return; }   // pode ser o que está na mão da pessoa
+        scpy(ctlId, sizeof ctlId, ctls[ctlSel].id); ctlOcupado = true; scpy(ctlAviso, sizeof ctlAviso, "Esquecendo o controle…"); pushAction(LUME_ACT_CONTROLES, 1);
+    }
+}
+static void drawControles() {
+    const int mw = 1120, mh = 780, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10, x = mx + 56, w = mw - 112; int y = my + 44;
+    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
+    glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
+    fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
+    strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+    drawText(LF_B13, x, y, "CONTROLES SEM FIO", C_CYAN, -1, 2); y += 26;
+    drawText(LF_B30, x, y, "Conectar um controle", C_TEXT); y += 52;
+    static const char* const COMO[4][2] = {{"PS4", "Segure SHARE e PS juntos até a luz piscar rápido."}, {"PS5", "Segure CREATE e PS juntos até a luz piscar rápido."},
+                                           {"PS3", "Ligue pelo cabo USB uma vez e aperte PS."}, {"Outros", "Segure o botão de parear do controle."}};
+    for (int i = 0; i < 4; i++, y += 34) { drawText(LF_B20, x, y, COMO[i][0], C_TEXT); drawTextFit(LF_R20, x + 100, y, COMO[i][1], C_SOFT, w - 100); }
+    y += 14; drawTextFit(LF_B20, x, y, ctlAviso, ctlOcupado ? C_CYAN : C_TEXT, w); y += 50;
+    drawText(LF_B13, x, y, nCtl ? "JÁ PAREADOS" : "NENHUM CONTROLE PAREADO AINDA", C_MUTED, -1, 2); y += 28;
+    if (ctlSel >= nCtl) ctlSel = nCtl ? nCtl - 1 : 0;
+    const int lh = 64, vis = 5, ini = ctlSel >= vis ? ctlSel - vis + 1 : 0;
+    for (int i = ini; i < nCtl && i < ini + vis; i++, y += lh + 8) {
+        const Controle& c = ctls[i]; bool foc = i == ctlSel;
+        fillRound(x, y, w, lh, 16, foc ? rgba(38, 228, 245, 40) : rgba(255, 255, 255, 12)); strokeRound(x, y, w, lh, 16, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 40));
+        SB e; e.clear(); if (!c.ligado) e.s("Aperte PS para conectar"); else { e.s("Conectado"); if (c.bateria >= 0) e.s("  •  bateria ").i(c.bateria).s("%"); }
+        drawTextR(LF_B17, x + w - 26, textYCenter(LF_B17, y, lh), e.b, c.ligado ? C_GREEN : C_MUTED);
+        SB n; n.clear(); n.s(c.nome).s("  ").s(slen(c.id) == 17 ? c.id + 12 : "");   // o fim do endereço separa dois controles iguais
+        drawTextFit(LF_B22, x + 26, textYCenter(LF_B22, y, lh), n.b, C_TEXT, w - 76 - textW(LF_B17, e.b));
+    }
+}
 #endif
 static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
 #ifdef LUME_LINUX
     if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+    else if (ctlOn) { if (!ctlOcupado) hint(x, cy, 0, "Procurar de novo"); if (!ctlOcupado && ctlSel < nCtl && !ctls[ctlSel].ligado) hint(x, cy, 3, "Esquecer"); hint(x, cy, 1, "Fechar"); }
     else if (wifiOn && wifiTeclado) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Maiúsculas"); hint(x, cy, 6, "Conectar"); hint(x, cy, 1, "Voltar"); }
     else if (wifiOn) { if (nWifi) hint(x, cy, 0, "Conectar"); hint(x, cy, 2, "Procurar de novo"); if (nWifi && wifiSel < nWifi && wifiRedes[wifiSel].salva) hint(x, cy, 3, "Esquecer"); hint(x, cy, 1, "Fechar"); }
     else
@@ -2671,6 +2718,7 @@ static void press(int b) {
     if (syncMode == 3) { if (b == LB_CROSS) syncReq = 2; else if (b == LB_CIRCLE) syncReq = 1; return; }
 #ifdef LUME_LINUX
     if (wifiOn) { wifiPress(b); return; }
+    if (ctlOn) { ctlPress(b); return; }
     if (acctOn && !pairOn && b == LB_TRIANGLE) { wifiAbrir(); return; }   // sem internet não dá para entrar na conta: o Wi-Fi abre daqui
 #endif
     if (pairOn) { if (b == LB_CIRCLE) { pairOn = false; pushAction(LUME_ACT_PAIR_CANCEL, 0); } return; }
@@ -2745,7 +2793,8 @@ static void press(int b) {
             else if (b == LB_CROSS) { avOn = true; avSel = profAvatar >= 0 && profAvatar < LUME_AVATAR_MAX ? profAvatar : 0; }
         }
 #ifdef LUME_LINUX
-        else if (right && row == NCLOUD + 1) { if (b == LB_CROSS) wifiAbrir(); }
+        else if (right && row == NCLOUD + 1) { if (b == LB_CROSS) ctlAbrir(); }
+        else if (right && row == NCLOUD + 2) { if (b == LB_CROSS) wifiAbrir(); }
 #endif
         else if (right) { if (b == LB_CROSS) pushAction(LUME_ACT_CLOUD, cloudGameOf(row - 1)); }
         else if (b == LB_CROSS || b == LB_TRIANGLE) {
@@ -4006,6 +4055,27 @@ const char* lume_wifi_ui_id(void) { return wifiId; }
 const char* lume_wifi_ui_nome(void) { return wifiNome; }
 const char* lume_wifi_ui_senha(void) { return wifiSenha; }
 int lume_wifi_ui_aberta(void) { return wifiOn; }
+// Controles sem fio: dados vindos de lume_controles.cpp. Só redesenha se a lista mudou (ela chega a cada 3 s com a janela aberta).
+static Controle ctlNovos[CTL_MAX]; static int nCtlNovos = 0;
+void lume_controles_ui_comeco(void) { nCtlNovos = 0; }
+void lume_controles_ui_um(const char* id, const char* nome, int ligado, int bateria) {
+    if (nCtlNovos >= CTL_MAX) return; Controle& c = ctlNovos[nCtlNovos++];
+    copyTxt(c.id, sizeof c.id, id); copyTxt(c.nome, sizeof c.nome, nome); c.ligado = ligado; c.bateria = bateria;
+}
+void lume_controles_ui_fim(int temPlaca) {
+    bool mudou = nCtl != nCtlNovos; int lig = 0;
+    for (int i = 0; i < nCtlNovos; i++) {
+        const Controle &a = ctls[i], &b = ctlNovos[i]; lig += b.ligado != 0;
+        if (!mudou && (!sameTxt(a.id, b.id) || !sameTxt(a.nome, b.nome) || a.ligado != b.ligado || a.bateria != b.bateria)) mudou = true;
+    }
+    if (mudou) { for (int i = 0; i < nCtlNovos; i++) ctls[i] = ctlNovos[i]; nCtl = nCtlNovos; }
+    SB t; t.clear(); if (!temPlaca) t.s("Sem Bluetooth"); else if (lig) t.i(lig).s(lig > 1 ? " conectados" : " conectado"); else t.s("Parear");
+    if (!sameTxt(ctlLinha, t.b)) { copyTxt(ctlLinha, sizeof ctlLinha, t.b); mudou = true; }
+    if (mudou && (ctlOn || tab == TAB_SETTINGS)) dirty = true;
+}
+void lume_controles_ui_pronto(const char* aviso) { ctlOcupado = false; copyTxt(ctlAviso, sizeof ctlAviso, aviso); if (ctlOn) dirty = true; }
+const char* lume_controles_ui_id(void) { return ctlId; }
+int lume_controles_ui_aberta(void) { return ctlOn; }
 #endif
 uint32_t* lume_render(void) {
     clipReset();
@@ -4024,6 +4094,7 @@ uint32_t* lume_render(void) {
     if (pairOn) drawPair();
 #ifdef LUME_LINUX
     if (wifiOn) { drawWifi(); drawFooter(); }
+    if (ctlOn) { drawControles(); drawFooter(); }
     if (remOn) drawRemote();
 #endif
     if (toastMs > 0) drawToast();

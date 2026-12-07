@@ -8,6 +8,7 @@ void* lume_alloc(size_t n) { return calloc(1, n); }
 void lume_free(void* p) { free(p); }
 static void ap(int b, int n = 1) { while (n--) { lume_tick(400); lume_button(b, 1); lume_button(b, 0); lume_render(); } }
 static int acao() { int g, a, r = -1; while ((a = lume_take_action(&g)) != 0) if (a == LUME_ACT_WIFI) r = g; return r; }
+static int ctl() { int g, a, r = -1; while ((a = lume_take_action(&g)) != 0) if (a == LUME_ACT_CONTROLES) r = g; return r; }
 // Última coluna pintada pelo painel da direita (borda rosa/roxa), na linha y
 static int borda(int W, int y) { const uint32_t* f = lume_render() + y * W; int u = 0; for (int x = 0; x < W; x++) if ((f[x] >> 16 & 255) > 90 && (f[x] & 255) > 150) u = x; return u; }
 int main(void) {
@@ -38,6 +39,16 @@ int main(void) {
     ap(LB_TRIANGLE); printf("esquecer=%d\n", acao()); lume_wifi_ui_pronto("");
     ap(LB_DOWN); ap(LB_CROSS); printf("antiga=%d\n", acao());
     ap(LB_CIRCLE); a = acao(); printf("fechou=%d %d\n", lume_wifi_ui_aberta(), a);
+    // Controles sem fio: a linha de cima. Abrir já procura; o que está ligado não pode ser esquecido
+    ap(LB_UP); ap(LB_CROSS); printf("controles=%d pedido=%d\n", lume_controles_ui_aberta(), ctl());
+    lume_controles_ui_comeco(); lume_controles_ui_um("AA:BB:CC:00:00:01", "Controle de PS4", 1, 45); lume_controles_ui_um("AA:BB:CC:00:00:02", "Controle de PS4", 0, -1); lume_controles_ui_fim(1);
+    ap(LB_CROSS); ap(LB_TRIANGLE); printf("ctl_procurando=%d\n", ctl());
+    lume_controles_ui_pronto("pronto");
+    ap(LB_TRIANGLE); printf("ctl_ligado=%d\n", ctl());
+    ap(LB_DOWN, 3); ap(LB_TRIANGLE); a = ctl(); printf("ctl_esquecer=%d %s\n", a, lume_controles_ui_id()); lume_controles_ui_pronto("");
+    ap(LB_CROSS); printf("ctl_de_novo=%d\n", ctl());
+    ap(LB_CIRCLE); a = ctl(); printf("ctl_fechou=%d %d\n", lume_controles_ui_aberta(), a);
+    ap(LB_CROSS); printf("ctl_reabriu=%d pedido=%d\n", lume_controles_ui_aberta(), ctl()); ap(LB_CIRCLE);   // ainda procurando: não pede outra vez
     lume_account_prompt(1); ap(LB_TRIANGLE); printf("pela_conta=%d\n", lume_wifi_ui_aberta());   // sem internet e sem conta
     return 0;
 }

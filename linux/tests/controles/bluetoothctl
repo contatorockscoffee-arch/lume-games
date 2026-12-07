@@ -1,0 +1,23 @@
+#!/bin/sh
+# bluetoothctl de mentira para o teste do lume-parear-controle. Estado em $FALSO: visto-MAC, par-MAC; $FALSO/modo diz como o controle age.
+D=$FALSO; [ "$1" = --timeout ] && shift 2
+echo "$*" >> "$D/pedidos"
+NOVO=AA:BB:CC:00:00:01; FONE=AA:BB:CC:00:00:02; MODO=$(cat "$D/modo")
+entra() { echo "U: Uniq=$(echo "$1" | tr A-F a-f)" >> "$D/entradas"; }
+case "$1" in
+list) [ "$MODO" = sem-placa ] || echo "Controller 00:11:22:33:44:55 BlueZ [default]" ;;
+scan) [ "$MODO" = ninguem ] && exit 0; touch "$D/visto-$NOVO" "$D/visto-$FONE"; echo "[CHG] Device $NOVO RSSI: 0xffffffc8 (-56)" ;;
+devices) for m in $NOVO $FONE; do
+        if [ "${2:-}" = Paired ]; then [ -e "$D/par-$m" ]; else [ -e "$D/visto-$m" ] || [ -e "$D/par-$m" ]; fi && echo "Device $m Nome"; done ;;
+info) P=no; [ -e "$D/par-$2" ] && P=yes
+    if [ "$2" = $FONE ]; then printf '\tName: Fone Inventado\n\tIcon: audio-headset\n\tPaired: %s\n' $P
+    elif [ -e "$D/visto-$2" ] || [ $P = yes ]; then printf '\tName: Wireless Controller\n\tIcon: input-gaming\n\tPaired: %s\n\tModalias: usb:v054Cp09CCd0100\n' $P; fi ;;
+pair) [ "$MODO" = recusa ] || touch "$D/par-$2" ;;
+connect) case "$MODO" in
+    normal) entra "$2" ;;
+    metade) [ -e "$D/desligou" ] && entra "$2" ;;      # a primeira conexão fica sem os botões
+    esac ;;
+disconnect) touch "$D/desligou" ;;
+remove) rm -f "$D/par-$2" "$D/visto-$2" ;;
+esac
+exit 0

@@ -9,4 +9,11 @@ salva=1 wifi_a_03_managed_psk
 esquecer=2
 antiga=-1
 fechou=0 3
+controles=1 pedido=0
+ctl_procurando=-1
+ctl_ligado=-1
+ctl_esquecer=1 AA:BB:CC:00:00:02
+ctl_de_novo=0
+ctl_fechou=0 2
+ctl_reabriu=1 pedido=-1
 pela_conta=1

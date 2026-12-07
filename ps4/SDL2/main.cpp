@@ -39,6 +39,7 @@
 #include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
 #include "lume_linux_queda.h"  // queda: o log mostra onde
 #include "lume_wifi.h"         // Configurações > Wi-Fi
+#include "lume_controles.h"    // Configurações > Controles sem fio
 #include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
 
@@ -3408,7 +3409,7 @@ int main(int, char**) {
 #endif
     startUpdateThread();
 #ifdef LUME_LINUX
-    lume_wifi_iniciar();
+    lume_wifi_iniciar(); lume_controles_iniciar();
     lume_remoto_iniciar("/data/lume-retro/remoto.txt", bartopVersao, LUME_REMOTO_PORTA); lume_remoto_ligar(lume_setting("remoto"));
     if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
@@ -3474,7 +3475,7 @@ int main(int, char**) {
 #ifdef LUME_LINUX
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
-        lume_wifi_passo();
+        lume_wifi_passo(); lume_controles_passo();
         {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
             char t[120], cod[8]; int tem = lume_remoto_pedido(t, sizeof t, cod); lume_remote_prompt(tem ? t : nullptr, tem ? cod : "");
             if (lume_remoto_aviso(t, sizeof t)) lume_toast(t);
@@ -3530,6 +3531,7 @@ int main(int, char**) {
 #ifdef LUME_LINUX
             else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
             else if (act == LUME_ACT_WIFI) lume_wifi_acao(game);
+            else if (act == LUME_ACT_CONTROLES) lume_controles_acao(game);
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
