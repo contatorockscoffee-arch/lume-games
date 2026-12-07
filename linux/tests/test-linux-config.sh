@@ -483,6 +483,13 @@ if [ "$(uname -s)" = Linux ]; then
     cmp -s "$T/controles.txt" "$REPO/linux/tests/controles/esperado.txt" && ok "controles sem fio: pareia, refaz a conexão pela metade e reconhece o que voltou" || { falha "lume-parear-controle diferente do esperado:"; diff "$REPO/linux/tests/controles/esperado.txt" "$T/controles.txt"; }
 fi
 
+mkdir -p "$T/ant/rede/wlan0" "$T/ant/rede/wlan1" "$T/ant/rede/eth0" "$T/ant/bin"; echo 0x1002 > "$T/ant/rede/wlan0/flags"; echo 0x1003 > "$T/ant/rede/wlan1/flags"; echo 0x1002 > "$T/ant/rede/eth0/flags"
+printf '#!/bin/sh
+echo "$*" >> "%s"
+' "$T/ant/pedidos" > "$T/ant/bin/ip"; chmod +x "$T/ant/bin/ip"
+PATH="$T/ant/bin:$PATH" LUME_REDE_DIR="$T/ant/rede" sh "$LX/overlay/etc/init.d/S41lume-bluetooth" antena
+[ "$(cat "$T/ant/pedidos" 2>/dev/null)" = "link set wlan0 up" ] && ok "Bluetooth: liga só a interface do Wi-Fi que está desligada" || falha "antena do Bluetooth: $(cat "$T/ant/pedidos" 2>/dev/null)"
+
 # --- projetor em VGA por adaptador: 800x600 sai com o sincronismo do padrão (senão ele corta a imagem) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -g -fsanitize=undefined -std=gnu++17 -fno-exceptions -o "$T/modo" "$REPO/linux/tests/tela/teste-modo.cpp" "$REPO/linux/app/compat/lume_modo.cpp" || falha "teste-modo não compilou"
