@@ -2,6 +2,7 @@
 
 1. **Este repositório (`main`) é a única fonte.** Não existe cópia local "oficial"; não compile nem publique a partir de outra pasta.
 2. **Lançar versão = só pelos workflows** `PS4 - gerar e publicar` e `Desktop - gerar e publicar` (Actions > Run workflow).
+   O Bartop sai pelo `Bartop - publicar`, que assina a imagem já testada (não compila de novo).
    Nunca rode `electron-builder`, `build.bat` ou scripts de publicação na mão para publicar. Para testar, rode o workflow com **publicar** desmarcado.
 3. **PS4 é sempre PKG completo.** Nada de patch.
 4. **Chave de assinatura:** só no segredo `LUME_SIGNING_KEY`. Nunca leia, copie, gere ou troque a chave; a pública está embutida nos apps.

@@ -60,6 +60,7 @@
       <button id="updatePill" class="update-pill" type="button" tabindex="-1" hidden></button>
       <button id="openFtp" class="ftp-button" tabindex="-1" title="FTP do PS4"><span class="connection-dot"></span><em class="label-long">FTP do PS4</em><em class="label-short">FTP</em></button>
       <button id="openChiaki" class="ftp-button" tabindex="-1" title="Tela do PS4 (Remote Play) dentro do Lume"><span class="connection-dot"></span><em class="label-long">Conectar PS4</em><em class="label-short">PS4</em></button>
+      <button id="openBartop" class="ftp-button" tabindex="-1" title="Tela do Bartop dentro do Lume"><span class="connection-dot"></span><em class="label-long">Conectar Bartop</em><em class="label-short">Bartop</em></button>
       <button id="searchToggle" class="icon-button" tabindex="-1" aria-label="Pesquisar (Quadrado no controle · Ctrl+F)" title="Pesquisar (Quadrado no controle · Ctrl+F)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
       </button>
@@ -328,6 +329,22 @@
       <div id="rpStage" class="rp-stage"><div class="rp-stage-msg"><span class="ftp-spinner"></span><span id="rpStageText">Abrindo…</span></div></div>
     </div>
     <p class="rp-legal">Imagem e controle pelo motor do <strong>chiaki-ng 1.10.1</strong> (software livre, licença GNU AGPL-3.0), incluído sem alterações. <button type="button" id="rpLicense" class="link-button">Licença e código-fonte</button></p>
+  </section>
+
+  <section id="btPage" class="library-section rp-page" aria-labelledby="btHeading" hidden>
+    <div class="section-heading rp-heading">
+      <div><span class="kicker">BARTOP · ACESSO REMOTO</span><h2 id="btHeading">Conectar Bartop</h2><p class="item-count retro-intro">A tela e o som do Bartop aqui dentro do Lume. Use um controle ligado neste computador ou o teclado. Os dois precisam estar na mesma rede.</p></div>
+    </div>
+    <form id="btBarra" class="rp-bar">
+      <label>IP do Bartop (só se ele não aparecer sozinho)<input id="btHost" class="focusable" placeholder="192.168.0.50" autocomplete="off"></label>
+      <button id="btProcurar" class="primary-button focusable" type="submit">Procurar Bartop</button>
+      <span id="btStatus" class="ftp-status"><i></i><em>Procure o Bartop na rede.</em></span>
+    </form>
+    <div id="btLista" class="rp-consoles" aria-live="polite"></div>
+    <div id="btSessao" class="rp-session" hidden>
+      <div class="rp-toolbar"><strong>Bartop</strong><span class="item-count">Setas · Enter confirma · Esc volta · Q/W trocam de aba · F2 menu do jogo · F11 tela cheia</span><span class="rp-spacer"></span><button type="button" id="btMudo" class="ghost-button">Tirar o som</button><button type="button" id="btCheia" class="ghost-button">Tela cheia</button><button type="button" id="btParar" class="danger-button">Encerrar</button></div>
+      <div id="btPalco" class="rp-stage"><canvas id="btTela" class="bt-tela" tabindex="-1" hidden></canvas><div id="btMsg" class="bt-msg"><div class="rp-stage-msg"><span class="ftp-spinner"></span><span id="btTexto">Abrindo…</span></div><strong id="btCodigo" class="bt-codigo" hidden></strong></div></div>
+    </div>
   </section>
 
   <section id="adminPage" class="library-section admin-page" aria-labelledby="adminHeading" hidden></section>
@@ -758,6 +775,7 @@
   <script src="cloud-ui.js"></script>
   <script src="ftp-page.js"></script>
   <script src="rp-page.js"></script>
+  <script src="bartop-page.js"></script>
   <script src="nav.js"></script>
   <script src="retro/botoes.js"></script>
   <script src="settings-extra.js"></script>

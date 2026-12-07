@@ -13,6 +13,7 @@ const {githubCatalogUrl,publicHttps}=require('./app/catalog-json');
 const {registerFtpExplorer}=require('./ftp-explorer');
 const {registerFtpManager}=require('./ftp-manager');
 const {registerRemotePlay}=require('./remote-play');
+const {registerBartop}=require('./bartop');
 const {registerTorrentEngine}=require('./torrent-engine');
 const {createDownloader,archiveLogado}=require('./downloader');
 const {registerRetroScheme,createRetro}=require('./retro');
@@ -410,6 +411,7 @@ registerFtpExplorer({ipcMain,dialog,getWindow:()=>mainWindow,connect:connectFtp,
 registerFtpManager({ipcMain,shell,app,connect:connectFtp,send});
 // 2.2.0: Remote Play dentro do Lume (remote-play.js + vendor/remote-play/lume-rp-host.exe).
 registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
+registerBartop({ipcMain,app,safeStorage,send});   // 2.9.10: a tela do Bartop dentro do Lume
 // 2.9.7: torrent de compactado pode extrair ao terminar (mesmo 7-Zip do download direto).
 registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder)});
 // 2.7.0: capas que faltam na Loja (cache no PC + relatório) e descrições curtas lidas do tools/descrever-jogos.
