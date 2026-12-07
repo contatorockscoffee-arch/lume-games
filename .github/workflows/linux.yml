@@ -1,10 +1,17 @@
 name: Linux - gerar imagem de diagnóstico
 # Gera a imagem de boot (disk.img) do Lume para o Bartop (Pentium G2030 + GT 440). Não publica nada:
 # o resultado fica em Artifacts da execução. Detalhes em linux/README.md.
+# Montagem rápida: reaproveita os emuladores prontos (linux/cores/pecas.sh) e o que já foi compilado (ccache). A do main
+# guarda para todos os PRs; cada PR guarda o seu. Para montar sem reaproveitar nada: Run workflow com "do_zero" marcado.
 on:
   pull_request:
-    paths: ['linux/**', 'ps4/SDL2/**', 'ps4/assets/**', 'ps4/torrent/**', '.github/workflows/linux.yml']
+    paths: ['linux/**', '!linux/**/*.md', '!linux/tests/**', 'ps4/SDL2/**', 'ps4/assets/**', 'ps4/torrent/**', '.github/workflows/linux.yml']
+  push:
+    branches: [main]
+    paths: ['linux/**', '!linux/**/*.md', '!linux/tests/**', 'ps4/SDL2/**', 'ps4/assets/**', 'ps4/torrent/**', '.github/workflows/linux.yml']
   workflow_dispatch:
+    inputs:
+      do_zero: { description: 'Montar do zero, sem reaproveitar nada (quase 2 horas)', type: boolean, default: false }
 concurrency:
   group: linux-imagem-${{ github.ref }}
   cancel-in-progress: true   # envio novo no PR cancela a imagem antiga (cada uma leva mais de uma hora)
@@ -35,8 +42,26 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/br-dl
-          key: buildroot-dl-${{ env.BUILDROOT_TAG }}-${{ hashFiles('linux/buildroot/**') }}
+          # só o que define downloads: senão cada mudança guardava mais 2,5 GB (o GitHub dá 10 GB ao todo)
+          key: buildroot-dl-${{ env.BUILDROOT_TAG }}-${{ hashFiles('linux/buildroot/external/package/**/*.mk', 'linux/buildroot/prepare-defconfig.sh') }}
           restore-keys: buildroot-dl-${{ env.BUILDROOT_TAG }}-
+
+      - name: Emuladores prontos
+        if: ${{ !inputs.do_zero }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/pecas
+          key: bartop-pecas-${{ github.run_id }}
+          restore-keys: bartop-pecas-
+
+      - name: Compilações guardadas (ccache)
+        id: ccache
+        if: ${{ !inputs.do_zero }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/br-ccache
+          key: bartop-ccache-${{ env.BUILDROOT_TAG }}-${{ hashFiles('linux/buildroot/linux.fragment', 'linux/buildroot/patches/**', 'linux/buildroot/prepare-defconfig.sh') }}
+          restore-keys: bartop-ccache-${{ env.BUILDROOT_TAG }}-
 
       - name: Configurar
         run: |
@@ -45,6 +70,13 @@ jobs:
           # a defconfig real (não a inventada do teste) também não pode ter chave repetida
           rep=$(grep -E '^BR2_[A-Za-z0-9_]+=' "$RUNNER_TEMP/lume_diag_defconfig" | cut -d= -f1 | sort | uniq -d)
           if [ -n "$rep" ]; then echo "chaves repetidas: $rep"; exit 1; fi
+          # os emuladores prontos saem da defconfig e entram como arquivos (a pasta "sobrepor")
+          sh linux/cores/pecas.sh usar "$RUNNER_TEMP/lume_diag_defconfig" "$BUILDROOT_TAG" "$RUNNER_TEMP/pecas" "$RUNNER_TEMP/sobrepor" > "$RUNNER_TEMP/pecas.txt"
+          cat "$RUNNER_TEMP/pecas.txt"; cat "$RUNNER_TEMP/pecas.txt" >> "$GITHUB_STEP_SUMMARY"
+          sed -i "s|^BR2_ROOTFS_OVERLAY=\"\(.*\)\"|BR2_ROOTFS_OVERLAY=\"\1 $RUNNER_TEMP/sobrepor\"|" "$RUNNER_TEMP/lume_diag_defconfig"
+          grep -q "^BR2_ROOTFS_OVERLAY=.*sobrepor" "$RUNNER_TEMP/lume_diag_defconfig"
+          mkdir -p "$RUNNER_TEMP/br-ccache"
+          printf '%s\n' BR2_CCACHE=y "BR2_CCACHE_DIR=\"$RUNNER_TEMP/br-ccache\"" 'BR2_CCACHE_INITIAL_SETUP="--max-size=4G --zero-stats"' >> "$RUNNER_TEMP/lume_diag_defconfig"
           make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_EXTERNAL="$GITHUB_WORKSPACE/linux/buildroot/external" BR2_DEFCONFIG="$RUNNER_TEMP/lume_diag_defconfig" defconfig
 
       - name: Compilar (a primeira vez leva mais de uma hora)
@@ -59,6 +91,8 @@ jobs:
           # o CMake (host-ninja) exige um caminho de arquivo em HOSTCC, não "gcc -std=gnu11": usa um wrapper
           printf '#!/bin/sh\nexec gcc -std=gnu11 "$@"\n' > "$RUNNER_TEMP/gcc-c11"
           chmod +x "$RUNNER_TEMP/gcc-c11"
+          # o ccache reconhece o compilador pela data: a do gcc de verdade, senão nada seria reaproveitado
+          touch -r "$(readlink -f "$(command -v gcc)")" "$RUNNER_TEMP/gcc-c11"
           # o CMake 4 do runner recusa pacotes que pedem CMake anterior a 3.5 (libjpeg-turbo 2.1.5, do acesso remoto)
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           if ! make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" HOSTCC="$RUNNER_TEMP/gcc-c11" -j"$(nproc)" > "$log" 2>&1; then
@@ -70,6 +104,10 @@ jobs:
             exit 1
           fi
           df -h "$RUNNER_TEMP"
+          "$RUNNER_TEMP/out/host/bin/ccache" -s || true
+          # minutos por peça (as 25 mais demoradas): mostra o que vale a pena melhorar
+          awk -F: '{ gsub(/ /, "") } $2 == "start" { i[$4 $3] = $1 } $2 == "end" { t[$4] += $1 - i[$4 $3] } END { for (p in t) printf "%6.1f min  %s\n", t[p] / 60, p }' \
+            "$RUNNER_TEMP/out/build/build-time.log" | sort -rn | head -n 25
 
       - name: Guardar o log da compilação
         if: always()
@@ -108,19 +146,54 @@ jobs:
           # (pasta build), que tem o nome das funções: só o CRC32/Adler do libretro-common, escolhidos em tempo de
           # execução conforme a CPU, podem ter AVX (ver linux/tools/sem-avx.sh).
           sa="$GITHUB_WORKSPACE/linux/tools/sem-avx.sh"
+          # (o emulador reaproveitado já passou por aqui quando foi compilado: só é guardado depois desta conferência)
           for f in "$out"/target/app0/lume "$out"/build/lume-core-pcsx-rearmed-*/pcsx_rearmed_libretro.so \
                    "$out"/build/lume-core-snes9x2010-*/snes9x2010_libretro.so; do
+            case "$f" in *'*'*) continue ;; esac   # reaproveitado: sem pasta de compilação
             test -s "$f" || { echo "não achei $f"; exit 1; }
             sh "$sa" "$f" || { echo "instruções AVX em $f"; exit 1; }
           done
           echo "ok: Lume e cores sem AVX"
           ls "$out"/target/sbin/resize2fs "$out"/target/usr/sbin/resize2fs 2>/dev/null | grep -q . || { echo "faltou o resize2fs (lume-crescer-disco)"; exit 1; }
+          # todos os emuladores da lista, compilados agora ou reaproveitados, e as bibliotecas que eles pedem
+          n=$(wc -l < "$RUNNER_TEMP/lume_diag_defconfig.emuladores"); tem=$(ls "$out"/target/app0/sce_module/lume_*.prx | wc -l)
+          [ "$tem" -ge "$n" ] || { echo "emuladores: $tem de $n"; exit 1; }
+          for f in "$out"/target/app0/sce_module/lume_*.prx; do
+            for l in $(readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+              [ -e "$out/target/lib/$l" ] || [ -e "$out/target/usr/lib/$l" ] || { echo "$(basename "$f") pede $l, que não está no sistema"; exit 1; }
+            done
+          done
+          echo "ok: $tem emuladores, com as bibliotecas"
           # A assinatura do disco (offset 440 do MBR) tem que ser 4c554d45, em ordem little-endian.
           img="$out/images/disk.img"
           test -s "$img"
           sig=$(od -An -tx1 -j440 -N4 "$img" | tr -d ' \n')
           [ "$sig" = "454d554c" ] || { echo "assinatura do disco errada: $sig"; exit 1; }
           ls -l "$out/images"
+          sh linux/cores/pecas.sh guardar "$RUNNER_TEMP/lume_diag_defconfig" "$BUILDROOT_TAG" "$RUNNER_TEMP/pecas" "$out"
+          du -sh "$RUNNER_TEMP/pecas" "$RUNNER_TEMP/br-ccache"
+          # lista de arquivos com a soma de cada um: compara uma montagem rápida com uma do zero
+          (cd "$out/target" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/arquivos.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lume-arquivos
+          path: ${{ runner.temp }}/arquivos.txt
+          retention-days: 14
+
+      - name: Guardar os emuladores prontos
+        if: ${{ !inputs.do_zero }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pecas
+          key: bartop-pecas-${{ github.run_id }}
+
+      - name: Guardar as compilações (ccache)
+        if: ${{ !inputs.do_zero && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/br-ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Compactar e calcular o hash
         run: |
