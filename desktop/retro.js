@@ -10,7 +10,7 @@ const {pathToFileURL}=require('url');
 const SCHEME='lume-retro';
 const {CONSOLES}=require('./retro-consoles');
 const {spawn}=require('child_process');
-const {scanFolder}=require('./retro-scan');
+const {scanFolder,arquivosDoConsole}=require('./retro-scan');
 const {prepareEmulator,readiness}=require('./emu-setup');
 const botoes=require('./app/retro/botoes.js');
 const estados=require('./app/retro/estados.js');
@@ -112,24 +112,20 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
     games.clear();
     const list=[];
     for(const c of CONSOLES){
-      let entries=[];
-      try{entries=await fsp.readdir(path.join(romRoot,c.id),{withFileTypes:true})}catch{}
-      for(const entry of entries){
-        const file=path.join(romRoot,c.id,entry.name);
-        if(entry.isDirectory()&&c.folders==='ps3'){
-          const eboot=path.join(file,'PS3_GAME','USRDIR','EBOOT.BIN');
-          try{await fsp.access(eboot)}catch{continue}
-          const stat=await fsp.stat(eboot),id=hash(c.id+'/'+entry.name).slice(0,20),info=await lookupInfo(c.id,entry.name);
+      for(const entry of await arquivosDoConsole(path.join(romRoot,c.id),{ps3:c.folders==='ps3',cue:c.ext.includes('cue')})){
+        const file=entry.file;
+        if(entry.folder){
+          const eboot=file,stat=await fsp.stat(eboot),id=hash(c.id+'/'+entry.rel).slice(0,20),info=await lookupInfo(c.id,entry.name);
           const game={id,console:c.id,consoleLabel:c.label,consoleName:c.name,file:entry.name,base:entry.name,size:stat.size,mtime:stat.mtimeMs,
             title:info?stripTags(info.title)||info.title:stripTags(entry.name)||entry.name,fullTitle:info?.title||entry.name,genre:info?.genre||'',
             developer:info?.developer||'',year:info?.year||'',players:info?.players||'',summary:info?.summary||'',matchedKey:info?.key||'',hasBoxart:info?info.boxart:null};
           games.set(id,{...game,path:eboot});list.push(game);continue;
         }
-        if(!entry.isFile()||!acceptsFile(c,entry.name))continue;
-        const stat=await fsp.stat(file);
+        if(!acceptsFile(c,entry.name))continue;
+        let stat;try{stat=await fsp.stat(file)}catch{continue}
         const base=entry.name.slice(0,-path.extname(entry.name).length);
         const info=await lookupInfo(c.id,base);
-        const id=hash(c.id+'/'+entry.name).slice(0,20);
+        const id=hash(c.id+'/'+entry.rel).slice(0,20);   // na raiz do console é o mesmo id de antes (saves e favoritos continuam)
         const game={
           id,console:c.id,consoleLabel:c.label,consoleName:c.name,file:entry.name,base,size:stat.size,mtime:stat.mtimeMs,
           title:info?(c.id==='arcade'?info.title:stripTags(info.title)||info.title):stripTags(base)||base,
