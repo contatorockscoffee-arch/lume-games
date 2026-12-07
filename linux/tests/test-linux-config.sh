@@ -76,7 +76,7 @@ for k in BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88 BR2_PACKAGE_LINUX_FIRMWARE_RTL_88X
          BR2_PACKAGE_BLUEZ5_UTILS_CLIENT BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_SIXAXIS; do
     tem "$k=y" && ok "$k" || falha "defconfig sem $k=y"
 done
-for s in CONFIG_RTW88_8822BE=m CONFIG_BT_HCIBTUSB_RTL=y CONFIG_UHID=m; do
+for s in CONFIG_RTW88_8822BE=m CONFIG_BT_HCIBTUSB_RTL=y CONFIG_UHID=y; do
     grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
 done
 grep -qx 'ClassicBondedOnly=false' "$LX/overlay/etc/bluetooth/input.conf" && ok "BlueZ aceita o controle de PS3 (ClassicBondedOnly=false)" || falha "input.conf sem ClassicBondedOnly=false"
@@ -476,6 +476,13 @@ if [ "$(uname -s)" = Linux ]; then
     [ "$(grep -c x "$R/reinicios.txt")" = 2 ] && grep -q 'continua sumida' "$R/lume-rede.log" && ok "placa sumida: reinicia sozinho, no máximo 2 vezes" || falha "placa sumida: reinícios errados"
 fi
 tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && grep -q 'usr/bin/lume-rede' "$LX/post-build.sh" && ok "lume-rede entra na imagem" || falha "lume-rede fora da imagem"
+
+# --- projetor em VGA por adaptador: 800x600 sai com o sincronismo do padrão (senão ele corta a imagem) ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -g -fsanitize=undefined -std=gnu++17 -fno-exceptions -o "$T/modo" "$REPO/linux/tests/tela/teste-modo.cpp" "$REPO/linux/app/compat/lume_modo.cpp" || falha "teste-modo não compilou"
+    O=$("$T/modo" 2>&1 >/dev/null); [ "$O" = "1:5 0:5 0:a 0:5 0:3 -1:1:a" ] && grep -q 'compat/lume_modo.o' "$REPO/linux/app/Makefile" \
+        && ok "800x600: sincronismo no padrão, os outros modos não mudam" || falha "800x600: sinal errado: $O"
+fi
 
 # --- Wi-Fi: o lume-wifi com um connman de mentira, o que entra na imagem e o menu em 4:3 com a janela do Wi-Fi ---
 if [ "$(uname -s)" = Linux ]; then

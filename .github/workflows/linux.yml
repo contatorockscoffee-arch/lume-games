@@ -86,9 +86,9 @@ jobs:
           # O kernel final tem que ter o que pedimos (o Buildroot descarta em silêncio o que tem dependência faltando).
           cfg=$(ls "$out"/build/linux-*/.config | head -n 1)
           faltou=0
-          # Essenciais para dar boot e ver a tela: a falta de qualquer um derruba o build.
+          # Essenciais para dar boot, ver a tela e usar controle sem fio: a falta de qualquer um derruba o build.
           for s in CONFIG_DRM_I915=y CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y \
-                   CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_SND_HDA_INTEL=y; do
+                   CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_SND_HDA_INTEL=y CONFIG_UHID=y; do
             grep -qxF "$s" "$cfg" || { echo "kernel sem $s (essencial)"; faltou=1; }
           done
           # Desejáveis (controles, Bluetooth, NVIDIA, codec de áudio): só avisam, a imagem sai mesmo assim.

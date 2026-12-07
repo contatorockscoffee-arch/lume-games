@@ -35,7 +35,7 @@ COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o
 
 all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar
 
@@ -92,5 +92,9 @@ $(OUT)/obj/compat/lume_wifi.o: $(CURDIR)/compat/lume_wifi.cpp $(CURDIR)/compat/l
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(OUT)/obj/compat/stb_image_impl.o: $(CURDIR)/compat/stb_image_impl.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OUT)/obj/compat/lume_modo.o: $(CURDIR)/compat/lume_modo.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
