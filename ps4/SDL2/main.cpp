@@ -181,8 +181,8 @@ static bool httpInitOnce() {
 }
 
 // Baixa uma URL inteira para a memória. Devolve o buffer (malloc) ou nullptr.
-static uint8_t* httpGet(const char* url, int* outLen, int maxLen) {
-    *outLen = 0;
+static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = nullptr) {
+    *outLen = 0; if (codigo) *codigo = 0;
     int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
     sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
@@ -217,6 +217,7 @@ done:
     if (req > 0) sceHttpDeleteRequest(req);
     if (conn > 0) sceHttpDeleteConnection(conn);
     sceHttpDeleteTemplate(tpl);
+    if (codigo) *codigo = (int)status;
     if (!ok || len == 0) { free(buf); return nullptr; }
     *outLen = len; return buf;
 }
@@ -2356,8 +2357,15 @@ static int jobFind(const char* url) {
     return -1;
 }
 static void jobHashClear() { free(jobHash); jobHash = nullptr; capHash = 0; }
+// Capa que o site respondeu que não existe (ou que não é imagem): fica anotada no disco por 7 dias, em vez de ser pedida a cada abertura.
+static void capaNaoPath(const char* url, char* out, int n) { snprintf(out, n, COVER_DIR "/%016llx.nao", (unsigned long long)lume_capas_hash(url)); }
+static void capaNaoAnota(const char* url) { char p[256]; capaNaoPath(url, p, sizeof p); writeFileAtomic(p, "0", 1); }
+static bool capaNaoExiste(const char* url) {
+    char p[256]; capaNaoPath(url, p, sizeof p); struct stat st; if (stat(p, &st) != 0) return false;
+    long long idade = (long long)time(nullptr) - (long long)st.st_mtime; return idade >= 0 && idade < 7 * 86400;
+}
 static void addJob(const char* url, const char* key, int game) {
-    if (!url || !*url || !key || !*key) return;
+    if (!url || !*url || !key || !*key || capaNaoExiste(url)) return;
     int found = jobFind(url);
     if (found >= 0) { if (game >= 0) jobs[found].game = game; return; } // mesmo arquivo: atualiza o jogo (biblioteca atualizada)
     if (nJobs == capJobs) { capJobs = capJobs ? capJobs * 2 : 256; jobs = (Job*)realloc(jobs, sizeof(Job) * capJobs); }
@@ -2396,8 +2404,8 @@ static void forgetCoverJobs(int fromGame) {
 #define DEC_QCAP 192
 #define DEC_RCAP 12
 #define MINI_QCAP 24
-struct DecReq { int game; char key[24]; uint64_t bk[2]; };   // bk: chaves do capas.pak (0 = nenhuma)
-struct DecRes { int game; char key[24]; uint8_t* rgba; bool stb; uint32_t* poster; int w, h; bool missing; };
+struct DecReq { int game; char key[24]; uint64_t bk[3]; };   // bk: chaves do capas.pak (0 = nenhuma)
+struct DecRes { int game; char key[24]; uint8_t* rgba; bool stb; uint32_t* poster; int w, h; bool missing, estragada; };
 struct MiniSave { char key[24]; uint32_t* px; int w, h; };
 static SDL_mutex* decMtx = nullptr; static SDL_cond* decCond = nullptr;
 static DecReq decQ[DEC_QCAP]; static int nDecQ = 0;          // pedidos (a mais recente sai primeiro)
@@ -2488,9 +2496,9 @@ static void loadCapasIndex() {
 #endif
     for (int i = 0; i < CAPAS_N; i++) loadCapasPacote(capasPacs[i]);
 }
-// Chaves do item (até duas: pelo título e pelo nome do arquivo). Roda no laço principal.
-static int capasKeys(int g, uint64_t out[2]) {
-    out[0] = out[1] = 0;
+// Chaves do item: até duas pelo título e pelo nome do arquivo; a terceira é o endereço da capa no catálogo. Roda no laço principal.
+static int capasKeys(int g, uint64_t out[3]) {
+    out[0] = out[1] = 0; out[2] = lume_capas_hash_url(lume_cover_url(g));
     char key[256]; int n = 0;
     if (lume_game_is_rom(g) || lume_game_is_romdl(g)) {
         const char* con = lume_sys_folder(lume_game_sys(g)); if (!con || !*con) return 0;
@@ -2510,7 +2518,8 @@ static int capasKeys(int g, uint64_t out[2]) {
     }
     return n;
 }
-static bool capasHas(int g) { uint64_t k[2]; capasKeys(g, k); uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
+static bool capasHas(int g) { uint64_t k[3]; capasKeys(g, k); uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
+static bool capasHasUrl(const char* url) { uint64_t k[3] = {0, 0, lume_capas_hash_url(url)}; uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
 static bool capasRead(const DecReq& r, DecRes& res) {
     uint32_t off = 0, size = 0;
     int p = lume_capas_escolhe(capasPacs, CAPAS_N, r.bk, &off, &size); if (p < 0) return false;
@@ -2542,7 +2551,7 @@ static void decodeOne(const DecReq& r, DecRes& res) {
     if (!px || w <= 0 || h <= 0) { // arquivo estragado: apaga para baixar de novo (como antes)
         printf("[lume] imagem invalida %s: %s\n", path, lume_png_error());
         if (px) lume_png_free(px);
-        remove(path); res.missing = true; return;
+        remove(path); res.missing = res.estragada = true; return;
     }
     // o pôster precisa de no máximo o dobro de 120x160 para ficar nítido
     float s = 240.f / w; if (320.f / h > s) s = 320.f / h;
@@ -2608,10 +2617,10 @@ static void requestCover(int game) {
     if (!decMtx || game < 0 || game >= DEC_CAP || game >= lume_game_count() || decPending[game] || lume_game_has_cover(game)) return;
     const char* key = lume_cover_key(game); if (!key || !key[0]) return;
     if (decMissAt[game] && SDL_GetTicks() - decMissAt[game] < 4000) return;
-    uint64_t bk[2]; capasKeys(game, bk);
+    uint64_t bk[3]; capasKeys(game, bk);
     SDL_LockMutex(decMtx);
     if (nDecQ == DEC_QCAP) { decPending[decQ[0].game] = 0; memmove(decQ, decQ + 1, sizeof(DecReq) * (DEC_QCAP - 1)); nDecQ--; }
-    DecReq& r = decQ[nDecQ++]; r.game = game; snprintf(r.key, sizeof r.key, "%s", key); r.bk[0] = bk[0]; r.bk[1] = bk[1];
+    DecReq& r = decQ[nDecQ++]; r.game = game; snprintf(r.key, sizeof r.key, "%s", key); memcpy(r.bk, bk, sizeof bk);
     SDL_CondSignal(decCond);
     SDL_UnlockMutex(decMtx);
     decPending[game] = 1;
@@ -2644,12 +2653,14 @@ static void pumpCovers(int maxApply) {
         if (r.missing) {
             if (g < DEC_CAP) decMissAt[g] = SDL_GetTicks() | 1;
             const char* url = lume_cover_url(g);
-            auto falhouAgora = [](const char* u) { SDL_LockMutex(mtx); bool f = lume_capa_espera(&capaFalhas, urlHash(u), SDL_GetTicks()) != 0; SDL_UnlockMutex(mtx); return f; };
+            auto falhouAgora = [](const char* u) { SDL_LockMutex(mtx); bool f = lume_capa_espera(&capaFalhas, urlHash(u), SDL_GetTicks()) != 0; SDL_UnlockMutex(mtx); return f || (u[0] && capaNaoExiste(u)); };
+            bool estragada = r.estragada;   // baixou inteira e não abre: antes baixava de novo toda vez que aparecia
+            if (estragada && url && url[0] && !capaNaoExiste(url)) { capaNaoAnota(url); estragada = false; }
             bool espera = url && falhouAgora(url);
 #ifdef LUME_LINUX
             // Loja: sem capa na lista, ou a da lista não abriu, procura pelo nome
             char achada[700];
-            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; espera = falhouAgora(url); }
+            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; if (estragada && url[0]) capaNaoAnota(url); espera = falhouAgora(url); }
 #endif
             if (url && url[0] && !espera) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
             continue;
@@ -2712,7 +2723,7 @@ static int queueDownloadCoverJobs() {
 
 static void scanNewCover(const char* url, const char* key, void*) {
     char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
-    if (fileExists(path)) return;
+    if (fileExists(path) || capasHasUrl(url)) return;   // lista nova: o que já vem no pacote não baixa
     SDL_LockMutex(mtx);
     int before = nJobs; addJob(url, key, -1);
     if (nJobs > before) { wNewItems++; wTotal++; }
@@ -2849,7 +2860,7 @@ static int workerMain(void*) {
         SDL_UnlockMutex(mtx);
         if (i < 0) break;
         if (fileExists(j.path)) { SDL_LockMutex(mtx); wDone++; SDL_UnlockMutex(mtx); continue; } // já baixada (nova tentativa)
-        int len = 0; uint8_t* img = httpGet(j.url, &len, 12 * 1024 * 1024);
+        int len = 0, codigo = 0; uint8_t* img = httpGet(j.url, &len, 12 * 1024 * 1024, &codigo);
         // libretro-thumbnails: algumas capas são atalhos (symlink) e o GitHub devolve só o nome do
         // arquivo de verdade ("Outro Nome (USA).png" ou "../Named_Boxarts/x.png"): segue o atalho
         if (img && !looksLikeImage(img, len) && len > 4 && len < 400 && strstr(j.url, "libretro-thumbnails")) {
@@ -2864,9 +2875,10 @@ static int workerMain(void*) {
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.~/", c)) url2[k++] = (char)c;
                 else { static const char* hx = "0123456789ABCDEF"; url2[k++] = '%'; url2[k++] = hx[c >> 4]; url2[k++] = hx[c & 15]; } }
             url2[k] = 0;
-            free(img); img = httpGet(url2, &len, 12 * 1024 * 1024);
+            free(img); img = httpGet(url2, &len, 12 * 1024 * 1024, &codigo);
         }
         bool ok = img && looksLikeImage(img, len) && writeFileAtomic(j.path, img, len);
+        if (codigo == 404 || codigo == 410 || (img && !looksLikeImage(img, len))) capaNaoAnota(j.url);
         free(img);
         SDL_LockMutex(mtx);
         // jobs[i].game (não a cópia): o item pode ter saído do catálogo enquanto baixava (forgetCoverJobs)

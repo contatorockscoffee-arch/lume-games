@@ -148,7 +148,7 @@
     downloaded=entries.filter((_,i)=>present[i]).map(entry=>({entry,item:items.find(i=>i.id===entry.id)||(entry.serial?items.find(i=>i.serial===entry.serial):null)||null}));
     renderContent();
   }
-  function hbCover(d){return d.item?.cover||(typeof retroCover==='function'?retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0):'')}
+  function hbCover(d){return (d.item?.cover&&(typeof capaLocal==='function'?capaLocal(d.item.cover):d.item.cover))||(typeof retroCover==='function'?retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0):'')}
   // 1.9.0: a página de conteúdos serve duas abas, igual ao PS4:
   //   Games = o que você baixou da Loja; ROMs = seus backups de todos os consoles (filtro por console).
   let contentMode='games';

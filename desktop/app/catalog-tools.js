@@ -322,7 +322,7 @@ async function refreshMetadata(manual=false){
     while(!metadataStop){
       const item=state.items.find(game=>game.type==='jogos'&&!game.catalogCover&&
         (!game.providerId||!game.cover||game.cover.startsWith('data:'))&&
-        (manual||!(game.coverCheckedUntil>Date.now()))&&
+        (manual||!(game.coverCheckedUntil>Date.now())&&!window.lumeLoja?.temCapa?.(game))&&   // 2.9.10: com capa, não pergunta de novo a cada abertura
         attempted.get(game.id)!==source);
       if(!item)break;
       status.textContent='Buscando capas e descrições… '+checked+' consultados.';

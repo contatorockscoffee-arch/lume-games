@@ -11,6 +11,7 @@ Código de referência: `app/capas-chave.js` (chaves, normalização, FNV-1a 64)
 | PS4 / PKG | `ps4/<TITLE_ID>` | maiúsculas, só A-Z0-9. Ex.: `ps4/CUSA04893` |
 | PS1/PS2 com serial | `serial/<SERIAL>` | maiúsculas, só A-Z0-9 (`SLUS-00001` → `SLUS00001`) |
 | homebrew / emulador | `hb/<slug>` | minúsculas, `a-z0-9` e `-`; sem acento; `-` no começo/fim removidos |
+| capa do catálogo | `url/<hash>` | FNV-1a 64 (16 hex) do endereço da capa; a enviada ao servidor vale de `/catalog/capa/` em diante. Serve quando o nome não acha nada |
 
 ### Nome normalizado (ROM)
 Parte do nome do arquivo **sem a extensão**. Passos, nesta ordem:
