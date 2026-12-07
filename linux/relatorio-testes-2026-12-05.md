@@ -28,33 +28,41 @@ mostrou defeitos que a medição fora do Lume (seção 2) não via.
 ### O que há de novo
 
 - **Vários jogadores** nos consoles e fliperamas que tinham. Com cada controle mexendo só no seu jogador, foi visto no
-  Super Nintendo, no Saturn e no Mr.Boom (5 jogadores). No fliperama (MAME) e no PS1 (8), no Mega Drive e no PC Engine
-  (5) e no NES (4), só confirmei que o emulador lê os controles. Nintendo 64 com 4 não foi testado.
+  Super Nintendo, no Saturn e no Mr.Boom (5 jogadores), e no Nintendo 64, no NES e no Jaguar (4). No NES, um jogo que o
+  emulador não reconhece precisa do "Four Score" ligado no menu "Jogadores". No Mega Drive (5), o programa de teste
+  reconhece o adaptador, mas não mostra os controles dele. No fliperama (MAME), no PS1 (8) e no PC Engine (5), só
+  confirmei que o emulador lê os controles.
 - **Memory card do PS1**: um jogo de teste gravou, e o "disco 2" leu e gravou no mesmo cartão.
 - **Abertura original do console**, ligada de fábrica, com opção para desligar no menu do emulador. Vista no Jaguar e no
   Game Boy (com uma BIOS livre, só para o teste). PS1, GBA, Mega Drive, Master System e Game Gear precisam da BIOS
   original na pasta `bios` e não foram testados.
 - **ROM baixada da Loja** vai para a pasta do console dela; um teste automático confere isso.
 
-### PlayStation 2 (experiência; não está no Lume)
+### PlayStation 2 (experimental)
 
-Emulador Play!, que não usa a BIOS original, medido no Bartop com a placa de vídeo, fora do Lume:
+O PS2 agora aparece no Lume, marcado como experimental. Usa o emulador Play!, que não precisa da BIOS original, e a
+placa de vídeo. Os jogos (ISO, CHD, CSO) vão na pasta `roms/ps2`.
 
-| Demonstração livre (kit ps2sdk) | Velocidade no Bartop | Pior quadro |
+| Demonstração livre (kit ps2sdk) | Velocidade no Bartop | Dentro do Lume |
 |---|---|---|
-| Cubo colorido | 156% | 15,4 ms |
-| Cubo com textura | 153% | 17,2 ms |
-| Dezenas de cubos com textura (igual em arquivo e em disco) | 147% | 22,5 ms |
+| Cubo colorido | 479% | 60 de 60 quadros/s na TV |
+| Dezenas de cubos com textura | 439% | 60 de 60 quadros/s na TV |
+| Bule (teapot) | para no meio, tela preta | o menu abre e o jogo fecha normalmente |
+| Arquivo que não é um jogo | não abre | mostra um aviso na tela e fecha normalmente |
 
-São programas muito simples, e mesmo assim a folga é de só uns 50%. **Jogos comerciais, bem mais pesados, devem ficar lentos**;
-nenhum foi testado. Outras 4 demonstrações não funcionaram nos testes do GitHub: uma trava e três param com erro.
+- São programas muito simples. **Nenhum jogo comercial foi testado**: muitos devem ficar lentos ou não abrir.
+- Outras três demonstrações livres (feitas com o Tyra) param com erro no emulador, nos testes do GitHub.
+- Reiniciar o jogo, sair e abrir outro foram testados. O emulador lê dois controles (conferido no GitHub).
+- Não há "salvar estado" no PS2; o jogo salva no memory card dele. **Esse memory card fica só no Bartop, não vai para a
+  nuvem**, e a gravação ainda não foi testada com um jogo.
 
 ### Continua em aberto
 
 - **Precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision. O MSX2 fica preto
   com a BIOS livre.
 - **Nintendo 64**: dos 5 jogos livres testados, só o Tecto funcionou. Os outros 4 usam a mesma biblioteca caseira
-  (libdragon). Nenhum jogo comercial foi testado. O chuvisco na borda da imagem precisa ser visto de novo.
+  (libdragon). Nenhum jogo comercial foi testado. A borda da imagem mostra um
+  chuvisco, restos da imagem anterior que ficam na memória do emulador; é só visual e ainda não foi corrigido.
 - **Amiga**: o programa de teste roda a 92 quadros/s seguindo o som, com a imagem embaralhada; a causa provável é a falta
   do Kickstart.
 - **Nintendo DS**: o Runner funciona; o FlyingSaturn só mostra a tela branca, e não investiguei por quê.
