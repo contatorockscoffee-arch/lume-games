@@ -2220,7 +2220,7 @@ static void drawFooter() {
     else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
-    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT); hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
+    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
     else if (tab == TAB_LIB && libLevel == 0) { hint(x, cy, 0, "Abrir console"); hint(x, cy, 2, "Atualizar biblioteca"); hint(x, cy, 1, "Voltar para a Loja"); hint(x, cy, 7, "Abas (sai do modo emulador)"); }
     else if (tab == TAB_LIB) { hint(x, cy, 0, zone == Z_GRID ? "Detalhes" : "Selecionar"); hint(x, cy, 3, "Jogar"); hint(x, cy, 1, "Consoles"); hint(x, cy, 8, "Trocar console"); hint(x, cy, 7, "Abas"); hint(x, cy, 9, "Ordenar"); hint(x, cy, 2, "Atualizar"); }
     else if (kbOn) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Espa\xC3\xA7o"); hint(x, cy, 1, "Fechar"); hint(x, cy, 6, "Pronto"); }
