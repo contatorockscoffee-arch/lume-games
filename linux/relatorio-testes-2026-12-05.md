@@ -20,6 +20,8 @@ mostrou defeitos que a medição fora do Lume (seção 2) não via.
 | **Um console atrapalhava o outro** (o Atari 800 depois do 5200, o SuperGrafx depois do PC Engine) | corrigido: o emulador sai da memória ao trocar de jogo |
 | **MSX com tela preta e Atari 5200 no modo errado** | corrigido; o MSX usa uma BIOS livre (C-BIOS) |
 | **Quake e Lutro não abriam** | corrigido |
+| **Borda do Nintendo 64 com chuvisco** (restos de outras imagens) | corrigido; comparado no Bartop com o emulador antigo e o novo |
+| **ROM com link de torrent ficava tentando para sempre** na fila da Loja | agora baixa pelo torrent; link de tipo desconhecido mostra um aviso. Falta testar com um download de verdade |
 | **Ampliação da imagem no processador** (uns 11 ms por quadro no N64) | agora é a **placa de vídeo**, em todos os emuladores: 0,2 a 1,3 ms |
 | **Saturn pulava quadros na TV** | no mesmo jogo de teste, 60 de 60 na TV; jogos 3D pesados continuam sem teste |
 | **Lista de jogos só mudava ao reabrir o Lume** | o Bartop confere a cada 5 minutos e reabre sozinho, parado há 1 minuto |
@@ -61,12 +63,10 @@ placa de vídeo. Os jogos (ISO, CHD, CSO) vão na pasta `roms/ps2`.
 - **Precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision. O MSX2 fica preto
   com a BIOS livre.
 - **Nintendo 64**: dos 5 jogos livres testados, só o Tecto funcionou. Os outros 4 usam a mesma biblioteca caseira
-  (libdragon). Nenhum jogo comercial foi testado. A borda da imagem mostra um
-  chuvisco, restos da imagem anterior que ficam na memória do emulador; é só visual e ainda não foi corrigido.
+  (libdragon) e continuam sem abrir. Nenhum jogo comercial foi testado.
 - **Amiga**: o programa de teste roda a 92 quadros/s seguindo o som, com a imagem embaralhada; a causa provável é a falta
   do Kickstart.
 - **Nintendo DS**: o Runner funciona; o FlyingSaturn só mostra a tela branca, e não investiguei por quê.
-- **Loja**: um download com link quebrado (erro 404) fica tentando para sempre na fila.
 - **Som e controles sem fio**: o emulador entrega o som, mas ninguém ouviu na TV ainda.
 - **Rede**: falta testar desligar pelo menu e ligar no botão; só reinícios foram testados.
 
