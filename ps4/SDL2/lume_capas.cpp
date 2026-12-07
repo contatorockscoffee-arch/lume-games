@@ -70,6 +70,15 @@ int lume_capas_norm(const char* title, char* out, int cap) {
     out[k] = 0; return k;
 }
 
+uint64_t lume_capas_hash_url(const char* url) {
+    if (!url || url[0] != 'h' || url[1] != 't' || url[2] != 't' || url[3] != 'p') return 0;
+    static const char MARCA[] = "/catalog/capa/";
+    for (const char* p = url; *p; p++) { int i = 0; while (MARCA[i] && p[i] == MARCA[i]) i++; if (!MARCA[i]) { url = p; break; } }
+    uint64_t h = lume_capas_hash(url); char key[21] = "url/";
+    for (int i = 0; i < 16; i++) key[4 + i] = "0123456789abcdef"[(h >> (60 - 4 * i)) & 15];
+    key[20] = 0; return lume_capas_hash(key);
+}
+
 int lume_capas_make_key(const char* kind, const char* console, const char* name, char* out, int cap) {
     if (!out || cap <= 0) return 0;
     int k = 0; auto put = [&](const char* s) { for (; s && *s && k < cap - 1; s++) out[k++] = *s; };

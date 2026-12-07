@@ -288,5 +288,5 @@
     setInterval(()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}},5000);
   })();
   document.getElementById('settingsDialog')?.addEventListener('focusin',()=>{mountSettings();paintSettings()});
-  window.lumeLoja={ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
+  window.lumeLoja={temCapa:item=>{const d=describe(item),p=packMap.get(d.specKey);return Boolean(p&&p!=='gerada'||known.has(d.coverKey)||!isMissing(item))},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();

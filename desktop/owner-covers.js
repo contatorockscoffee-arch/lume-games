@@ -27,7 +27,7 @@ const thumbName=n=>String(n).replace(/[&*/:`<>?\\|"]/g,'_');
 const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
   const stateFile=()=>path.join(app.getPath('userData'),'owner-estado.json');
   let adminCache=null;
   function readAdmin(){
@@ -225,6 +225,45 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
     return {total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};
   }
 
+  // ---------------------------------------------------------------- capas que já estão no catálogo (2.9.10)
+  // A busca acima é pelo nome; o que ela não acha ficava fora do pacote e cada aparelho baixava sozinho. Aqui cada endereço
+  // de capa do catálogo ganha a chave url/…: usa a imagem que o item já tem no banco ou baixa a do catálogo, uma vez.
+  async function capasDoCatalogo(lista){
+    if(run)return {busy:true};
+    await load();
+    const grupos=new Map();
+    for(const it of Array.isArray(lista)?lista:[]){
+      const chave=K.url(it?.url);if(!chave)continue;
+      if(!grupos.has(chave))grupos.set(chave,{chave,url:String(it.url),itens:[]});
+      if(it.chave)grupos.get(chave).itens.push(it);
+    }
+    const queue=[...grupos.values()],r=run={total:queue.length,guardadas:0,falhas:0,cancel:false};
+    const serve=e=>e?.id&&fs.existsSync(imgFile(e.id))?e:null;
+    const work=async()=>{
+      while(!r.cancel&&queue.length){
+        const g=queue.shift();
+        try{
+          let e=serve(db.itens[g.chave])||g.itens.map(it=>serve(db.itens[it.chave])).find(Boolean);
+          if(!e){
+            let buf=await getBuffer(g.url);if(buf&&!decode(buf))buf=await converter(buf);   // webp e outros: o navegador interno converte
+            const id=buf?await storeImage(buf):'';
+            if(!id){r.falhas++;continue}                                                      // a próxima rodada tenta de novo
+            e={id,origem:'catalogo',fonte:''};
+          }
+          db.itens[g.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||''};r.guardadas++;
+          for(const it of g.itens){
+            const atual=db.itens[it.chave];if(atual?.manual||serve(atual))continue;
+            db.itens[it.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||'',how:'capa do catálogo',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};
+          }
+          save();
+        }catch{r.falhas++}
+      }
+    };
+    try{await Promise.all(Array.from({length:6},work))}
+    finally{await save(true);run=null}
+    return {total:r.total,guardadas:r.guardadas,falhas:r.falhas,canceled:r.cancel};
+  }
+
   // ---------------------------------------------------------------- escolha manual
   async function candidates({console:consoleId,nome,query,pasta='capa'}={}){
     const repo=byId[consoleId]?.repo;if(!repo)return [];
@@ -272,7 +311,7 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
   }
   function counts(){
     const c={total:0,auto:0,manual:0,gerada:0,imagens:0};const ids=new Set();
-    for(const e of Object.values(db.itens||{})){c.total++;if(e.manual&&e.estado==='manual')c.manual++;else if(e.estado==='auto')c.auto++;else c.gerada++;if(e.id)ids.add(e.id)}
+    for(const [k,e] of Object.entries(db.itens||{})){if(k.startsWith('url/'))continue;c.total++;if(e.manual&&e.estado==='manual')c.manual++;else if(e.estado==='auto')c.auto++;else c.gerada++;if(e.id)ids.add(e.id)}
     c.imagens=ids.size;return c;
   }
 
@@ -304,7 +343,7 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
     const lines=['CRÉDITOS DAS CAPAS — Lume','','As capas pertencem aos seus respectivos donos (jogos, editoras e artistas). Estas imagens foram reunidas apenas para identificar cada item.','',
       'libretro-thumbnails (https://github.com/libretro-thumbnails): '+(by.libretro||[]).length+' imagens','PlayStation Store (https://store.playstation.com): '+(by['playstation-store']||[]).length+' imagens',
       'Wikipédia / Wikimedia Commons: '+(by.wikipedia||[]).length+' imagens — autores e licenças em cada página:',...[...new Set(by.wikipedia||[])].sort().map(u=>'  '+u),
-      'Escolhidas à mão pelo dono: '+(by.manual||[]).length+' imagens','Capas geradas pelo app (sem imagem): '+gerados.length,''];
+      'Capas que já estavam no catálogo: '+(by.catalogo||[]).length+' imagens','Escolhidas à mão pelo dono: '+(by.manual||[]).length+' imagens','Capas geradas pelo app (sem imagem): '+gerados.length,''];
     await fsp.writeFile(path.join(out,'CREDITOS.txt'),lines.join('\r\n'));
     return {alvo:'desktop',saida:out,capas:Object.keys(capas).length,imagens:Object.keys(ids).length,gerados:gerados.length,descricoes:descCount};
   }
@@ -354,6 +393,7 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
   ipcMain.handle('owner-status',async()=>{const on=enabled();if(on)await load();return {owner:on,origem:on?(readAdmin()?'conta':'arquivo'):'',pasta:on?root():'',contagem:on?counts():null}});
   ipcMain.handle('owner-state',guard((_e,keys)=>state(keys)));
   ipcMain.handle('owner-auto',guard((_e,items,opts)=>auto(items,opts||{})));
+  ipcMain.handle('owner-capas-catalogo',guard((_e,lista)=>capasDoCatalogo(lista)));
   ipcMain.handle('owner-auto-cancel',guard(()=>{if(run)run.cancel=true;return true}));
   ipcMain.handle('owner-candidates',guard((_e,q)=>candidates(q||{})));
   ipcMain.handle('owner-pick',guard((_e,key,item,source)=>pick(String(key||''),item||{},source||{})));
@@ -367,6 +407,6 @@ function createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow,libra
   ipcMain.handle('owner-open-folder',guard(async()=>{await fsp.mkdir(root(),{recursive:true});await shell.openPath(root());return true}));
   // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
   const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
-  return {enabled,setAccount,load,auto,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
+  return {enabled,setAccount,load,auto,capasDoCatalogo,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
 }
 module.exports={createOwnerCovers};
