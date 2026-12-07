@@ -72,6 +72,7 @@ jobs:
           node test/test-ps4-compactado-2910.js
           node test/test-bartop-2910.js
           node test/test-capas-2910.js
+          node test/test-capas-dono-2910.js
           node test/test-scan.js
           node test/test-agrupamento-codigo.js
           node test/test-rom-formatos.js
