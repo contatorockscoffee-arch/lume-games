@@ -86,7 +86,7 @@
     const hasRomMagnet=romExtensionRegex.test(magnetNames)&&!/(?:ps4|cusa|pshd)/i.test(magnetNames);
     // 2.9.10: jogo de PS4/PS5 compactado não é ROM. No catálogo oficial vale a loja; nos outros, o console ou o código do item.
     const dicas=findPlatforms(hints),nomes=(item.files||[]).map(file=>String(file.name||''));
-    const compactadoPs4=item.lojaOficial==='compactados'||!item.lojaOficial&&!hasRomFile&&nomes.some(nome=>/\.(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})(?:\.\d{3})?$/i.test(nome))
+    const compactadoPs4=item.lojaOficial?item.lojaOficial!=='roms':!hasRomFile&&nomes.some(nome=>/\.(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})(?:\.\d{3})?$/i.test(nome))
       &&(dicas.length?dicas.every(p=>p==='ps4'||p==='ps5'):/\b(?:CUSA|PPSA)\d{5}/.test(serial));
     const bySection={emulators:'emulator',emuladores:'emulator',homebrew:'homebrew',dlc:'dlc',
       updates:'update',apps:'app',demos:'demo',themes:'theme'};
