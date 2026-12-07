@@ -49,6 +49,7 @@
 #include "lume_unzip.h"
 #include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
 #include "lume_compactados.h" // 2.5.0: nome do arquivo e formato (testados no PC)
+#include "lume_rom_fonte.h"
 #include "lume_update.h"
 #include "lume_capas.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
@@ -1224,6 +1225,7 @@ static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen, char* 
     if (result == 0 || result == 2) lume_torrent_pause();   // libera as threads do backend
     SDL_UnlockMutex(torrentMtx);
     if (result != 0) return result;
+    if (rootOut && !archOut) { snprintf(rootOut, rootLen, "%s/%s", saveDir, st.name); return 0; }   // ROM: quem chamou guarda os arquivos
 
     // Concluído: localizar o PKG, validar o cabeçalho e movê-lo para a pasta de PKGs.
     char root[600]; snprintf(root, sizeof root, "%s/%s", saveDir, st.name);
@@ -1844,11 +1846,23 @@ static void romFinish(Dl* d, int sys, char* note, int noteLen) {
     snprintf(note, noteLen, "Pronto: %s", path);
 }
 
-static int romWorker(void*) {
+// ROM com link de torrent: baixa e leva os arquivos para a pasta do console (d->file passa a ser o que abre o jogo).
+static int downloadRomTorrent(const char* src, const char* dir, int sys, Dl* d, char* why, int whyLen) {
+    char root[600] = "", jogo[sizeof d->file] = "";
+    int r = downloadTorrent(src, d, why, whyLen, nullptr, 0, root, sizeof root);
+    if (r != 0) return r;
+    if (const char* e = lume_rom_guardar(root, dir, romAcceptsCb, &sys, jogo, sizeof jogo)) { snprintf(why, whyLen, "Torrent baixado, mas %s (ficou em %s)", e, root); return 2; }
+    SDL_LockMutex(dlMtx); snprintf(d->file, sizeof d->file, "%s", jogo); d->changed = true; SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+
+// Duas threads: uma para links comuns e outra para torrents (um torrent sem ninguém enviando não segura os outros).
+static const char* romUrl(const Dl& d) { return d.url[0] ? d.url : lume_game_pkg_url(d.game); }
+static int romWorker(void* soTorrent) {
     for (;;) {
         Dl* next = nullptr;
         SDL_LockMutex(dlMtx);
-        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i])) next = &dls[i];
+        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i]) && (lume_rom_fonte(romUrl(dls[i])) == LUME_FONTE_TORRENT) == (soTorrent != nullptr)) next = &dls[i];
         if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; memset(&next->sw, 0, sizeof next->sw); snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
         SDL_UnlockMutex(dlMtx);
         if (!next) { SDL_Delay(400); continue; }
@@ -1859,9 +1873,13 @@ static int romWorker(void*) {
         char part[420]; snprintf(part, sizeof part, "%s.part", path);
         int result = 3; char why[300] = "";
         if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] rom ja estava no PS4: %s\n", path); }
+        else if (lume_rom_fonte(romUrl(*next)) == LUME_FONTE_INVALIDA) { snprintf(why, sizeof why, "O Lume não sabe baixar o link deste item"); result = 2; }
         else if (!httpInit()) snprintf(why, sizeof why, "A rede do PS4 não iniciou (veja o log)");
-        else {
-            const char* listed = next->url[0] ? next->url : lume_game_pkg_url(game);
+        else if (soTorrent) {
+            if (fileSize(part) == 0) remove(part);   // sobra de quando o torrent era tratado como link comum
+            result = downloadRomTorrent(romUrl(*next), dir, sys, next, why, sizeof why);
+        } else {
+            const char* listed = romUrl(*next);
             char relayUrl[1600] = "", relayHeaders[1400] = "";
             bool relay = lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             const char* source = relay ? relayUrl : listed;
@@ -3187,6 +3205,7 @@ int main(int, char**) {
     if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
 #if !LUME_CLEAN_BUILD
     if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
+    if (!SDL_CreateThread(romWorker, "lume-rom-bt", (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
 #endif
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.

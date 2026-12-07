@@ -167,6 +167,17 @@ else
 fi
 grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS" || falha "lume_retro.cpp não usa lume_msg_falha"
 
+# --- ROM com link de torrent: vai para o torrent (antes o cliente de links comuns tentava para sempre) e para a pasta do console ---
+if command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/rom-bt"
+    c++ -O1 -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/rom-torrent" "$REPO/linux/tests/rom-torrent/teste-rom-torrent.cpp" || falha "teste-rom-torrent não compilou"
+    O=$("$T/rom-torrent" "$T/rom-bt" | tr '
+' ';')
+    [ "$O" = "fontes=12200;arquivo=/roms/Jogo Teste.sfc;repetido=/roms/Jogo Teste (2).sfc;cue=/roms/Disco/a.cue;faixa_junto=1;maior=/roms/Sub/x/maior.iso;zip=/roms/Zip/j.zip;nada=o torrent não tem arquivo que este emulador abra;nada_ficou=1;" ]         && grep -q 'result = downloadRomTorrent(romUrl(*next)' "$REPO/ps4/SDL2/main.cpp" && grep -q 'romWorker, "lume-rom-bt", (void*)1' "$REPO/ps4/SDL2/main.cpp"         && ok "ROM com link de torrent baixa pelo torrent e vai para a pasta do console" || falha "ROM por torrent: $O"
+else
+    echo "aviso: sem compilador C++, teste da ROM por torrent pulado"
+fi
+
 # --- Loja de ROMs ao abrir: o primeiro console (marcado) tem que carregar os jogos dele (núcleo de verdade) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/rom-inicial" \
