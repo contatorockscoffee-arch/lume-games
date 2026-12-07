@@ -9,7 +9,7 @@ const op={host:'127.0.0.1',porta,meuId:crypto.randomBytes(16),nome:'PC Inventado
 const liga=async(s,x={})=>{const c=await B.conectar({...op,...x,segredo:s},{video:v=>{x.v=v;x.n=(x.n||0)+1},som:a=>x.a=a,fim:()=>x.fim=1});return Object.assign(x,{c})};
 (async()=>{
   await espera(()=>saida.includes('esperando computadores'),'porta');
-  const achei=await B.procurar(['127.0.0.1'],800,porta);assert.strictEqual(achei.find(b=>b.host==='127.0.0.1')?.versao,'9.9.9');
+  const achei=await B.procurar(['127.0.0.1'],800,porta);assert.deepStrictEqual(achei.map(b=>b.versao),['9.9.9']);
   await assert.rejects(liga(crypto.randomBytes(32)),e=>e.tipo==='autorizar');
   // autorizar: o mesmo código nas duas telas
   let cod='';const r=B.autorizar(op,c=>cod=c);await espera(()=>/TV \d{6} PC Inventado/.test(saida),'janela na TV');
