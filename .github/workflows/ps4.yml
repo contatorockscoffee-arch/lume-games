@@ -18,7 +18,15 @@ on:
 concurrency: { group: ps4-release, cancel-in-progress: false }
 permissions: { contents: write }
 jobs:
+  torrent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
+        run: sh ps4/tests/test_torrent_partes.sh
+
   ps4:
+    needs: torrent
     runs-on: windows-latest
     timeout-minutes: 90
     env:
