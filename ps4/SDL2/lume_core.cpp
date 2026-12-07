@@ -919,6 +919,58 @@ static const char* sourceLabel(int i) {
     if (isTorrentUrl(games[i].sourceUrl)) return "Torrent";
     switch (gameSource[i]) { case 1: return "Archive"; case 2: return "Fast"; default: return "Outra fonte"; }
 }
+// ---- ROMs das listas: um card por NOME + CONSOLE, como no desktop (nomeDeRom, agrupamento-codigo.js) ----
+// Saem a extensão, tudo entre () ou [] (região, idioma, revisão, disco), acento, pontuação e o "The" do começo ou do fim.
+static int romNameNorm(const char* t, char* out, int cap) {
+    const char* e = t ? t : ""; const char* ini = e; while (*e) e++;
+    const char* d = e; while (d > ini && d[-1] != '.' && e - d < 5) d--;
+    if (d > ini && d[-1] == '.' && e - d >= 1 && e - d <= 4) {
+        bool ext = isAl(d[0]) || (e - d == 2 && d[0] == '7' && upc(d[1]) == 'Z');
+        for (const char* q = d; q < e; q++) if (!isAl(*q) && !isDg(*q)) ext = false;
+        if (ext) e = d - 1;
+    }
+    auto the = [&](const char* q) { return e - q >= 3 && upc(q[0]) == 'T' && upc(q[1]) == 'H' && upc(q[2]) == 'E' && (q + 3 == e || !(isAl(q[3]) || isDg(q[3]) || (u8)q[3] >= 0x80)); };
+    int n = 0; bool gap = false; const char* p = ini;
+    while (p < e && n < cap - 5) {
+        if (*p == '(' || *p == '[') { const char* q = p + 1; while (q < e && *q != ')' && *q != ']') q++; if (q < e) { p = q + 1; gap = true; continue; } }
+        if (*p == ',') { const char* q = p + 1; while (q < e && *q == ' ') q++; if (the(q)) { p = q + 3; gap = true; continue; } }
+        if (!n && the(p)) { const char* q = p + 3; while (q < e && *q == ' ') q++; if (q < e && q > p + 3 && *q != '(' && *q != '[') { p = q; continue; } }
+        u8 c = (u8)*p;
+        if (c >= 0x80 && c != 0xC2 && !(c == 0xE2 && (u8)p[1] == 0x80)) {   // letra acentuada vira a letra simples; japonês etc. fica como está
+            const u8* u = (const u8*)p; int f = foldNext(u); int len = (int)((const char*)u - p);
+            if (gap && n) out[n++] = ' '; gap = false;
+            if (f != 0x7F) out[n++] = (char)f; else for (int k = 0; k < len && k < 4; k++) out[n++] = p[k];
+            p += len; continue;
+        }
+        if (isAl(c) || isDg(c)) { if (gap && n) out[n++] = ' '; gap = false; out[n++] = (char)upc(c); p++; continue; }
+        gap = true; p++; while (p < e && ((u8)*p & 0xC0) == 0x80) p++;
+    }
+    out[n] = 0; return n;
+}
+static unsigned long long romNameKey(const Game& g) {
+    char b[300]; int n = romNameNorm(g.title, b, sizeof b); if (!n) return 0;
+    unsigned long long h = 14695981039346656037ull ^ (unsigned)(g.plat + 1);
+    h *= 1099511628211ull;
+    for (int i = 0; i < n; i++) { h ^= (u8)b[i]; h *= 1099511628211ull; }
+    return h ? h : 1;
+}
+// O que diferencia uma opção da outra: "USA, Disc 1". Vem das etiquetas do nome; sem etiqueta, do nome do arquivo.
+static void romOptionLabel(const Game& g, char* out, int cap) {
+    int n = 0;
+    for (int f = 0; f < 2 && !n; f++) {
+        const char* p = f ? g.file : g.title;
+        for (; p && *p; p++) {
+            if (*p != '(' && *p != '[') continue;
+            const char* q = p + 1; while (*q && *q != ')' && *q != ']') q++;
+            if (!*q) break;
+            if (q - p > 1 && n + (q - p) + 2 < cap) { if (n) { out[n++] = ','; out[n++] = ' '; } for (const char* k = p + 1; k < q; k++) out[n++] = *k; }
+            p = q;
+        }
+    }
+    if (!n) { const char* s = g.file && *g.file ? g.file : "Jogo"; while (s[n] && n < cap - 1) { out[n] = s[n]; n++; } }
+    while (n > 0 && n >= cap - 1 && ((u8)out[n - 1] & 0x80)) n--;   // não corta um acento no meio
+    out[n] = 0;
+}
 static int groupUf[LUME_GAME_CAP], groupOrd[LUME_GAME_CAP];
 static bool groupHasCode[LUME_GAME_CAP];
 static unsigned long long groupKeyTmp[LUME_GAME_CAP];
@@ -943,10 +995,16 @@ static void ensureFastGroups() {
     for (int i = 0; i < n; i++) {
         unsigned long long k = codeGroupEligible(i) ? gameCode(games[i]) : 0;
         groupKeyTmp[i] = k ? (k << 4) | (unsigned)(games[i].plat & 15) : 0;
+        if (groupKeyTmp[i] && games[i].romDl) groupKeyTmp[i] ^= 1ull << 62;  // ROM só junta com ROM
         if (groupKeyTmp[i] && games[i].comp) groupKeyTmp[i] ^= 1ull << 63;   // 2.5.0: compactado nunca junta com o PKG do mesmo jogo
         groupHasCode[i] = groupKeyTmp[i] != 0;
         if (groupKeyTmp[i]) groupOrd[m++] = i;
     }
+    qsort(groupOrd, m, sizeof(int), cmpCodeIdx);
+    for (int k = 1; k < m; k++) if (groupKeyTmp[groupOrd[k]] == groupKeyTmp[groupOrd[k - 1]]) ufJoin(groupOrd[k], groupOrd[k - 1]);
+    // 1b) ROM das listas: mesmo nome + mesmo console
+    m = 0;
+    for (int i = 0; i < n; i++) if (games[i].romDl && (groupKeyTmp[i] = romNameKey(games[i])) != 0) groupOrd[m++] = i;
     qsort(groupOrd, m, sizeof(int), cmpCodeIdx);
     for (int k = 1; k < m; k++) if (groupKeyTmp[groupOrd[k]] == groupKeyTmp[groupOrd[k - 1]]) ufJoin(groupOrd[k], groupOrd[k - 1]);
     // 2) regra antiga do Fast, só para quem NÃO tem código (variantes regionais pelo nome)
@@ -1170,6 +1228,8 @@ static void rebuildVisible(bool keepSel) {
             pick = -1;
             for (int x = rep; x >= 0; x = groupNext[x]) if (visPasses(x, homeAll)) { pick = x; break; }
             if (pick < 0) continue;
+            // ROM: se uma das opções já foi baixada, o card é ela (Triângulo joga em vez de baixar outra)
+            if (games[pick].romDl) for (int x = rep; x >= 0; x = groupNext[x]) { int q = queueFind(x); if (q >= 0 && queue[q].state == LUME_DL_DONE && visPasses(x, homeAll)) { pick = x; break; } }
         } else if (!visPasses(i, homeAll)) continue;
         visLetter[nVis] = (unsigned char)titleLetter(games[pick].title);
         vis[nVis++] = pick;
@@ -1177,7 +1237,7 @@ static void rebuildVisible(bool keepSel) {
     sortVis(nVis);
     for (int l = 0; l < 27; l++) letterFirst[l] = -1;
     for (int i = 0; i < nVis; i++) if (letterFirst[visLetter[i]] < 0) letterFirst[visLetter[i]] = i;
-    sel = 0; if (cur >= 0) for (int i = 0; i < nVis; i++) if (vis[i] == cur) sel = i;
+    sel = 0; if (cur >= 0) for (int i = 0; i < nVis; i++) if (vis[i] == cur || (games[cur].romDl && games[vis[i]].romDl && groupRep[vis[i]] == groupRep[cur])) sel = i;
     scrollRow = 0; int row = sel / COLS; if (row >= ROWS) scrollRow = row - ROWS + 1;
 }
 // L2/R2: pula para o começo da letra anterior/seguinte que tem itens (dá a volta no fim). Fora de A–Z/Z–A,
@@ -2013,7 +2073,7 @@ static void drawModal() {
     drawText(LF_B17, x, y, sb.b, plColor(G.plat), -1, 1); y += 30;
     y += wrapText(LF_B46, x, y, G.title, C_TEXT, w, 54, 2, true) * 54 + 10;
     if (variants > 1) {
-        sb.clear(); sb.s("Opção ").i(modalOpt + 1).s(" de ").i(variants).s("  -  ").s(G.genre && *G.genre ? G.genre : "Jogo").s("  -  ").s(sourceLabel(g));
+        sb.clear(); sb.s("Opção ").i(modalOpt + 1).s(" de ").i(variants).s("  -  ").s(G.genre && *G.genre && !G.romDl ? G.genre : "Jogo").s("  -  ").s(sourceLabel(g));
         if (G.titleId && *G.titleId) sb.s("  -  ").s(G.titleId);
         if (G.players && *G.players) sb.s("  -  ").s(G.players);
         drawTextFit(LF_R17, x, y, sb.b, C_CYAN, w); y += 28;
@@ -2037,9 +2097,10 @@ static void drawModal() {
             const Game& O = games[o];
             // 2.4.5: "Jogo base • Archive", "Patch • Torrent", "DLC • Fast"…
             const char* tipo = (O.genre && *O.genre && !streq(O.genre, "Jogo")) ? O.genre : "Jogo base";
+            char rot[90]; if (O.romDl) { romOptionLabel(O, rot, sizeof rot); tipo = rot; }
             SB r; r.clear(); r.s(on ? "\xE2\x96\xB6  " : "    ").s(tipo).s("  \xE2\x80\xA2  ").s(sourceLabel(o));
             SB z; z.clear(); fmtGameSize(z, O); if (z.b[0]) r.s("  \xE2\x80\xA2  ").s(z.b);
-            const char* rg = fastRegionLabel(O); if (!streq(rg, "Região")) r.s("  •  ").s(rg);
+            const char* rg = fastRegionLabel(O); if (!O.romDl && !streq(rg, "Região")) r.s("  •  ").s(rg);
             if (O.players && *O.players) r.s("  \xE2\x80\xA2  ").s(O.players);
             int qo = queueFind(o); if (qo >= 0) r.s("  \xE2\x80\xA2  ").s(dlLabel(queue[qo].state));
             drawTextFit(LF_B15, x, textYCenter(LF_B15, y - 4, ROWH - 4), r.b, on ? C_TEXT : C_SOFT, w - 8);
@@ -2159,7 +2220,7 @@ static void drawFooter() {
     else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
-    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT); hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
+    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
     else if (tab == TAB_LIB && libLevel == 0) { hint(x, cy, 0, "Abrir console"); hint(x, cy, 2, "Atualizar biblioteca"); hint(x, cy, 1, "Voltar para a Loja"); hint(x, cy, 7, "Abas (sai do modo emulador)"); }
     else if (tab == TAB_LIB) { hint(x, cy, 0, zone == Z_GRID ? "Detalhes" : "Selecionar"); hint(x, cy, 3, "Jogar"); hint(x, cy, 1, "Consoles"); hint(x, cy, 8, "Trocar console"); hint(x, cy, 7, "Abas"); hint(x, cy, 9, "Ordenar"); hint(x, cy, 2, "Atualizar"); }
     else if (kbOn) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Espa\xC3\xA7o"); hint(x, cy, 1, "Fechar"); hint(x, cy, 6, "Pronto"); }
@@ -3157,6 +3218,9 @@ void lume_dl_set(int g, int state, float progress, float speedMBs, int etaSec, i
     // 2.3.7: mudança de estado redesenha na hora; progresso/velocidade só a cada 0,25–0,5 s (bgDirty)
     if (fresh || oldState != state) dirty = true;
     else if (oldPct != (int)(it.prog * 100) || tab == TAB_DOWNLOADS) bgDirty = true;
+    // ROM baixada que divide o card com outras opções: o card passa a ser ela (sem mexer na posição da grade)
+    if (oldState != state && state == LUME_DL_DONE && games[g].romDl && groupCatGen == catGen)
+        for (int k = 0; k < nVis; k++) if (vis[k] < nGames && games[vis[k]].romDl && groupRep[vis[k]] == groupRep[g]) vis[k] = g;
     if (oldState != state && tab == TAB_CONTENT) { rebuildFilters(); rebuildVisible(true); } // baixou/instalou: entra em Games
 }
 
