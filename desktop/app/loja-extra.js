@@ -87,7 +87,11 @@
   let packMap=new Map(),packState={ativo:false,dono:false,total:0};
   const isOwner=()=>Boolean(window.lumeOwner?.enabled);
   const usePacote=()=>!isOwner();                                // 2.9.0: quem não é dono só usa o pacote: nada é buscado
-  async function reloadPack(){
+  // 2.9.10: a busca automática do dono espera o pacote e só procura item novo, que o pacote ainda não conhece. Antes ela baixava de
+  // novo, a cada abertura, capas que já vinham no app. Os itens "gerada" o workflow das capas já procurou nas mesmas fontes.
+  let abriu,packPronto=new Promise(ok=>{abriu=ok});                // até a primeira leitura, quem espera fica esperando
+  const reloadPack=()=>packPronto=lerPacote();
+  async function lerPacote(){
     try{packState=await window.desktop.capasPacoteEstado()||packState}catch{}
     if(!window.desktop.capasLookup)return;
     const keys=[...new Set(items().map(i=>describe(i).specKey).filter(Boolean))];
@@ -142,12 +146,13 @@
   window.desktop.onCatalogValidationProgress?.(p=>{validation=p;paintSettings()});
   window.desktop.onLojaCoversProgress?.(p=>{progress=p;paintSettings()});
 
-  function missingList(){
+  function missingList(force){
     const out=[],seen=new Set();
     for(const item of items()){
       if(!isMissing(item))continue;
       const d=describe(item);
       if(!d.loja||!d.coverKey||known.has(d.coverKey)||seen.has(d.coverKey))continue;
+      const pk=packMap.get(d.specKey);if(pk&&(pk!=='gerada'||!force))continue;
       seen.add(d.coverKey);
       const fileBase=d.file?.name?d.file.name.replace(/(?:\.part\d+\.rar|\.(?:zip|7z)\.\d+)$/i,'').replace(EXT,''):'';
       out.push({key:d.coverKey,serial:d.serial,platform:d.platform,kind:d.loja==='rom'?'rom':'game',names:[item.title,fileBase,d.name].filter(Boolean),label:d.name});
@@ -156,7 +161,8 @@
   }
   async function fillCovers(force=false){
     if(usePacote())return {total:0,pacote:true};
-    const list=missingList();
+    await packPronto;
+    const list=missingList(force);
     if(!list.length&&!force){paintSettings();return {total:0}}
     try{return await window.desktop.lojaCoversFill(list,{force})}catch{return {total:0}}
   }
@@ -278,7 +284,7 @@
   (async()=>{
     try{const m=await window.desktop.lojaCoversKnown();known=new Map(Object.entries(m||{}))}catch{}
     try{const v=await window.desktop.catalogValidationState();validation=v.progress||{running:false,done:Object.keys(v.report?.items||{}).length,total:items().length,ok:0,fail:0,pending:0}}catch{}
-    await reloadPack();
+    try{await reloadPack()}finally{abriu()}
     await loadInfo();
     mountSettings();
     if(typeof render==='function')render();
@@ -288,5 +294,5 @@
     setInterval(()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}},5000);
   })();
   document.getElementById('settingsDialog')?.addEventListener('focusin',()=>{mountSettings();paintSettings()});
-  window.lumeLoja={temCapa:item=>{const d=describe(item),p=packMap.get(d.specKey);return Boolean(p&&p!=='gerada'||known.has(d.coverKey)||!isMissing(item))},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
+  window.lumeLoja={pronto:()=>packPronto,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||known.has(d.coverKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();
