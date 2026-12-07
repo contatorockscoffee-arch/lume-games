@@ -484,11 +484,15 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 
 mkdir -p "$T/ant/rede/wlan0" "$T/ant/rede/wlan1" "$T/ant/rede/eth0" "$T/ant/bin"; echo 0x1002 > "$T/ant/rede/wlan0/flags"; echo 0x1003 > "$T/ant/rede/wlan1/flags"; echo 0x1002 > "$T/ant/rede/eth0/flags"
-printf '#!/bin/sh
-echo "$*" >> "%s"
-' "$T/ant/pedidos" > "$T/ant/bin/ip"; chmod +x "$T/ant/bin/ip"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$T/ant/pedidos" > "$T/ant/bin/ip"; chmod +x "$T/ant/bin/ip"
 PATH="$T/ant/bin:$PATH" LUME_REDE_DIR="$T/ant/rede" sh "$LX/overlay/etc/init.d/S41lume-bluetooth" antena
 [ "$(cat "$T/ant/pedidos" 2>/dev/null)" = "link set wlan0 up" ] && ok "Bluetooth: liga só a interface do Wi-Fi que está desligada" || falha "antena do Bluetooth: $(cat "$T/ant/pedidos" 2>/dev/null)"
+
+if command -v cc >/dev/null 2>&1; then
+    cc -Wall -I "$REPO/linux/app/compat" -o "$T/principal" "$REPO/linux/tests/jogadores/teste-principal.c" || falha "teste-principal não compilou"
+    O=$("$T/principal"); [ "$O" = "....>....:0 A...>A...:0 AB..>AB..:0 .B..>B...:1 .BC.>B.C.:1 ...D>D...:3 A.C.>A.C.:0 " ] && grep -qF 'lume_linux_principal((void**)ctl' "$REPO/linux/app/compat/orbis_linux.cpp" \
+        && ok "controle principal: se o 1 sai, outro assume" || falha "controle principal: $O"
+fi
 
 # --- projetor em VGA por adaptador: 800x600 sai com o sincronismo do padrão (senão ele corta a imagem) ---
 if command -v c++ >/dev/null 2>&1; then
