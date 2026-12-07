@@ -2,10 +2,10 @@ Play! dentro do Lume: não trava o menu, dois controles, som inteiro e saves na 
 
 - retro_run devolve o controle a cada quadro do PS2 (no máximo 100 ms). Antes esperava o jogo trocar a tela
   mostrada: se o jogo parasse no meio, o Lume ficava preso, sem menu nem saída.
-- Jogo que não abre mostra um aviso em vez de derrubar o Lume; reiniciar e sair param o PS2 antes. Se ele não
+- Jogo que não abre mostra um aviso (sobre uma tela preta) em vez de derrubar o Lume; reiniciar e sair param o PS2 antes. Se ele não
   parar em 5 s, o Lume fecha e o sistema o abre de novo.
 - Som: guarda todos os blocos do quadro (o segundo apagava o primeiro). Dois controles. Jogos europeus a 50 Hz.
-- Memory card em <saves do console>/vfs/mc0. Sem "salvar estado": o PS2 roda em outra thread e o estado sairia
+- Memory card e configuração em <saves do console>/play (o card em play/vfs/mc0). Sem "salvar estado": o PS2 roda em outra thread e o estado sairia
   pela metade.
 - O tratador de SIGSEGV devolve o do Lume (o registro de quedas) ao sair.
 - Resolução até 2x: a área de desenho para 8x ocupava uns 150 MB da placa.
@@ -248,7 +248,7 @@ index 42067f71..3713d1f2 100644
  	}
  }
 diff --git a/Source/ui_libretro/main_libretro.cpp b/Source/ui_libretro/main_libretro.cpp
-index 8a07c26f..8c233e66 100644
+index 8a07c26f..2db9ad4f 100644
 --- a/Source/ui_libretro/main_libretro.cpp
 +++ b/Source/ui_libretro/main_libretro.cpp
 @@ -15,8 +15,11 @@
@@ -268,13 +268,13 @@ index 8a07c26f..8c233e66 100644
  {
  };
  
-+//Lume: memory cards and settings live in the frontend's save folder of this console
++//Lume: memory cards and settings live in their own folder inside the frontend's saves of this console
 +fs::path CAppConfig::GetBasePath() const
 +{
 +	static const auto basePath =
 +	    []() {
 +		    const char* dir = nullptr;
-+		    fs::path result = (g_environ_cb && g_environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir) ? fs::path(dir) : fs::path("/tmp");
++		    fs::path result = (g_environ_cb && g_environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir) ? fs::path(dir) / "play" : fs::path("/tmp/play");
 +		    Framework::PathUtils::EnsurePathExists(result);
 +		    return result;
 +	    }();
@@ -405,7 +405,7 @@ index 8a07c26f..8c233e66 100644
  }
  
  void* retro_get_memory_data(unsigned id)
-@@ -428,22 +424,41 @@ void retro_run()
+@@ -428,22 +424,44 @@ void retro_run()
  	{
  		if(m_virtualMachine)
  		{
@@ -448,6 +448,9 @@ index 8a07c26f..8c233e66 100644
 +		retro_message message = {"O emulador de PS2 n\xC3\xA3o conseguiu abrir este jogo", 180};
 +		if((frame++ % 120) == 0) g_environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 +		g_input_poll_cb();
++		//the frontend only draws the message over a picture
++		static const std::vector<uint32> black(640 * 448);
++		g_video_cb(black.data(), 640, 448, 640 * sizeof(uint32));
 +		std::this_thread::sleep_for(std::chrono::milliseconds(16));
 +		return;
 +	}
@@ -455,7 +458,7 @@ index 8a07c26f..8c233e66 100644
  	if(m_virtualMachine)
  	{
  		auto pad = m_virtualMachine->GetPadHandler();
-@@ -454,7 +469,18 @@ void retro_run()
+@@ -454,7 +472,18 @@ void retro_run()
  			static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->ProcessBuffer();
  
  		if(m_virtualMachine->GetGSHandler())
@@ -475,7 +478,7 @@ index 8a07c26f..8c233e66 100644
  	}
  }
  
-@@ -462,16 +488,7 @@ void retro_reset(void)
+@@ -462,16 +491,7 @@ void retro_reset(void)
  {
  	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
  
@@ -493,7 +496,7 @@ index 8a07c26f..8c233e66 100644
  	first_run = false;
  }
  
-@@ -574,18 +591,11 @@ void retro_deinit()
+@@ -574,18 +594,11 @@ void retro_deinit()
  
  	if(m_virtualMachine)
  	{
@@ -517,7 +520,7 @@ index 8a07c26f..8c233e66 100644
  		m_virtualMachine->DestroyPadHandler();
  		m_virtualMachine->DestroyGSHandler();
  		m_virtualMachine->DestroySoundHandler();
-@@ -594,4 +604,6 @@ void retro_deinit()
+@@ -594,4 +607,6 @@ void retro_deinit()
  		m_virtualMachine = nullptr;
  	}
  	libretro_supports_bitmasks = false;

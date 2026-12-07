@@ -180,7 +180,7 @@ jobs:
             s=0; LUME_JOGADORES=play:ps2:0 LUME_FOTO="$PWD/$j.ppm" timeout 60 stdbuf -oL f/lume-medir f/play_libretro.so "$PWD/f/$j" 10 > "f/$j.txt" 2>&1 < /dev/null || s=$?
             echo "== $j (saída $s)"; cat "f/$j.txt"
             [ "$s" = 0 ] && grep -q '^resultado:' "f/$j.txt" || { echo "ERRO: $j não terminou"; E=1; continue; }
-            if [ "$j" = quebrado.iso ]; then grep -q 'nao abriu' "f/$j.txt" || { echo "ERRO: sem aviso"; E=1; }; continue; fi
+            if [ "$j" = quebrado.iso ]; then grep -q 'nao abriu' "f/$j.txt" && grep -q '^imagem: [1-9]' "f/$j.txt" || { echo "ERRO: sem aviso na tela"; E=1; }; continue; fi
             grep -q 'controles lidos: 1 2$' "f/$j.txt" || { echo "ERRO: controles"; E=1; }
             # som: 44100 amostras por segundo do jogo
             awk '/^resultado:/ { v = $2 / 60 } /^imagem:/ { for (i = 1; i < NF; i++) if ($i == "som:") s = $(i + 1) } END { r = s / (44100 * v); print "som: " r; exit !(r > 0.97 && r < 1.03) }' "f/$j.txt" || { echo "ERRO: som"; E=1; }
