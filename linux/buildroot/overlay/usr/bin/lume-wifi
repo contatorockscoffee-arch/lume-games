@@ -1,0 +1,83 @@
+#!/bin/sh
+# Wi-Fi do Bartop, usado pela tela Configurações > Wi-Fi (linux/app/compat/lume_wifi.cpp). Quem cuida da rede é o connman.
+#   lume-wifi lista           procura e mostra uma rede por linha: id, força, senha, salva, ligada, nome (separados por TAB)
+#                             senha: 0 aberta, 1 com senha, 2 não compatível (empresa ou WEP)
+#   lume-wifi conectar ID     a senha vem na entrada (vazia = rede aberta ou já salva)
+#                             sai com 0 conectou, 2 senha errada, 3 a rede sumiu, 4 demorou demais
+#   lume-wifi esquecer ID     apaga a senha guardada
+#   lume-wifi estado          "ligada NOME", "livre" (tem placa, sem rede) ou "sem-placa"
+# A senha fica em /var/lib/connman (só o root lê; as atualizações não apagam) e o connman conecta sozinho ao ligar.
+# Para os testes: LUME_CONNMANCTL, LUME_CONNMAN_DIR e LUME_WIFI_ESPERA (segundos).
+set -u
+CM=${LUME_CONNMANCTL:-connmanctl}
+DIR=${LUME_CONNMAN_DIR:-/var/lib/connman}
+ESPERA=${LUME_WIFI_ESPERA:-45}
+TAB=$(printf '\t')
+
+ids() { $CM services 2>/dev/null | grep -o 'wifi_[0-9a-z_]*$'; }
+campo() { printf '%s\n' "$P" | sed -n "s/^ *$1 = //p" | head -n 1; }      # P = saída de "connmanctl services ID"
+ssid() { echo "$1" | cut -d_ -f3; }                                         # wifi_<placa>_<nome em hexadecimal>_managed_<proteção>
+arquivo() { echo "$DIR/lume-$(ssid "$1").config"; }
+valido() { case "$1" in wifi_*[!0-9a-z_]*|wifi_*_hidden_*) return 1;; wifi_*_*_managed_*) return 0;; *) return 1;; esac; }
+
+case "${1:-}" in
+lista)
+    $CM technologies 2>/dev/null | grep -q '/technology/wifi' || exit 1
+    $CM enable wifi > /dev/null 2>&1
+    # logo depois de ligar, a placa ainda não aceita procurar
+    for t in 1 2 3; do $CM scan wifi 2>&1 | grep -q '^Scan completed' && break; sleep 2; done
+    for id in $(ids | head -n 40); do
+        P=$($CM services "$id" 2>/dev/null); NOME=$(campo Name); [ -n "$NOME" ] || continue
+        case "$id" in *_managed_none) SENHA=0;; *_managed_psk) SENHA=1;; *) SENHA=2;; esac
+        case "$(campo State)" in ready|online) LIGADA=1;; *) LIGADA=0;; esac
+        SALVA=0; { [ "$(campo Favorite)" = True ] || [ -e "$(arquivo "$id")" ]; } && SALVA=1
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$(campo Strength)" "$SENHA" "$SALVA" "$LIGADA" "$NOME"
+    done | sort -t "$TAB" -k5,5nr -k4,4nr -k2,2nr
+    ;;
+conectar)
+    ID=${2:-}; IFS= read -r SENHA || true
+    valido "$ID" || { echo "rede inválida"; exit 3; }
+    ids | grep -qx "$ID" || exit 3
+    A=$(arquivo "$ID")
+    if [ -n "$SENHA" ]; then
+        # formato do connman: \ vira \\ e espaço no começo vira \s
+        E=$(printf '%s' "$SENHA" | sed 's/\\/\\\\/g; s/^ /\\s/')
+        # escreve ao lado e troca de uma vez: o connman vigia a pasta e lê o arquivo inteiro
+        (umask 077; printf '[service_lume]\nType = wifi\nSSID = %s\nPassphrase = %s\n' "$(ssid "$ID")" "$E" > "$A.novo") && mv "$A.novo" "$A" && sync
+        sleep 1
+    fi
+    $CM connect "$ID" > /dev/null 2>&1 &
+    i=0; FALHAS=0
+    while [ "$i" -lt "$ESPERA" ]; do
+        P=$($CM services "$ID" 2>/dev/null)
+        case "$(campo State)" in
+            ready|online) exit 0 ;;
+            failure)
+                # o connman tenta de novo sozinho: só vale como erro se continuar
+                FALHAS=$((FALHAS + 1))
+                if [ "$(campo Error)" = invalid-key ] || [ "$FALHAS" -ge 5 ]; then
+                    [ -n "$SENHA" ] && rm -f "$A"
+                    exit 2
+                fi ;;
+        esac
+        sleep 1; i=$((i + 1))
+    done
+    [ -n "$SENHA" ] && rm -f "$A"   # não guarda uma senha que nunca funcionou
+    exit 4
+    ;;
+esquecer)
+    ID=${2:-}; valido "$ID" || exit 3
+    rm -f "$(arquivo "$ID")"; sync; sleep 1
+    $CM config "$ID" --remove > /dev/null 2>&1
+    exit 0
+    ;;
+estado)
+    $CM technologies 2>/dev/null | grep -q '/technology/wifi' || { echo sem-placa; exit 0; }
+    for id in $(ids | head -n 3); do   # a rede em uso vem primeiro
+        P=$($CM services "$id" 2>/dev/null)
+        case "$(campo State)" in ready|online) echo "ligada $(campo Name)"; exit 0 ;; esac
+    done
+    echo livre
+    ;;
+*) echo "uso: lume-wifi lista | conectar ID | esquecer ID | estado"; exit 1 ;;
+esac

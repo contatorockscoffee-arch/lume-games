@@ -1,6 +1,6 @@
-// Lume no Linux: a tela. O Lume desenha sempre em 1920x1080 (como no PS4); aqui essa imagem é ajustada
-// à tela de verdade, qualquer que seja a resolução e o formato (800x600 4:3 no projetor, 1360x768 ou
-// 1080p 16:9 na TV), sem esticar: sobra faixa preta em cima e embaixo numa tela 4:3.
+// Lume no Linux: a tela. O Lume desenha em 1920x1080 (como no PS4) ou, numa tela 4:3, em 1440x1080; aqui essa
+// imagem é ajustada à tela de verdade, qualquer que seja a resolução (800x600 no projetor, 1360x768 ou 1080p na TV),
+// sem esticar. Em 1440 de largura a letra fica 1/3 maior no projetor e não sobra faixa preta.
 //
 // LUME_JANELA=LxA (ex.: 800x600) abre numa janela desse tamanho, para testar sem a tela cheia.
 #pragma once
@@ -11,7 +11,10 @@
 #include <string.h>
 #include <unistd.h>
 
-// Configurações › Formato da imagem: 0 = mantém 16:9 (faixas pretas), 1 = estica o menu na tela toda.
+// Largura do desenho do Lume numa tela ww x wh (a altura é sempre 1080): 4:3 e 5:4 usam 1440.
+static inline int lume_linux_largura(int ww, int wh) { return ww > 0 && wh > 0 && ww * 2 < wh * 3 ? 1440 : 1920; }
+
+// Configurações › Formato do menu: 0 = sem deformar, 1 = estica o menu na tela toda.
 // Só o menu estica: o jogo sempre mantém a proporção (a regra do jogo é a opção "Tamanho da imagem").
 static int lume_linux_esticar = 0;
 

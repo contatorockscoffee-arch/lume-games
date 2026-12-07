@@ -321,7 +321,8 @@ grep -q 'lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT' "$REPO/ps4/SDL2
 if command -v cc >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
     cc -I "$REPO/linux/app/compat" -o "$T/config-tela" "$REPO/linux/tests/tela/teste-config-tela.c" $(pkg-config --cflags --libs sdl2) || falha "teste-config-tela não compilou"
     "$T/config-tela" > "$T/config-tela.out"
-    for esperado in 'som=1 res=7 formato=1 falta=-1 nulo=-1' '1024x768 -> 1 1024x768' 'Automática -> 0 0x0' 'fit 800x600 -> 0,75 800x450'; do
+    for esperado in 'som=1 res=7 formato=1 falta=-1 nulo=-1' '1024x768 -> 1 1024x768' 'Automática -> 0 0x0' 'fit 800x600 -> 0,75 800x450' \
+        'largura 1440 1440 1440 1920 1920 1920 1920' '4:3 800x600 -> 0,0 800x600'; do
         grep -qxF "$esperado" "$T/config-tela.out" && ok "tela: $esperado" || { falha "tela: faltou '$esperado'"; cat "$T/config-tela.out"; }
     done
     # SIGTERM (killall lume) tem que fechar o Lume de verdade, senão o S95lume abre um segundo
@@ -476,6 +477,19 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 tem "BR2_PACKAGE_ETHTOOL=y" && grep -q 'S46lume-rede' "$LX/post-build.sh" && grep -q 'usr/bin/lume-rede' "$LX/post-build.sh" && ok "lume-rede entra na imagem" || falha "lume-rede fora da imagem"
 
+# --- Wi-Fi: o lume-wifi com um connman de mentira, o que entra na imagem e o menu em 4:3 com a janela do Wi-Fi ---
+if [ "$(uname -s)" = Linux ]; then
+    sh "$REPO/linux/tests/wifi/teste-wifi.sh" "$T/wifi" > "$T/wifi.txt" 2>&1
+    cmp -s "$T/wifi.txt" "$REPO/linux/tests/wifi/esperado.txt" && ok "Wi-Fi: lista, conecta, recusa senha errada e esquece" || { falha "lume-wifi diferente do esperado:"; diff "$REPO/linux/tests/wifi/esperado.txt" "$T/wifi.txt"; }
+fi
+tem "BR2_PACKAGE_WPA_SUPPLICANT_EAP=y" && tem "BR2_PACKAGE_CONNMAN_WIFI=y" && tem "BR2_PACKAGE_CONNMAN_CLIENT=y" && tem "BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y" && grep -q 'usr/bin/lume-wifi' "$LX/post-build.sh" \
+    && ok "Wi-Fi entra na imagem (com o EAP que o connman exige)" || falha "Wi-Fi: falta algo na imagem"
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/4x3" "$REPO/linux/tests/tela/teste-4x3.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste-4x3 não compilou"
+    ASAN_OPTIONS=detect_leaks=0 "$T/4x3" > "$T/4x3.txt" 2>&1
+    cmp -s "$T/4x3.txt" "$REPO/linux/tests/tela/esperado-4x3.txt" && ok "menu em 4:3 e janela do Wi-Fi" || { falha "menu em 4:3 ou janela do Wi-Fi:"; diff "$REPO/linux/tests/tela/esperado-4x3.txt" "$T/4x3.txt" | head -n 30; }
+fi
+
 # --- controle pela rede (lume-botao) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/linux/app/compat" -o "$T/remoto" "$REPO/linux/tests/remoto/teste-remoto.c" || falha "teste-remoto não compilou"
@@ -521,7 +535,7 @@ if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
     # a placa amplia a imagem de todos os emuladores (tela virtual, Mesa por software)
     if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/SDL2" -o "$T/gpu" "$REPO/linux/tests/gpu/teste-gpu.c" $(pkg-config --cflags --libs sdl2); then
         O=$(LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER=x11 xvfb-run -a -s "-screen 0 640x480x24" "$T/gpu" 2>&1 | tr '\n' ' ')
-        [ "$O" = "168,0,1024x768 200,24,960x720 0,0,1360x768 0,33,800x533 168,0,1024x768 320,60,1280x960 nitida=1 cores=1 faixas=1 suave=1 mistura=1 nitida_suave=1 cores=1 quebrada=1 cores=1 emenda=1 linhas=1 clara=1 escura=1 aviso=1 meio=1 cheio=1 nada=1 menu=1 " ] \
+        [ "$O" = "168,0,1024x768 200,24,960x720 0,0,1360x768 0,33,800x533 168,0,1024x768 320,60,1280x960 0,0,800x600 nitida=1 cores=1 faixas=1 suave=1 mistura=1 nitida_suave=1 cores=1 quebrada=1 cores=1 emenda=1 linhas=1 clara=1 escura=1 aviso=1 meio=1 cheio=1 nada=1 menu=1 " ] \
             && grep -q 'if (presentGpu(idx)) return;' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "a placa de vídeo amplia a imagem dos emuladores" || falha "ampliação na placa: $O"
     else falha "teste-gpu não compilou"; fi
 else

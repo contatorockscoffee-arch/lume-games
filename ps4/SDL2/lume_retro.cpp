@@ -54,7 +54,12 @@
 
 extern "C" char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, int* outlen); // _common/png.cpp
 
-#define FB_W 1920
+#define FB_MAX_W 1920
+#ifdef LUME_LINUX
+#define FB_W (lume_screen_width())   // Bartop: 1440 numa tela 4:3
+#else
+#define FB_W FB_MAX_W
+#endif
 #define FB_H 1080
 #define DATA      "/data/lume"
 #define ROMS_DIR  DATA "/roms"
@@ -1279,7 +1284,7 @@ static int srcPos256(int d, int dsize, int ssize, bool sharp) {
 // as threads auxiliares só leem.
 struct ScaleJob { const uint32_t* src; int cw, ch, dx, dy, dw, dh; uint32_t* fb; int fs; int smooth, scan; };
 static ScaleJob sj;
-static int xmap[FB_W], sx0[FB_W], sx1[FB_W]; static uint16_t swx[FB_W];
+static int xmap[FB_MAX_W], sx0[FB_MAX_W], sx1[FB_MAX_W]; static uint16_t swx[FB_MAX_W];
 static int ymap[FB_H], sy0[FB_H]; static uint16_t swy[FB_H]; static uint8_t ydark[FB_H];
 static int mapDw = -1, mapDh = -1, mapCw = -1, mapCh = -1, mapSmooth = -1, mapScan = -1;
 static void scaleMaps(const ScaleJob& j) {
@@ -1390,7 +1395,7 @@ static void scaleTo(const ConvBuf& c, uint32_t* fb, int fs, int bit) {
         scaleRows(sj, a, b, line, line + FB_W, line + 2 * FB_W);
         while (__atomic_load_n(&poolLeft, __ATOMIC_ACQUIRE) > 0) __builtin_ia32_pause();
     } else {
-        static uint32_t l0[FB_W], l1[FB_W], l2[FB_W];
+        static uint32_t l0[FB_MAX_W], l1[FB_MAX_W], l2[FB_MAX_W];
         scaleRows(sj, 0, dh, l0, l1, l2);
     }
     perfScale += SDL_GetPerformanceCounter() - t0;

@@ -480,7 +480,7 @@ static const char* const CH_HUD[] = {"Desligado", "FPS", "FPS e temperatura"};
 // Bartop (2026-12): som, resolução e formato da tela. Mudar qualquer um reabre o Lume (main.cpp, lume_linux_aplicar).
 static const char* const CH_SOM[] = {"P2 (placa-mãe)", "HDMI (TV)"};
 static const char* const CH_RES[] = {"Automática", "1920x1080", "1600x900", "1366x768", "1360x768", "1280x1024", "1280x720", "1024x768", "800x600"};
-static const char* const CH_FORMATO[] = {"Manter 16:9 (faixas pretas)", "Esticar na tela toda"};
+static const char* const CH_FORMATO[] = {"Automático", "Esticar na tela toda"};
 static const char* const CH_LIGA[] = {"Desligado", "Ligado"};
 #endif
 #ifdef LUME_LINUX
@@ -500,7 +500,7 @@ static Setting SETTINGS[] = {
 #ifdef LUME_LINUX
     {"som", "Saída de som", "P2 é a saída verde da placa-mãe (caixas de som ou receiver). HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
     {"tela_res", "Resolução da tela", "Automática acompanha o monitor. Se ele não aceitar a escolhida, volta à automática. O Lume reabre.", CH_RES, 9, 0},
-    {"tela_formato", "Formato do menu na tela", "Em tela 4:3 o menu fica com faixas pretas; Esticar ocupa a tela toda. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
+    {"tela_formato", "Formato do menu na tela", "Automático usa o menu 4:3 ou 16:9 conforme a tela, sem deformar. Esticar tira as faixas que sobrarem.", CH_FORMATO, 2, 0},
     {"remoto", "Acesso remoto pelo computador", "No computador, abra Conectar Bartop e autorize aqui na TV. Desligar esquece os autorizados.", CH_LIGA, 2, 1},
 #endif
 };
@@ -528,7 +528,11 @@ static const char* const CLOUD_HELP[NCLOUD] = {
 static char cloudVal[NCLOUD][160] = {"Não conectada", "Conecte a conta primeiro", "Cruz copia", "Cruz adiciona um link", "Procurando…"};
 #endif
 // 2.4.0: a coluna da direita começa com "Seu perfil" (linha 0); as linhas da nuvem vêm depois (linha r = nuvem r - 1).
+#ifdef LUME_LINUX
+#define NROWR (NCLOUD + 2)   // Bartop: a última linha é o Wi-Fi
+#else
 #define NROWR (NCLOUD + 1)
+#endif
 static const char* const PROFILE_HELP = "Cruz escolhe o seu avatar (o mesmo do Lume no computador). Apelido, idade e bio você muda no Lume do computador.";
 // Número que o app espera em LUME_ACT_CLOUD para cada linha da nuvem (ver lume_core.h). Na versão completa a
 // linha "Atualizações do Lume" é a 4ª, mas o app espera 5 (4 é "não perguntar de novo" do convite da conta):
@@ -544,6 +548,7 @@ static bool acctOn = false; static int acctBtn = 0;
 static bool updOn = false; static int updBtn = 0; static char updVer[32] = "", updNotes[620] = "";
 #ifdef LUME_LINUX
 static bool updReinicia = false; static char bartopVer[32] = "0.0.0";
+static char wifiLinha[160] = "Procurando…";   // texto da opção Wi-Fi (lume_wifi_ui_linha)
 static bool remOn = false; static int remBtn = 1; static char remNome[64] = "", remCod[8] = "";   // acesso remoto (lume_remote_prompt)
 #endif
 static int setIdx(const char* k) { for (int i = 0; i < NSET; i++) { const char *a = SETTINGS[i].key, *b = k; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; } return -1; }
@@ -658,21 +663,23 @@ static int actQ[64][2]; static int nAct = 0;                 // pedidos de açã
 static int dlSel = 0, dlScroll = 0;                          // foco na aba Downloads
 static bool actMenu = false; static int actSel = 0, actGame = -1, actOpts[4], nActOpts = 0; // menu de ações
 
-// Layout (1920x1080)
+// Layout: 1920x1080; no Bartop com tela 4:3 a altura é a mesma e a largura é 1440 (estreita()).
+static bool estreita() { return SW < 1700; }
+static int SX = 1512;                                   // painel "Selecionado": acompanha a borda direita (lume_init)
 static const int M = 64, TOP_H = 96, FOOT_Y = 1016;
 static const int GY = 270, GAP = 12;
 static int GX = 64;                                     // 124 nas abas com a barra A–Z (ela fica em x = 64)
 static const int RAIL_X = 18, RAIL_W = 42;   // 2.3.1: na beira esquerda, com folga até a grade
 static int CW = 131, CH = 175, COLS = 10, ROWS = 4;   // muda com "Tamanho dos ícones" (applyGrid)
 static void applyGrid() {
-    int v = settingVal("grid"), cols = v == 2 ? 6 : (v == 1 ? 8 : 10);
+    int v = settingVal("grid"), cols = v == 2 ? 6 : (v == 1 ? 8 : 10); if (estreita()) cols = v == 2 ? 4 : (v == 1 ? 5 : 7);
     bool rail = railTab(tab); GX = rail ? RAIL_X + RAIL_W + 30 : 64;
-    int gw = rail ? 1418 - (GX - 64) : 1448;   // com a barra: a grade termina antes do painel "Selecionado"
+    int gw = (rail ? SX - 94 - (GX - 64) : SX - 64);   // com a barra: a grade termina antes do painel "Selecionado"
     if (cols == 10 && !rail) { CW = 131; CH = 175; } else { CW = (gw - (cols - 1) * GAP) / cols; CH = CW * 4 / 3; }
     COLS = cols; ROWS = (1016 - 8 - GY + GAP) / (CH + GAP); if (ROWS < 1) ROWS = 1;
     focusFor = -1; dirty = true;
 }
-static const int SX = 1512, SY = 118, SWD = 344, SHT = 886;
+static const int SY = 118, SWD = 344, SHT = 886;
 
 static void toast(const char* a, const char* b = 0) { SB t; t.clear(); t.s(a); if (b) t.s(b); mcpy(toastMsg, t.b, t.n + 1); toastMs = 2600; }
 
@@ -1506,8 +1513,8 @@ static void drawTopBar() {
     // direita é o indicador de atividade; manter uma margem fixa evita que
     // "Configurações" encoste ou fique por baixo dele.
     // Cabeçalho fixo: o direcional nunca sobe até aqui; só L1/R1 trocam de aba.
-    int x = 330, navRight = SW - M - 290, gap = 26;
-    x += iconShoulder(x, 48, "L1", C_MUTED) + 22;
+    int x = estreita() ? 270 : 330, navRight = SW - M - (estreita() ? 150 : 290), gap = estreita() ? 20 : 26;
+    x += iconShoulder(x, 48, "L1", C_MUTED) + (estreita() ? 18 : 22);
     for (int ni = 0; ni < NAV_TAB_COUNT; ni++) {
         int i = navTabAt(ni);
         int count = i == TAB_DOWNLOADS ? queueActive() : cntTab[i];   // ensureCounts (acima)
@@ -1524,6 +1531,7 @@ static void drawTopBar() {
     int act = queueActive();
     if (syncMode == 2 && syncTotal > 0) { act = 1; sb.clear(); sb.s("Atualizando capas ").i(syncDone).s("/").i(syncTotal); }
     else { sb.clear(); if (act) sb.i(act).s(act == 1 ? " download" : " downloads"); else sb.s("Fila vazia"); }
+    if (estreita()) { sb.clear(); sb.i(queueActive()); }   // 4:3: só o ícone e o número
     int w = textW(LF_B15, sb.b) + 58, bx = SW - M - AV_HEAD - 16 - w;
     fillRound(bx, 31, w, 34, 17, rgba(255, 255, 255, 14)); strokeRound(bx, 31, w, 34, 17, 1.4f, act ? withA(C_CYAN, 140) : rgba(255, 255, 255, 40));
     iconDownload(bx + 22, 48, 16, act ? C_CYAN : C_MUTED); drawText(LF_B15, bx + 40, textYCenter(LF_B15, 31, 34), sb.b, C_TEXT);
@@ -1597,7 +1605,7 @@ static void drawFilterRow() {
     int limit;
     // Loja: seletor "Console: ..." entre os chips e o "Ordenar"
     SB cs; cs.clear(); cs.s("Console: ").s(consName(consSel)); int consW = hasConsSel() ? imin(textW(LF_B15, cs.b), 260) + 70 : 0;
-    const int sourceW = hasSourceSel() ? (tab == TAB_HOME ? 176 : 200) : 0, searchW = tab == TAB_HOME ? 250 : 300;
+    const int sourceW = hasSourceSel() ? (tab == TAB_HOME ? 176 : 200) : 0, searchW = tab == TAB_HOME || estreita() ? 250 : 300;
     { int right = GX + COLS * CW + (COLS - 1) * GAP; sb.clear(); sb.s("Ordenar: ").s(SORT_NAME[sortMode]); limit = right - searchW - 14 - (textW(LF_B15, sb.b) + 60) - 20 - (consW ? consW + 14 : 0) - (sourceW ? sourceW + 14 : 0); }
     if (tab == TAB_HOME) drawStoreChips(x, y, h, limit);
     else {
@@ -1777,7 +1785,8 @@ static void conLayout() {
     if (v == 0) { CON_COLS = 7; CON_GAP = 22; CON_H = 352; }
     else if (v == 1) { CON_COLS = 6; CON_GAP = 24; CON_H = 368; }
     else { CON_COLS = 5; CON_GAP = 26; CON_H = 376; }
-    CON_W = (1792 - (CON_COLS - 1) * CON_GAP) / CON_COLS;
+    if (estreita()) CON_COLS = v == 0 ? 5 : (v == 1 ? 4 : 3);
+    CON_W = (SW - 2 * M - (CON_COLS - 1) * CON_GAP) / CON_COLS;
 }
 // Foto do console reduzida para caber na caixa (guardada até o tamanho do card mudar).
 static const Img* conArt(int s, int bw, int bh) {
@@ -1920,30 +1929,30 @@ static void drawGames() {
     if (focusG >= 0) drawCard(focusG, focusX - 6, focusY - 8, CW + 12, CH + 16, true);
     if (nVis == 0 && ((lib && conLoading) || (tab == TAB_ROMS && romLoading))) {
         sb.clear(); sb.s("Carregando os jogos de ").s(PL_NAME[lib ? SYS_PL[libSys] : (filterSel ? filt[filterSel] : PL_RETRO0)]).s("\xE2\x80\xA6");
-        drawTextC(LF_B26, GX + 709, GY + 260, sb.b, C_TEXT);
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 260, sb.b, C_TEXT);
     } else if (nVis == 0 && tab == TAB_ROMS && filterSel == 0) {
-        drawTextC(LF_B26, GX + 680, GY + 220, LOJA_ROMS ? "A Loja ainda está vazia" : "Nenhuma ROM ainda", C_TEXT);
-        wrapText(LF_R17, GX + 230, GY + 270, LOJA_ROMS ? "Os jogos publicados no Lume Desktop aparecem aqui sozinhos. Confira se o Bartop está na internet." : romHint, C_SOFT, 900, 26, 8, true);
+        drawTextC(LF_B26, GX + 680 - (1920 - SW) / 2, GY + 220, LOJA_ROMS ? "A Loja ainda está vazia" : "Nenhuma ROM ainda", C_TEXT);
+        wrapText(LF_R17, GX + (estreita() ? 20 : 230), GY + 270, LOJA_ROMS ? "Os jogos publicados no Lume Desktop aparecem aqui sozinhos. Confira se o Bartop está na internet." : romHint, C_SOFT, 900, 26, 8, true);
     } else if (nVis == 0 && lib && filterSel == 0) {
-        drawTextC(LF_B26, GX + 709, GY + 220, "Sua biblioteca está vazia", C_TEXT);
-        wrapText(LF_R17, GX + 259, GY + 270, romHint, C_SOFT, 900, 26, 8, true);
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 220, "Sua biblioteca está vazia", C_TEXT);
+        wrapText(LF_R17, GX + (estreita() ? 20 : 259), GY + 270, romHint, C_SOFT, 900, 26, 8, true);
     } else if (nVis == 0 && searchQ[0] && !lib) {
-        drawTextC(LF_B26, GX + 709, GY + 300, "Nada encontrado com esse nome", C_TEXT);
-        drawTextC(LF_R17, GX + 709, GY + 344, "Aperte Quadrado e use Limpar para ver tudo de novo.", C_MUTED);
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 300, "Nada encontrado com esse nome", C_TEXT);
+        drawTextC(LF_R17, GX + 709 - (1920 - SW) / 2, GY + 344, "Aperte Quadrado e use Limpar para ver tudo de novo.", C_MUTED);
     } else if (nVis == 0 && tab == TAB_CONTENT && filterSel == 0) {
-        drawTextC(LF_B26, GX + 680, GY + 260, "Nada aqui ainda", C_TEXT);
-        wrapText(LF_R17, GX + 230, GY + 304, "O que você baixar pela Loja aparece aqui. As ROMs ficam na aba ROMs e os emuladores na aba Emuladores.", C_SOFT, 900, 26, 4, true);
+        drawTextC(LF_B26, GX + 680 - (1920 - SW) / 2, GY + 260, "Nada aqui ainda", C_TEXT);
+        wrapText(LF_R17, GX + (estreita() ? 20 : 230), GY + 304, "O que você baixar pela Loja aparece aqui. As ROMs ficam na aba ROMs e os emuladores na aba Emuladores.", C_SOFT, 900, 26, 4, true);
     } else if (nVis == 0 && tab == TAB_HOME && storeSec() == SEC_GAMES && jogoSel > 0 && jogoSel < NJOGO) {
         sb.clear(); sb.s("Ainda n\xC3\xA3o h\xC3\xA1 itens de ").s(JOGO_NAME[jogoSel]);
-        drawTextC(LF_B26, GX + 709, GY + 300, sb.b, C_TEXT);
-        drawTextC(LF_R17, GX + 709, GY + 344, "Suba com o direcional e escolha outro console.", C_MUTED);
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 300, sb.b, C_TEXT);
+        drawTextC(LF_R17, GX + 709 - (1920 - SW) / 2, GY + 344, "Suba com o direcional e escolha outro console.", C_MUTED);
     } else if (nVis == 0 && tab == TAB_HOME && storeSec() == SEC_COMP) {
-        drawTextC(LF_B26, GX + 709, GY + 300, "Nenhum compactado na Loja ainda", C_TEXT);
-        drawTextC(LF_R17, GX + 709, GY + 344, "Quando houver, o Lume baixa o .zip ou .7z, extrai aqui no PS4 e o PKG fica pronto para instalar.", C_MUTED);
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 300, "Nenhum compactado na Loja ainda", C_TEXT);
+        drawTextC(LF_R17, GX + 709 - (1920 - SW) / 2, GY + 344, "Quando houver, o Lume baixa o .zip ou .7z, extrai aqui no PS4 e o PKG fica pronto para instalar.", C_MUTED);
     } else if (nVis == 0 && tab == TAB_HOME && storeSec() == SEC_ROMS && NCONS <= 1) {
-        drawTextC(LF_B26, GX + 709, GY + 300, "Nenhuma lista de ROMs ainda", C_TEXT);
-        drawTextC(LF_R17, GX + 709, GY + 344, "Adicione uma em Configura\xC3\xA7\xC3\xB5" "es > Listas de ROMs.", C_MUTED);
-    } else if (nVis == 0) { drawTextC(LF_B26, GX + 709, GY + 300, "Nada encontrado", C_TEXT); drawTextC(LF_R17, GX + 709, GY + 344, "Suba com o direcional e troque a se\xC3\xA7\xC3\xA3o.", C_MUTED); }
+        drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 300, "Nenhuma lista de ROMs ainda", C_TEXT);
+        drawTextC(LF_R17, GX + 709 - (1920 - SW) / 2, GY + 344, "Adicione uma em Configura\xC3\xA7\xC3\xB5" "es > Listas de ROMs.", C_MUTED);
+    } else if (nVis == 0) { drawTextC(LF_B26, GX + 709 - (1920 - SW) / 2, GY + 300, "Nada encontrado", C_TEXT); drawTextC(LF_R17, GX + 709 - (1920 - SW) / 2, GY + 344, "Suba com o direcional e troque a se\xC3\xA7\xC3\xA3o.", C_MUTED); }
     if (letterFlashMs > 0 && railTab(tab) && !kbOn) { // letra grande ao pular com L2/R2
         char s2[2] = {(char)(letterFlash ? 'A' + letterFlash - 1 : '#'), 0};
         int bw = 150, bx = GX + (COLS * CW + (COLS - 1) * GAP - bw) / 2, by = GY + 220;
@@ -1997,7 +2006,7 @@ static void drawDownloads() {
     int tx = drawText(LF_B46, M, 142, "Downloads", C_TEXT);
     { int np = 0, nr = 0; for (int i = 0; i < nQueue; i++) { if (games[queue[i].game].romDl) nr++; else np++; }
       sb.clear(); sb.s("Fila de PKG: ").i(np).s(" (/user/data/pkg)  \xE2\x80\xA2  Fila de ROMs: ").i(nr).s(" (/data/lume/roms/<console>)");
-      drawText(LF_R17, tx + 26, 166, sb.b, C_MUTED); }
+      drawTextFit(LF_R17, tx + 26, 166, sb.b, C_MUTED, SW - M - tx - 26); }
     if (!nQueue) { drawText(LF_R20, M, 250, "Nada baixado ainda. Na aba Loja, escolha um item e aperte Triângulo.", C_MUTED); return; }
     int ord[256]; int n = dlOrder(ord);
     if (dlSel >= n) dlSel = n - 1; if (dlSel < 0) dlSel = 0;
@@ -2046,7 +2055,7 @@ static void drawSettings() {
     drawText(LF_B17, M, 120, "PREFERÊNCIAS", C_CYAN, -1, 2);
     drawText(LF_B46, M, 142, "Configurações", C_TEXT);
     // opções editáveis (Cruz muda o valor; esquerda/direita trocam de coluna)
-    int w = 980, y = 222;
+    int w = estreita() ? 720 : 980, y = 222;
     const int lh = LUME_LINUX_OU(52, 56), passo = LUME_LINUX_OU(58, 64);   // Bartop: 4 opções a mais
 #ifdef LUME_LINUX
     drawText(LF_B13, M, y, "JOGOS, TELA E SOM", C_MUTED, -1, 2); y += 26;
@@ -2065,12 +2074,15 @@ static void drawSettings() {
         if (foc) iconCross(vx - 22, y + lh / 2, 12, rgba(120, 170, 255));
         y += passo;
     }
-    if (zone == Z_LIST) drawTextFit(LF_R15, M + 4, y + 2, setSel < NSET ? SETTINGS[setSel].help : (setSel == NSET ? PROFILE_HELP : CLOUD_HELP[setSel - NSET - 1]), C_SOFT, w);
-    y += 28;
+    if (zone == Z_LIST) {
+        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
+        if (estreita()) wrapText(LF_R15, M + 4, y + 2, aj, C_SOFT, w, 21, 2, true); else drawTextFit(LF_R15, M + 4, y + 2, aj, C_SOFT, w);
+    }
+    y += estreita() ? 52 : 28;
     // informações (só leitura)
 #ifdef LUME_LINUX
     // Bartop: 3 opções a mais (som, resolução, formato); só o essencial aqui para caber na tela
-    drawText(LF_B13, M, y, "PASTAS NO BARTOP", C_MUTED, -1, 2); y += 30;
+    if (!estreita()) { drawText(LF_B13, M, y, "PASTAS NO BARTOP", C_MUTED, -1, 2); y += 30; }
     const int nk = 2;
     const char* k[nk] = {"Seus jogos (ROMs)", "Sobre"};
     SB sobre; sobre.clear(); sobre.s("Lume Bartop ").s(bartopVer).s("  •  cores libretro");
@@ -2086,9 +2098,9 @@ static void drawSettings() {
     const char* k[nk] = {"Seus jogos (ROMs)", "Jogos na rede", "BIOS (opcional)", "Saves e estados", "Listas de ROMs", "Pasta dos PKG", "Sobre"};
     const char* v[nk] = {"/data/lume/roms/<console> (nomes do Batocera/RetroBat)  ou  lume/roms no pendrive", "/data/lume-retro/rede.txt (servidor: endereço local, externo, senha)", "/data/lume/bios", "/data/lume/saves  e  /data/lume/states", "/data/lume-retro/listas-roms.txt (links)  ou  /data/lume-retro/listas/*.json", "/user/data/pkg (Package Installer do GoldHEN)", "Lume Games " LUME_VERSION_STR " para PS4  \xE2\x80\xA2  cores libretro"};
 #endif
-    for (int i = 0; i < nk; i++) { drawText(LF_B15, M, y, k[i], C_SOFT); drawTextFit(LF_R15, M + 280, y, v[i], C_MUTED, w - 280); y += 28; }
+    for (int i = 0; i < nk; i++) { const int kx = estreita() ? 190 : 280; drawText(LF_B15, M, y, k[i], C_SOFT); drawTextFit(LF_R15, M + kx, y, v[i], C_MUTED, w - kx); y += 28; }
     // lado direito: ajuda dos controles no jogo
-    int hx = M + w + 44, hy = 222, cw = SW - M - hx;
+    int hx = M + w + (estreita() ? 32 : 44), hy = 222, cw = SW - M - hx;
     drawText(LF_B13, hx, hy, LUME_CLEAN_BUILD ? "CONTA LUME E NUVEM" : "CONTA LUME, NUVEM E LISTAS", C_MUTED, -1, 2); hy += 26;
     for (int r = 0; r < NROWR; r++) {
         bool foc = zone == Z_LIST && setSel == NSET + r;
@@ -2106,9 +2118,10 @@ static void drawSettings() {
             hy += 64; continue;
         }
         int i = r - 1;
-        int lw = textW(LF_B17, CLOUD_LABEL[i]);
-        drawText(LF_B17, hx + 20, textYCenter(LF_B17, hy, 56), CLOUD_LABEL[i], C_TEXT);
-        int maxV = cw - lw - 80; const char* v = ellipsize(LF_B15, cloudVal[i], -1, maxV - 32);
+        const char *rot = LUME_LINUX_OU(i >= NCLOUD ? "Wi-Fi" : CLOUD_LABEL[i], CLOUD_LABEL[i]), *val = LUME_LINUX_OU(i >= NCLOUD ? wifiLinha : cloudVal[i], cloudVal[i]);
+        int lw = textW(LF_B17, rot);
+        drawText(LF_B17, hx + 20, textYCenter(LF_B17, hy, 56), rot, C_TEXT);
+        int maxV = cw - lw - 80; const char* v = ellipsize(LF_B15, val, -1, maxV - 32);
         int vw = textW(LF_B15, v) + 28, vx = hx + cw - 18 - vw;
         fillRound(vx, hy + 10, vw, 36, 18, foc ? withA(C_CYAN, 50) : rgba(255, 255, 255, 14));
         drawTextC(LF_B15, vx + vw / 2, textYCenter(LF_B15, hy + 10, 36), v, foc ? C_TEXT : C_SOFT);
@@ -2124,7 +2137,7 @@ static void drawModal() {
     fillRect(0, 0, SW, SH, rgba(3, 4, 14, 196));
     int g = modalGameIndex(); if (g < 0 || g >= nGames) return; const Game& G = games[g];
     int variants = groupSize(g);
-    int mx = 360, my = variants > 1 ? 150 : 220, mw = 1200, mh = variants > 1 ? 720 : 500;
+    int mx = (SW - 1200) / 2, my = variants > 1 ? 150 : 220, mw = 1200, mh = variants > 1 ? 720 : 500;
     glowRound(mx, my, mw, mh, 26, 60, rgba(132, 92, 255, 60));
     fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 250), rgba(13, 13, 36, 250));
     strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
@@ -2366,7 +2379,7 @@ static void drawCommunity() {
         return;
     }
     // salas à esquerda
-    int lw = 560, lx = M; commPainel(lx, top, lw, bot - top);
+    int lw = estreita() ? 440 : 560, lx = M; commPainel(lx, top, lw, bot - top);
     if (commSel >= nCommSalas) commSel = nCommSalas ? nCommSalas - 1 : 0;
     int rowH = 86, vis = (bot - top - 24) / rowH, ini = commSel >= vis ? commSel - vis + 1 : 0;
     if (!nCommSalas) drawText(LF_R17, lx + 28, top + 30, commAviso[0] ? commAviso : "Nenhuma sala ainda.", C_MUTED);
@@ -2402,13 +2415,121 @@ static void drawCommunity() {
         wrapText(LF_R17, mx + 34, y + 36, m.texto, C_SOFT, tw - 24, 27, 6, true);
     }
 }
+#ifdef LUME_LINUX
+// ---------------------------------------------------------------- Wi-Fi (Configurações > Wi-Fi)
+// As redes vêm prontas do app (linux/app/compat/lume_wifi.cpp); aqui só a lista, o teclado da senha e o controle.
+enum { WIFI_MAX = 40, WIFI_SENHA = 64 };
+struct WifiRede { char id[200], nome[100]; int forca, senha, salva, ligada; };
+static WifiRede wifiRedes[WIFI_MAX]; static int nWifi = 0;
+static bool wifiOn = false, wifiTeclado = false, wifiOcupado = false;
+static int wifiSel = 0, wifiPag = 0, wifiRow = 1, wifiCol = 0;
+static char wifiAviso[200] = "", wifiSenha[WIFI_SENHA + 1] = "", wifiId[200] = "", wifiNome[100] = "";
+static const char* const WIFI_TECLAS[3][4] = {
+    {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm_.@"},
+    {"1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM_.@"},
+    {"1234567890", "!\"#$%&'()*", "+,/:;<=>?[", "\\]^`{|}~-_"}};
+static const char* wifiEspecial(int k) { return k == 0 ? (wifiPag == 1 ? "abc" : "ABC") : k == 1 ? (wifiPag == 2 ? "abc" : "#+=") : k == 2 ? "Espaço" : k == 3 ? "Apagar" : "Conectar"; }
+static void wifiAbrir() { wifiOn = true; wifiTeclado = false; wifiSel = 0; nWifi = 0; wifiOcupado = true; scpy(wifiAviso, sizeof wifiAviso, "Procurando redes…"); pushAction(LUME_ACT_WIFI, 0); }
+static void wifiConectar() {
+    if (wifiTeclado && slen(wifiSenha) < 8) { toast("A senha do Wi-Fi tem pelo menos 8 caracteres"); return; }
+    wifiTeclado = false; wifiOcupado = true;
+    SB t; t.clear(); t.s("Conectando em ").s(wifiNome).s("…"); scpy(wifiAviso, sizeof wifiAviso, t.b);
+    pushAction(LUME_ACT_WIFI, 1);
+}
+static void wifiTecla(char c) { int n = slen(wifiSenha); if (n < WIFI_SENHA - 1) { wifiSenha[n] = c; wifiSenha[n + 1] = 0; } }
+static void wifiPress(int b) {
+    if (wifiTeclado) {
+        if (b == LB_CIRCLE) { wifiTeclado = false; wifiSenha[0] = 0; }
+        else if (b == LB_OPTIONS) wifiConectar();
+        else if (b == LB_SQUARE) { int n = slen(wifiSenha); if (n) wifiSenha[n - 1] = 0; }
+        else if (b == LB_L1 || b == LB_TRIANGLE) wifiPag = wifiPag == 1 ? 0 : 1;
+        else if (b == LB_R1) wifiPag = wifiPag == 2 ? 0 : 2;
+        else if (b == LB_UP) { if (wifiRow > 0) wifiRow--; }
+        else if (b == LB_DOWN) { if (wifiRow < 4) wifiRow++; }
+        else if (b == LB_LEFT) wifiCol = wifiRow == 4 ? (wifiCol / 2 + 4) % 5 * 2 : (wifiCol + 9) % 10;
+        else if (b == LB_RIGHT) wifiCol = wifiRow == 4 ? (wifiCol / 2 + 1) % 5 * 2 : (wifiCol + 1) % 10;
+        else if (b == LB_CROSS) {
+            if (wifiRow < 4) { wifiTecla(WIFI_TECLAS[wifiPag][wifiRow][wifiCol]); return; }
+            switch (wifiCol / 2) {
+                case 0: wifiPag = wifiPag == 1 ? 0 : 1; break;
+                case 1: wifiPag = wifiPag == 2 ? 0 : 2; break;
+                case 2: wifiTecla(' '); break;
+                case 3: { int n = slen(wifiSenha); if (n) wifiSenha[n - 1] = 0; } break;
+                default: wifiConectar();
+            }
+        }
+        return;
+    }
+    if (b == LB_CIRCLE) { wifiOn = false; pushAction(LUME_ACT_WIFI, 3); return; }
+    if (b == LB_UP) { if (wifiSel > 0) wifiSel--; return; }
+    if (b == LB_DOWN) { if (wifiSel < nWifi - 1) wifiSel++; return; }
+    if (wifiOcupado) return;   // procurando ou conectando: espera o resultado
+    if (b == LB_SQUARE) { wifiOcupado = true; scpy(wifiAviso, sizeof wifiAviso, "Procurando redes…"); pushAction(LUME_ACT_WIFI, 0); return; }
+    if (!nWifi) return;
+    const WifiRede& r = wifiRedes[wifiSel];
+    if (b != LB_CROSS && b != LB_TRIANGLE) return;
+    scpy(wifiId, sizeof wifiId, r.id); scpy(wifiNome, sizeof wifiNome, r.nome); wifiSenha[0] = 0;
+    if (b == LB_TRIANGLE) { if (r.salva) { wifiOcupado = true; scpy(wifiAviso, sizeof wifiAviso, "Esquecendo a rede…"); pushAction(LUME_ACT_WIFI, 2); } return; }
+    if (r.ligada) { toast("Já conectado nesta rede"); return; }
+    if (r.senha == 2) { toast("Esta rede pede usuário ou usa proteção antiga: não dá para usar aqui"); return; }
+    if (r.senha && !r.salva) { wifiTeclado = true; wifiPag = 0; wifiRow = 1; wifiCol = 0; return; }
+    wifiConectar();
+}
+static void iconWifi(int x, int y, int forca, Col c) {   // quatro barrinhas
+    for (int i = 0; i < 4; i++) { int h = 8 + i * 6; fillRound(x + i * 9, y + 26 - h, 6, h, 2, forca > i * 25 ? c : rgba(255, 255, 255, 40)); }
+}
+static void drawWifi() {
+    const int mw = 1120, mh = 780, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10, x = mx + 56, w = mw - 112; int y = my + 44;
+    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
+    glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
+    fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
+    strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+    drawText(LF_B13, x, y, "WI-FI", C_CYAN, -1, 2); y += 26;
+    if (wifiTeclado) {
+        SB t; t.clear(); t.s("Senha de ").s(wifiNome); drawTextFit(LF_B30, x, y, t.b, C_TEXT, w); y += 62;
+        fillRound(x, y, w, 72, 20, rgba(0, 0, 0, 90)); strokeRound(x, y, w, 72, 20, 2, C_CYAN);
+        const char* v = wifiSenha; while (*v && textW(LF_B26, v) > w - 70) v++;
+        int tx = x + 28;
+        if (*v) tx = drawText(LF_B26, tx, textYCenter(LF_B26, y, 72), v, C_TEXT); else drawText(LF_R20, tx, textYCenter(LF_R20, y, 72), "Digite a senha (maiúsculas e minúsculas fazem diferença)", C_MUTED);
+        if (*v) fillRect(tx + 4, y + 20, 3, 32, C_CYAN);
+        y += 96;
+        const int g = 10, kw = (w - 9 * g) / 10, kh = 72;
+        for (int r = 0; r < 5; r++, y += kh + g) for (int k = 0; k < (r < 4 ? 10 : 5); k++) {
+            int c = r < 4 ? k : k * 2, kx = x + c * (kw + g), tw = r < 4 ? kw : kw * 2 + g; bool foc = wifiRow == r && (r < 4 ? wifiCol == k : wifiCol / 2 == k);
+            if (foc) { glowRound(kx, y, tw, kh, 14, 14, rgba(38, 228, 245, 110)); fillRoundH(kx, y, tw, kh, 14, C_CYAN, rgba(110, 170, 255)); }
+            else { fillRound(kx, y, tw, kh, 14, r == 4 && k == 4 ? rgba(38, 228, 245, 46) : rgba(255, 255, 255, 16)); strokeRound(kx, y, tw, kh, 14, 1.3f, rgba(255, 255, 255, 50)); }
+            char s2[2] = {r < 4 ? WIFI_TECLAS[wifiPag][r][k] : (char)0, 0};
+            if (r < 4) drawTextC(LF_B26, kx + tw / 2, textYCenter(LF_B26, y, kh), s2, foc ? C_INK : C_TEXT);
+            else drawTextC(LF_B20, kx + tw / 2, textYCenter(LF_B20, y, kh), wifiEspecial(k), foc ? C_INK : C_TEXT);
+        }
+        return;
+    }
+    drawText(LF_B30, x, y, "Escolha a sua rede", C_TEXT); y += 48;
+    drawTextFit(LF_R20, x, y, wifiAviso, wifiOcupado ? C_CYAN : C_SOFT, w); y += 44;
+    if (wifiSel >= nWifi) wifiSel = nWifi ? nWifi - 1 : 0;
+    const int lh = 70, vis = 7, ini = wifiSel >= vis ? wifiSel - vis + 1 : 0;
+    for (int i = ini; i < nWifi && i < ini + vis; i++, y += lh + 10) {
+        const WifiRede& r = wifiRedes[i]; bool foc = i == wifiSel;
+        if (foc) glowRound(x, y, w, lh, 16, 18, rgba(38, 228, 245, 80));
+        fillRound(x, y, w, lh, 16, foc ? rgba(38, 228, 245, 40) : rgba(255, 255, 255, 12)); strokeRound(x, y, w, lh, 16, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 40));
+        iconWifi(x + 26, y + 22, r.forca, r.ligada ? C_GREEN : C_CYAN);
+        const char* e = r.ligada ? "Conectado" : r.salva ? "Salva" : r.senha == 2 ? "Não compatível" : r.senha ? "Com senha" : "Aberta";
+        drawTextR(LF_B17, x + w - 26, textYCenter(LF_B17, y, lh), e, r.ligada ? C_GREEN : C_MUTED);
+        drawTextFit(LF_B22, x + 84, textYCenter(LF_B22, y, lh), r.nome, C_TEXT, w - 84 - 50 - textW(LF_B17, e));
+    }
+    if (nWifi > vis) { SB t; t.clear(); t.i(wifiSel + 1).s(" de ").i(nWifi); drawTextR(LF_R15, x + w, my + 52, t.b, C_MUTED); }
+}
+#endif
 static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
-    if (pairOn) { hint(x, cy, 1, "Cancelar"); }
-    else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
 #ifdef LUME_LINUX
-    else if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+    if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+    else if (wifiOn && wifiTeclado) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Maiúsculas"); hint(x, cy, 6, "Conectar"); hint(x, cy, 1, "Voltar"); }
+    else if (wifiOn) { if (nWifi) hint(x, cy, 0, "Conectar"); hint(x, cy, 2, "Procurar de novo"); if (nWifi && wifiSel < nWifi && wifiRedes[wifiSel].salva) hint(x, cy, 3, "Esquecer"); hint(x, cy, 1, "Fechar"); }
+    else
 #endif
+    if (pairOn) { hint(x, cy, 1, "Cancelar"); }
+    else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); if (LUME_LINUX_OU(true, false)) hint(x, cy, 3, "Wi-Fi"); }
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
     else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
@@ -2433,7 +2554,7 @@ static void drawFooter() {
     else { hint(x, cy, 7, "Abas"); }
 #ifdef LUME_LINUX
     SB rod; rod.clear(); rod.s("Lume Bartop ").s(bartopVer).s(tab == TAB_LIB ? "  •  modo emulador" : "  •  homebrew e emuladores");
-    drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), rod.b, C_DIM);
+    if (x < SW - M - textW(LF_R13, rod.b)) drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), rod.b, C_DIM);   // 4:3: só quando sobra lugar
 #else
     drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), tab == TAB_LIB ? "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  modo emulador" : "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  homebrew e emuladores", C_DIM);
 #endif
@@ -2473,11 +2594,11 @@ static void drawSync() {
 }
 
 static void drawToast() {
-    int w = textW(LF_B17, toastMsg) + 72, h = 54, x = (SW - w) / 2, y = FOOT_Y - 84;
+    int w = imin(textW(LF_B17, toastMsg) + 72, SW - 40), h = 54, x = (SW - w) / 2, y = FOOT_Y - 84;
     glowRound(x, y, w, h, 27, 26, rgba(0, 0, 0, 160));
     fillRound(x, y, w, h, 27, rgba(24, 26, 64, 245)); strokeRound(x, y, w, h, 27, 2, C_CYAN);
     iconCheck(x + 30, y + h / 2, 14, C_CYAN);
-    drawText(LF_B17, x + 50, textYCenter(LF_B17, y, h), toastMsg, C_TEXT);
+    drawTextFit(LF_B17, x + 50, textYCenter(LF_B17, y, h), toastMsg, C_TEXT, w - 66);
 }
 
 // ---------------------------------------------------------------- entrada
@@ -2548,6 +2669,10 @@ static void press(int b) {
 #endif
     if (syncMode == 1) { if (b == LB_CIRCLE) syncReq = 1; return; }
     if (syncMode == 3) { if (b == LB_CROSS) syncReq = 2; else if (b == LB_CIRCLE) syncReq = 1; return; }
+#ifdef LUME_LINUX
+    if (wifiOn) { wifiPress(b); return; }
+    if (acctOn && !pairOn && b == LB_TRIANGLE) { wifiAbrir(); return; }   // sem internet não dá para entrar na conta: o Wi-Fi abre daqui
+#endif
     if (pairOn) { if (b == LB_CIRCLE) { pairOn = false; pushAction(LUME_ACT_PAIR_CANCEL, 0); } return; }
     if (acctOn) { // conta obrigatória: Cruz inicia o pareamento; não há opção de ignorar
         if (b == LB_CROSS) { acctOn = false; pushAction(LUME_ACT_CLOUD, 0); }
@@ -2619,6 +2744,9 @@ static void press(int b) {
             if (b == LB_CROSS && !profLinked) pushAction(LUME_ACT_CLOUD, 0);
             else if (b == LB_CROSS) { avOn = true; avSel = profAvatar >= 0 && profAvatar < LUME_AVATAR_MAX ? profAvatar : 0; }
         }
+#ifdef LUME_LINUX
+        else if (right && row == NCLOUD + 1) { if (b == LB_CROSS) wifiAbrir(); }
+#endif
         else if (right) { if (b == LB_CROSS) pushAction(LUME_ACT_CLOUD, cloudGameOf(row - 1)); }
         else if (b == LB_CROSS || b == LB_TRIANGLE) {
             Setting& S = SETTINGS[setSel]; S.value = (S.value + (b == LB_TRIANGLE ? S.n - 1 : 1)) % S.n; settingsDirty = true;
@@ -3147,7 +3275,7 @@ static void feedScanVisitor(FeedItem& it, void* c) {
 extern "C" {
 
 void lume_init(int w, int h) {
-    SW = w; SH = h; FB = (u32*)lume_alloc((size_t)w * h * 4); BG = (u32*)lume_alloc((size_t)w * h * 4);
+    SW = w; SH = h; SX = w - 408; FB = (u32*)lume_alloc((size_t)w * h * 4); BG = (u32*)lume_alloc((size_t)w * h * 4);
     BG_SIDE = (u32*)lume_alloc((size_t)w * h * 4);   // sem memória: segue desenhando o painel a cada quadro
     for (int i = 0; i < 8; i++) homeFor[i] = -1;
     buildBackground(); buildSideBackground(); applyGrid(); dirty = true;
@@ -3684,7 +3812,7 @@ void lume_draw_loading(const char* title, const char* sub) {
     int cx = SW / 2;
     if (logo.px) drawImg(logo, cx - 26, 380, 12);
     drawTextC(LF_B17, cx, 456, "CARREGANDO", C_CYAN, 3);
-    drawTextC(LF_B46, cx, 490, ellipsize(LF_B46, title ? title : "", -1, 1500), C_TEXT);
+    drawTextC(LF_B46, cx, 490, ellipsize(LF_B46, title ? title : "", -1, SW - 420), C_TEXT);
     if (sub && *sub) drawTextC(LF_R20, cx, 566, sub, C_SOFT);
 }
 
@@ -3732,7 +3860,7 @@ void lume_draw_osd(const char* text) {
 // Tela "conectar à conta Lume": QR code + endereço + código (o PS4 não precisa digitar senha).
 static void drawPair() {
     fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
-    int mx = 300, my = 190, mw = 1320, mh = 680;
+    int mw = 1320, mh = 680, mx = (SW - mw) / 2, my = 190;
     glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
     fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
     strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
@@ -3784,6 +3912,9 @@ static void drawAccount() {
     fillRoundH(x, by, b1w, 62, 31, acctBtn == 0 ? C_CYAN : rgba(60, 70, 120), acctBtn == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
     iconCross(x + 34, by + 31, 13, acctBtn == 0 ? C_INK : C_SOFT);
     drawText(LF_B20, x + 60, textYCenter(LF_B20, by, 62), l1, acctBtn == 0 ? C_INK : C_TEXT);
+    #ifdef LUME_LINUX
+    { int hx = x + b1w + 40; hint(hx, by + 31, 3, "Sem internet? Conectar no Wi-Fi"); }
+#endif
     drawTextFit(LF_R15, x, by + 82, "Depois, \xC3\xA9 s\xC3\xB3 ir em Configura\xC3\xA7\xC3\xB5""es > Conta Lume. O Lume nunca pede sua senha na tela do PS4.", C_MUTED, w);
 }
 
@@ -3861,6 +3992,21 @@ int lume_comm_ui_visible(void) { return tab == TAB_COMM; }
 int lume_comm_ui_room_open(void) { return commAberta; }
 const char* lume_comm_ui_text(void) { return commEnviar; }
 
+#ifdef LUME_LINUX
+int lume_screen_width(void) { return SW; }
+// Wi-Fi: dados vindos de lume_wifi.cpp
+void lume_wifi_ui_linha(const char* t) { if (!sameTxt(wifiLinha, t)) { copyTxt(wifiLinha, sizeof wifiLinha, t); if (tab == TAB_SETTINGS) dirty = true; } }
+void lume_wifi_ui_comeco(void) { nWifi = 0; }
+void lume_wifi_ui_rede(const char* id, const char* nome, int forca, int senha, int salva, int ligada) {
+    if (nWifi >= WIFI_MAX) return; WifiRede& r = wifiRedes[nWifi++];
+    copyTxt(r.id, sizeof r.id, id); copyTxt(r.nome, sizeof r.nome, nome); r.forca = forca; r.senha = senha; r.salva = salva; r.ligada = ligada;
+}
+void lume_wifi_ui_pronto(const char* aviso) { wifiOcupado = false; copyTxt(wifiAviso, sizeof wifiAviso, aviso); if (wifiOn) dirty = true; }
+const char* lume_wifi_ui_id(void) { return wifiId; }
+const char* lume_wifi_ui_nome(void) { return wifiNome; }
+const char* lume_wifi_ui_senha(void) { return wifiSenha; }
+int lume_wifi_ui_aberta(void) { return wifiOn; }
+#endif
 uint32_t* lume_render(void) {
     clipReset();
     sideInBg = BG_SIDE && railTab(tab) && syncMode != 1 && syncMode != 3;
@@ -3877,6 +4023,7 @@ uint32_t* lume_render(void) {
     if (acctOn && !pairOn) drawAccount();
     if (pairOn) drawPair();
 #ifdef LUME_LINUX
+    if (wifiOn) { drawWifi(); drawFooter(); }
     if (remOn) drawRemote();
 #endif
     if (toastMs > 0) drawToast();

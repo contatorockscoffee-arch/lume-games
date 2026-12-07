@@ -1,0 +1,13 @@
+lista: wifi_aabbccddeeff_5072616361_managed_none|80|0|0|0|Praça;wifi_aabbccddeeff_43617361_managed_psk|55|1|0|0|Casa da Praia;wifi_aabbccddeeff_456d7072_managed_ieee8021x|20|2|0|0|Empr;
+estado: livre
+senha errada: 2 guardou=0
+senha certa: 0 dono=600
+estado: ligada Casa da Praia
+lista: wifi_aabbccddeeff_43617361_managed_psk|55|1|1|1|Casa da Praia
+sem resposta: 4
+rede inválida
+id estranho: 3
+sumiu: 3
+esqueceu: 0 config wifi_aabbccddeeff_43617361_managed_psk --remove
+0
+sem placa: 1 sem-placa

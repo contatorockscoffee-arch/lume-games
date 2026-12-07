@@ -100,7 +100,7 @@ jobs:
           for f in app0/lume app0/assets/fonts app0/sce_module/lume_pcsx_rearmed.prx app0/sce_module/lume_snes9x2010.prx \
                    usr/lib/libSDL2-2.0.so.0 usr/bin/lume-instalar-ssd etc/init.d/S95lume app0/lume-medir app0/lume-trocar usr/bin/lume-botao usr/bin/lume-atualizar-sistema \
                    usr/bin/lume-atualizacao etc/init.d/S00lume-atualizacao etc/lume-versao \
-                   usr/bin/bluetoothctl lib/firmware/rtw88/rtw8822b_fw.bin lib/firmware/rtl_bt/rtl8822b_fw.bin; do
+                   usr/bin/lume-wifi usr/bin/connmanctl usr/sbin/wpa_supplicant usr/bin/bluetoothctl lib/firmware/rtw88/rtw8822b_fw.bin lib/firmware/rtl_bt/rtl8822b_fw.bin; do
             test -e "$out/target/$f" || { echo "faltou no sistema: /$f"; exit 1; }
           done
           # nada de AVX (o Pentium G2030 não tem): no Lume e nos cores. Os cores são conferidos na cópia SEM strip
