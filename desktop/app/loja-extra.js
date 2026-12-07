@@ -91,15 +91,24 @@
   // novo, a cada abertura, capas que já vinham no app. Os itens "gerada" o workflow das capas já procurou nas mesmas fontes.
   let abriu,packPronto=new Promise(ok=>{abriu=ok});                // até a primeira leitura, quem espera fica esperando
   const reloadPack=()=>packPronto=lerPacote();
+  // a lista de jogos pode chegar depois da leitura: "lidas" são as chaves já conferidas no pacote, e sem conferir não há busca
+  let lidas=new Set(),leitura=0;
+  const semLer=d=>Boolean(window.desktop.capasLookup&&d.specKey&&!lidas.has(d.specKey));
+  async function pacoteEmDia(){
+    await packPronto;
+    for(let i=0;i<5&&items().some(x=>semLer(describe(x)));i++)await reloadPack();
+  }
   async function lerPacote(){
+    const vez=++leitura;
     try{packState=await window.desktop.capasPacoteEstado()||packState}catch{}
     if(!window.desktop.capasLookup)return;
     const keys=[...new Set(items().map(i=>describe(i).specKey).filter(Boolean))];
-    const next=new Map();
+    const next=new Map(),ok=new Set();
     for(let i=0;i<keys.length;i+=2000){
-      try{const part=await window.desktop.capasLookup(keys.slice(i,i+2000));for(const [k,v] of Object.entries(part||{}))next.set(k,v)}catch{}
+      try{const part=await window.desktop.capasLookup(keys.slice(i,i+2000));for(const [k,v] of Object.entries(part||{}))next.set(k,v);for(const k of keys.slice(i,i+2000))ok.add(k)}catch{}
     }
-    packMap=next;
+    if(vez!==leitura)return packPronto;                            // começou outra leitura, mais nova: vale a dela
+    packMap=next;lidas=ok;
     if(typeof render==='function')render();
     paintSettings();
   }
@@ -152,6 +161,7 @@
       if(!isMissing(item))continue;
       const d=describe(item);
       if(!d.loja||!d.coverKey||known.has(d.coverKey)||seen.has(d.coverKey))continue;
+      if(semLer(d))continue;
       const pk=packMap.get(d.specKey);if(pk&&(pk!=='gerada'||!force))continue;
       seen.add(d.coverKey);
       const fileBase=d.file?.name?d.file.name.replace(/(?:\.part\d+\.rar|\.(?:zip|7z)\.\d+)$/i,'').replace(EXT,''):'';
@@ -161,7 +171,7 @@
   }
   async function fillCovers(force=false){
     if(usePacote())return {total:0,pacote:true};
-    await packPronto;
+    await pacoteEmDia();
     const list=missingList(force);
     if(!list.length&&!force){paintSettings();return {total:0}}
     try{return await window.desktop.lojaCoversFill(list,{force})}catch{return {total:0}}
@@ -294,5 +304,5 @@
     setInterval(()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}},5000);
   })();
   document.getElementById('settingsDialog')?.addEventListener('focusin',()=>{mountSettings();paintSettings()});
-  window.lumeLoja={pronto:()=>packPronto,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||known.has(d.coverKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
+  window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||known.has(d.coverKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();
