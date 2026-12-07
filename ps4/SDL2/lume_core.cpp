@@ -3787,7 +3787,7 @@ static void drawAccount() {
     drawTextFit(LF_R15, x, by + 82, "Depois, \xC3\xA9 s\xC3\xB3 ir em Configura\xC3\xA7\xC3\xB5""es > Conta Lume. O Lume nunca pede sua senha na tela do PS4.", C_MUTED, w);
 }
 
-// Atualização online: a versão nova já foi baixada e conferida; a pessoa confirma a instalação.
+// Janela no meio da tela e os dois botões dela (atualização, acesso remoto)
 static void drawJanela(int mw, int mh, int* mx, int* my) {
     fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
     *mx = (SW - mw) / 2; *my = (SH - mh) / 2 - 10;
@@ -3820,6 +3820,7 @@ static void drawRemote() {
     drawTextFit(LF_R15, x, by + 82, "Depois de autorizado, ele conecta sozinho. Para esquecer: Configurações > Acesso remoto.", C_MUTED, w);
 }
 #endif
+// Atualização online: a versão nova já foi baixada e conferida; a pessoa confirma a instalação.
 static void drawUpdate() {
     const char *l1 = "Instalar agora", *l2 = "Depois", *fim = " pronta para instalar", *pe = LUME_LINUX_OU("Seus jogos, saves e configurações ficam. Depois de instalar, o Lume pede para reiniciar.",
         "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.");

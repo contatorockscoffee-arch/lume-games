@@ -62,7 +62,11 @@ e o hash `.sha256`. Nada é publicado.
 **Ligar:** cabo de rede no roteador, VGA na TV/monitor, boot pelo pendrive. A tela 1 mostra o IP do mini PC.
 Login de emergência no teclado: Alt+F3, usuário `root`.
 
-**Acesso remoto:**
+**Ver e controlar o Bartop pelo computador (1.1.0):** no Lume do computador, botão **Conectar Bartop**. Na primeira vez a TV mostra
+um código e a pessoa confirma ali. Só funciona na rede de casa; liga e desliga em Configurações › Acesso remoto. Código:
+`app/compat/lume_remoto.cpp` (o protocolo está descrito no começo) e `desktop/bartop.js`; teste dos dois juntos: `tests/remoto/interop.js`.
+
+**Acesso remoto para manutenção (SSH):**
 
 ```
 ssh -i <chave-privada> root@<IP da tela>
