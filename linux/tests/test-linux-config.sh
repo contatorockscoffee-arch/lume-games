@@ -179,14 +179,15 @@ else
     echo "aviso: sem compilador C++, teste da ROM por torrent pulado"
 fi
 
-# --- Loja de ROMs ao abrir: o primeiro console (marcado) tem que carregar os jogos dele (núcleo de verdade) ---
+# --- Loja do Bartop (núcleo de verdade): mostra os jogos publicados, de todos os consoles, e não os já baixados ---
 if command -v c++ >/dev/null 2>&1; then
-    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/rom-inicial" \
-        "$REPO/linux/tests/rom-inicial/teste-rom-inicial.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da loja ao abrir não compilou"
-    O=$("$T/rom-inicial")
-    [ "$O" = "aberto=1" ] && ok "loja de ROMs: o primeiro console já abre com os jogos" || falha "loja de ROMs ao abrir: $O (esperado aberto=1)"
+    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/loja" \
+        "$REPO/linux/tests/loja/teste-loja.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da Loja não compilou"
+    O=$("$T/loja" | tr '\n' ';')
+    [ "$O" = "abre=Teste B1;outro console=Teste A2;depois do download=Teste A2;detalhes=Baixado A;" ] \
+        && ok "Loja: jogos publicados aparecem e a escolha não muda sozinha" || falha "Loja do Bartop: $O"
 else
-    echo "aviso: sem compilador C++, teste da loja ao abrir pulado"
+    echo "aviso: sem compilador C++, teste da Loja pulado"
 fi
 
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---

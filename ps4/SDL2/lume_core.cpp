@@ -423,9 +423,11 @@ enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TA
 // Bartop (PC com Linux): não instala PKG de PS4. A loja é a de ROMs (a mesma lista do Lume Desktop), e não há "Games".
 static const char* TAB_NAME[TAB_COUNT] = {"Loja PS4", "Games", "Loja", "Emuladores", "Downloads", "Configurações", "Comunidade"};
 #define LUME_TAB_INICIAL TAB_ROMS
+static const bool LOJA_ROMS = true;    // esta aba mostra as ROMs para baixar (lista do dono); as já baixadas ficam em Emuladores
 #else
 static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações", "Comunidade"};
 #define LUME_TAB_INICIAL TAB_HOME
+static const bool LOJA_ROMS = false;   // no PS4, a aba ROMs é a biblioteca já baixada
 #endif
 #if LUME_CLEAN_BUILD
 static const int NAV_TABS[] = {TAB_HOME, TAB_LIB, TAB_SETTINGS};
@@ -617,6 +619,8 @@ static int letterFlashMs = 0, letterFlash = 0;        // letra grande que aparec
 static bool kbOn = false; static int kbRow = 1, kbCol = 0; static char kbBefore[128];
 // ROMs (biblioteca sob demanda): o console da aba ROMs fica carregado só enquanto ela está aberta.
 static int romSys = -1; static bool romLoading = false;
+static int romPlat = -1;               // console que a pessoa escolheu nos botões: a ordem deles muda com a quantidade de jogos
+static int lojaCount[LUME_SYS_MAX];    // Loja do Bartop: itens para baixar de cada console
 static int tabSel[TAB_COUNT], tabFilter[TAB_COUNT];   // posição salva de cada aba de grade
 static int vis[LUME_GAME_CAP], nVis = 0, sel = 0, scrollRow = 0;
 static bool modal = false; static int modalBtn = 0;
@@ -1045,8 +1049,8 @@ static bool ownedItem(int i) {
 }
 static bool inTab(int i) {
     if (tab == TAB_LIB) return games[i].rom;
-    // ROMs é a biblioteca já baixada; o catálogo de ROMs continua na Loja.
-    if (tab == TAB_ROMS) return games[i].rom;
+    // PS4: ROMs é a biblioteca já baixada; o catálogo de ROMs continua na Loja. Bartop: esta aba é a Loja.
+    if (tab == TAB_ROMS) return LOJA_ROMS ? games[i].romDl : games[i].rom;
     if (tab == TAB_CONTENT) return !games[i].rom && ownedItem(i);   // Games: só o que você já baixou (ROMs ficam em ROMs)
     return !games[i].rom; // Início: catálogo para baixar
 }
@@ -1417,7 +1421,8 @@ static void ensureCounts() {
         if (g.romDl) cntStoreRom++; else cntStorePkg++;
         if (ownedItem(k)) { cntTab[TAB_CONTENT]++; cntOwnedPkg++; }
     }
-    if (libLazy) { for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_ROMS] += sysTotal[s]; } else cntTab[TAB_ROMS] = roms;
+    if (LOJA_ROMS) cntTab[TAB_ROMS] = cntStoreRom;
+    else if (libLazy) { for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_ROMS] += sysTotal[s]; } else cntTab[TAB_ROMS] = roms;
     for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_LIB]++;
     cntCat = catGen; cntRom = romGen; cntQ = queueGen; cntSys = sysGen; cntLazy = libLazy ? 1 : 0;
 }
@@ -1532,8 +1537,9 @@ static void drawFilterRow() {
     auto chipText = [&](int i) -> const char* {
         const char* n = filtName(i, shortNames);
         if (tab != TAB_ROMS || !libLazy || i <= 0 || i >= NFILTER) return n;
-        int s = sysOfPlat(filt[i]); if (s < 0 || s >= nSys || sysCount[s] <= 0) return n;
-        snprintf(chipBuf[i], sizeof chipBuf[i], "%s %d", n, sysCount[s]); return chipBuf[i];
+        int s = sysOfPlat(filt[i]); if (s < 0 || s >= nSys) return n;
+        int q = LOJA_ROMS ? lojaCount[s] : sysCount[s]; if (q <= 0) return n;
+        snprintf(chipBuf[i], sizeof chipBuf[i], "%s %d", n, q); return chipBuf[i];
     };
     // Emuladores e ROMs não oferecem o chip "Todos". Em ROMs o primeiro
     // chip visível é sempre um console real; a seleção começa em 1 porque
@@ -1790,7 +1796,7 @@ static void drawGames() {
     bool lib = tab == TAB_LIB;
     if (lib && libLevel == 0) { drawConsoles(); return; }
     if (lib) { sb.clear(); sb.s("EMULADORES  \xE2\x80\xA2  ").s(PL_LABEL[SYS_PL[libSys]]); }
-    else if (tab == TAB_ROMS) { sb.clear(); sb.s("ROMS  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "ESCOLHA UM CONSOLE"); }
+    else if (tab == TAB_ROMS) { sb.clear(); sb.s(LOJA_ROMS ? "LOJA  \xE2\x80\xA2  " : "ROMS  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "ESCOLHA UM CONSOLE"); }
     else if (tab == TAB_CONTENT) { sb.clear(); sb.s("GAMES  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "O QUE VOCÊ JÁ BAIXOU"); }
     else {
         sb.clear(); sb.s("LOJA  \xE2\x80\xA2  ").s(filtLabel(storeSec()));
@@ -1801,7 +1807,7 @@ static void drawGames() {
     int tx;
     if (tab == TAB_HOME) tx = drawStoreSections();   // 2.4.0: as 3 seções no lugar do título grande
     else {
-        const char* bigT = lib ? PL_NAME[SYS_PL[libSys]] : (tab == TAB_ROMS ? "ROMs" : (tab == TAB_CONTENT ? "Games" : "Loja"));
+        const char* bigT = lib ? PL_NAME[SYS_PL[libSys]] : (tab == TAB_ROMS && !LOJA_ROMS ? "ROMs" : (tab == TAB_CONTENT ? "Games" : "Loja"));
         tx = drawText(LF_B46, M, 136, bigT, C_TEXT);
     }
     sb.clear();
@@ -1845,8 +1851,8 @@ static void drawGames() {
         sb.clear(); sb.s("Carregando os jogos de ").s(PL_NAME[lib ? SYS_PL[libSys] : (filterSel ? filt[filterSel] : PL_RETRO0)]).s("\xE2\x80\xA6");
         drawTextC(LF_B26, GX + 709, GY + 260, sb.b, C_TEXT);
     } else if (nVis == 0 && tab == TAB_ROMS && filterSel == 0) {
-        drawTextC(LF_B26, GX + 680, GY + 220, "Nenhuma ROM ainda", C_TEXT);
-        wrapText(LF_R17, GX + 230, GY + 270, romHint, C_SOFT, 900, 26, 8, true);
+        drawTextC(LF_B26, GX + 680, GY + 220, LOJA_ROMS ? "A Loja ainda está vazia" : "Nenhuma ROM ainda", C_TEXT);
+        wrapText(LF_R17, GX + 230, GY + 270, LOJA_ROMS ? "Os jogos publicados no Lume Desktop aparecem aqui sozinhos. Confira se o Bartop está na internet." : romHint, C_SOFT, 900, 26, 8, true);
     } else if (nVis == 0 && lib && filterSel == 0) {
         drawTextC(LF_B26, GX + 709, GY + 220, "Sua biblioteca está vazia", C_TEXT);
         wrapText(LF_R17, GX + 259, GY + 270, romHint, C_SOFT, 900, 26, 8, true);
@@ -2395,7 +2401,7 @@ static void rebuildFilters();
 static void ensureVisibleSel() { scrollRow = 0; int row = sel / COLS; if (row >= ROWS) scrollRow = row - ROWS + 1; }
 // ROMs (biblioteca sob demanda): carrega só o console escolhido nos chips (o app tira o anterior).
 static void ensureRomConsole() {
-    if (tab != TAB_ROMS || !libLazy || filterSel <= 0 || filterSel >= NFILTER) return;
+    if (LOJA_ROMS || tab != TAB_ROMS || !libLazy || filterSel <= 0 || filterSel >= NFILTER) return;
     int s = sysOfPlat(filt[filterSel]);
     if (romLoading ? s == romSys : s == loadedSys) return;
     romSys = s; romLoading = true; pushAction(LUME_ACT_CONSOLE_OPEN, s); dirty = true;
@@ -2436,7 +2442,8 @@ static void ensureVisible() { int row = sel / COLS; if (row < scrollRow) scrollR
 // Troca a seção (Loja) ou o console (Games/ROMs) pelo chip em foco.
 static void applyChip(int i) {
     if (i < 0 || i >= NFILTER || i == filterSel) return;
-    filterSel = i; rebuildVisible(false); ensureRomConsole(); dirty = true;
+    filterSel = i; if (tab == TAB_ROMS) romPlat = filt[i];
+    rebuildVisible(false); ensureRomConsole(); dirty = true;
 }
 // 2.4.0: Loja — posição da fileira de baixo ao chegar nela (o console escolhido, ou "Ordenar" sem consoles)
 static int storeHomeRow() { return storeChipCount() ? storeChipSel() : rowSort(); }
@@ -2619,10 +2626,10 @@ static void rebuildFilters() {
         filt[SEC_GAMES] = FILT_GAMES; filt[SEC_COMP] = FILT_COMP; filt[SEC_HBEMU] = FILT_HBEMU; filt[SEC_ROMS] = FILT_ROM; NFILTER = 5;
         if (filterSel < SEC_GAMES || filterSel > SEC_ROMS) filterSel = SEC_GAMES;
     }
-    else if (tab == TAB_ROMS && libLazy) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
+    else if (tab == TAB_ROMS && (libLazy || LOJA_ROMS)) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
         // mesma regra do desktop 2.9.8: do console com mais jogos para o com menos (empate: nome)
         int tot[LUME_SYS_MAX], tem[LUME_SYS_MAX], ordem[LUME_SYS_MAX]; const char* nomes[LUME_SYS_MAX];
-        for (int s = 0; s < nSys; s++) { tot[s] = sysCount[s]; tem[s] = SYS_CORE[s] != nullptr; nomes[s] = PL_NAME[SYS_PL[s]]; }
+        for (int s = 0; s < nSys; s++) { lojaCount[s] = count[SYS_PL[s]]; tot[s] = LOJA_ROMS ? lojaCount[s] : sysCount[s]; tem[s] = SYS_CORE[s] != nullptr; nomes[s] = PL_NAME[SYS_PL[s]]; }
         int k = lume_ordem_consoles(tot, nomes, tem, nSys, ordem);
         for (int i = 0; i < k; i++) filt[NFILTER++] = SYS_PL[ordem[i]];
     }
@@ -2633,6 +2640,7 @@ static void rebuildFilters() {
         // é desenhado nem escolhido quando há consoles disponíveis.
         if (NFILTER > 1) {
             if (filterSel < 1 || filterSel >= NFILTER) filterSel = 1;
+            for (int i = 1; i < NFILTER; i++) if (romPlat >= 0 && filt[i] == romPlat) { if (rowSel == filterSel) rowSel = i; filterSel = i; break; }
         } else filterSel = 0;
     }
     if (filterSel >= NFILTER) filterSel = 0;
@@ -3392,6 +3400,8 @@ int lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false;
     romGen++;
+    // sem isto, os detalhes deste jogo abriam os do primeiro item do catálogo (os grupos só são refeitos com o catálogo)
+    groupRep[nGames] = nGames; groupNext[nGames] = -1; groupCount[nGames] = 1;
     return nGames++;
 }
 // Atualizar biblioteca: os jogos (ROMs) ficam sempre no fim da lista, depois do catálogo de homebrew;
@@ -3408,10 +3418,10 @@ void lume_remove_roms(void) {
     }
     focusFor = sideFor = modalFor = -1; for (int k = 0; k < 8; k++) homeFor[k] = -1;
     modal = false; actMenu = false;
-    rebuildVisible(false); dirty = true; // a grade não pode apontar para jogos que saíram
+    rebuildVisible(LOJA_ROMS && tab == TAB_ROMS); dirty = true; // a grade não pode apontar para jogos que saíram
 }
 void lume_library_updated(void) {
-    rebuildCons(); rebuildFilters(); rebuildVisible(false);
+    rebuildCons(); rebuildFilters(); rebuildVisible(LOJA_ROMS && tab == TAB_ROMS);   // Loja: quem está escolhendo não sai do lugar
     if (tab == TAB_LIB) { if (libLevel == 0) zone = Z_GRID; else { zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel; } }
     else if (isGridTab(tab) && zone == Z_GRID && !nVis) { zone = Z_FILTER; rowSel = filterSel; }
     dirty = true;
@@ -3422,11 +3432,12 @@ void lume_set_system_count(int sys, int count) {
     if (!first && sysTotal[sys] == c) return;
     sysTotal[sys] = c; sysGen++; rebuildCons();
     // ROMs na tela: o console marcado (o primeiro, ao abrir o Lume) tem que pedir os jogos dele ao app
-    if (tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); ensureRomConsole(); }
+    if (!LOJA_ROMS && tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); ensureRomConsole(); }
     dirty = true;
 }
 void lume_console_loaded(int sys) {
     loadedSys = sys;
+    if (LOJA_ROMS && tab == TAB_ROMS) { rebuildCons(); dirty = true; return; }   // jogo aberto pela Loja: a grade não muda
     if (tab == TAB_ROMS) {
         if (sys == romSys) romLoading = false;
         rebuildCons(); rebuildFilters(); rebuildVisible(false); sel = 0; scrollRow = 0;
