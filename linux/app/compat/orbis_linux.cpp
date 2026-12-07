@@ -7,6 +7,7 @@
 #include "orbis/orbis_compat.h"
 #include "lume_linux_modulos.h"  // emuladores: abrir, achar funções e tirar da memória
 #include "lume_linux_remoto.h"   // lume-botao: controle pela rede para os testes
+#include "lume_direcional.h"      // posição dos direcionais
 
 #include <SDL2/SDL.h>
 #include <alsa/asoundlib.h>
@@ -266,7 +267,6 @@ extern "C" int scePadInit(void) {
     scanControllers(); return 0;
 }
 extern "C" int scePadOpen(int userId, int, int, const void*) { return (userId >= 1 && userId <= NCTL) ? userId : ERR_FAIL; }
-static uint8_t stickByte(Sint16 v) { return (uint8_t)((v + 32768) >> 8); }
 extern "C" int scePadReadState(int handle, OrbisPadData* d) {
     if (handle < 1 || handle > NCTL) return ERR_FAIL;
     // O SDL só atualiza controle e teclado quando alguém recolhe os eventos, e só a thread principal pode. O menu de pausa
@@ -286,10 +286,10 @@ extern "C" int scePadReadState(int handle, OrbisPadData* d) {
             {SDL_CONTROLLER_BUTTON_DPAD_UP, ORBIS_PAD_BUTTON_UP}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, ORBIS_PAD_BUTTON_DOWN},
             {SDL_CONTROLLER_BUTTON_DPAD_LEFT, ORBIS_PAD_BUTTON_LEFT}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, ORBIS_PAD_BUTTON_RIGHT}};
         for (unsigned i = 0; i < sizeof MAP / sizeof MAP[0]; i++) if (SDL_GameControllerGetButton(c, MAP[i].b)) d->buttons |= MAP[i].m;
-        d->leftStick.x = stickByte(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
-        d->leftStick.y = stickByte(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
-        d->rightStick.x = stickByte(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
-        d->rightStick.y = stickByte(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+        const int16_t eixos[4] = {SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY),
+                                  SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY)};
+        uint8_t pos[4]; lume_direcionais(eixos, pos);
+        d->leftStick.x = pos[0]; d->leftStick.y = pos[1]; d->rightStick.x = pos[2]; d->rightStick.y = pos[3];
         d->analogButtons.l2 = (uint8_t)(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7);
         d->analogButtons.r2 = (uint8_t)(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7);
         if (d->analogButtons.l2 > 64) d->buttons |= ORBIS_PAD_BUTTON_L2;

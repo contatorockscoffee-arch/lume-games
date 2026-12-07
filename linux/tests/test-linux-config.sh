@@ -207,7 +207,14 @@ if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/grupos" \
         "$REPO/linux/tests/loja/teste-grupos.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste dos grupos de ROMs não compilou"
     O=$("$T/grupos" | tr '\n' ';')
-    [ "$O" = "cards=5;opcoes=1 2 3 1;baixada=2 joga;" ] && ok "ROMs iguais viram um card com opções" || falha "grupos de ROMs: $O"
+    [ "$O" = "cards=5;capa=sim sim;opcoes=1 2 3 1;baixada=2 joga;" ] && ok "ROMs iguais viram um card com opções" || falha "grupos de ROMs: $O"
+fi
+# --- controle de PS3 no cabo, ainda não tocado, não segura "cima" sozinho ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -I "$REPO/linux/app/compat" -o "$T/direcional" "$REPO/linux/tests/direcional/teste-direcional.cpp" || falha "teste-direcional não compilou"
+    O=$("$T/direcional")
+    [ "$O" = "128 128 128 128;128 128 128 128;0 0 128 128;128 255 0 128;" ] && grep -qF 'lume_direcionais(eixos, pos);' "$REPO/linux/app/compat/orbis_linux.cpp" \
+        && ok "controle parado não move o foco" || falha "direcionais: $O"
 fi
 grep -qF 'if (SDL_ThreadID() == padThread) SDL_PumpEvents();' "$REPO/linux/app/compat/orbis_linux.cpp" \
     && ok "menu de pausa obedece ao controle de verdade" || falha "menu de pausa não lê o controle de verdade"

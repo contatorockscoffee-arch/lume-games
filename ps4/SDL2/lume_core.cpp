@@ -2115,10 +2115,13 @@ static void drawModal() {
     glowRound(mx, my, mw, mh, 26, 60, rgba(132, 92, 255, 60));
     fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 250), rgba(13, 13, 36, 250));
     strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
-    if (modalFor != g && G.hasCover) { modalImg = resampleCover(G.full, 315, 420, modalImg); modalFor = g; }
+    // só a capa do card fica na memória: a opção sem capa carregada usa a de outra opção do mesmo jogo
+    int cg = g; if (!G.hasCover && variants > 1) for (int o = groupRep[g]; o >= 0; o = groupNext[o]) if (games[o].hasCover) { cg = o; break; }
+    const Game& C = games[cg];
+    if (modalFor != cg && C.hasCover) { modalImg = resampleCover(C.full, 315, 420, modalImg); modalFor = cg; }
     int ix = mx + 40, iy = my + 40;
     glowRound(ix, iy, 315, 420, 16, 26, rgba(38, 228, 245, 50));
-    if (G.hasCover) drawImg(modalImg, ix, iy, 16); else coverPlaceholder(G, ix, iy, 315, 420, 16);
+    if (C.hasCover) drawImg(modalImg, ix, iy, 16); else coverPlaceholder(G, ix, iy, 315, 420, 16);
     int x = mx + 395, w = mw - 435, y = my + 44;
     sb.clear(); sb.s(PL_NAME[G.plat]); if (G.genre && *G.genre && !streq(G.genre, PL_NAME[G.plat])) sb.s("  \xE2\x80\xA2  ").s(G.genre); if (G.year > 0) sb.s("  \xE2\x80\xA2  ").i(G.year);
     drawText(LF_B17, x, y, sb.b, plColor(G.plat), -1, 1); y += 30;

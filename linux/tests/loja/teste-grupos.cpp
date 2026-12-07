@@ -14,6 +14,8 @@ static int pedido(int botao, int* acao = nullptr) {
     while ((a = lume_take_action(&g)) != 0) if (a == LUME_ACT_DOWNLOAD || a == LUME_ACT_PLAY) { n = atoi(lume_game_pkg_url(g) + 20); if (acao) *acao = a; }
     return n;
 }
+// Cor no meio da capa dos detalhes (vermelha quando é a capa inventada do teste).
+static const char* capa() { lume_tick(200); uint32_t p = lume_render()[(150 + 40 + 100) * 1920 + 360 + 40 + 60]; return (p & 0xffffff) == 0xff0000 ? "sim" : "nao"; }
 int main(void) {
     lume_init(1920, 1080);
     lume_register_system(0, "Console Teste A", "CONSOLE TESTE A", "TSTA", 0x3366ff, "Core Teste A", "testa");
@@ -41,7 +43,10 @@ int main(void) {
     for (int i = 0; i < 12; i++) aperta(LB_LEFT);
     // volta ao começo, acha o card do Alfa e abre os detalhes
     for (int i = 0; i < 12 && pedido(LB_TRIANGLE) > 3; i++) aperta(LB_RIGHT);
+    static uint32_t vermelha[LUME_POSTER_W * LUME_POSTER_H]; for (uint32_t& p : vermelha) p = 0xffff0000;
+    lume_set_cover_poster(lume_find_game_by_url("https://example.com/1.tsa"), vermelha, LUME_POSTER_W, LUME_POSTER_H);
     aperta(LB_CROSS);
+    printf("capa=%s", capa()); aperta(LB_DOWN); printf(" %s\n", capa()); aperta(LB_UP);   // a segunda opção mostra a capa do card
     printf("opcoes=%d", pedido(LB_TRIANGLE));
     for (int i = 0; i < 3; i++) { aperta(LB_DOWN); printf(" %d", pedido(LB_TRIANGLE)); }
     printf("\n");
