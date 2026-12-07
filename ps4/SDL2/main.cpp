@@ -2352,6 +2352,7 @@ static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
 #ifdef LUME_LINUX   // Bartop: baixado por capasBaixar; o novo só entra ao abrir, porque o índice na memória é o do antigo
 #define CAPAS_PAK    DATA_DIR "/capas.pak"
 #define CAPAS_NOVO   DATA_DIR "/capas-novo.pak"
+#define CAPAS_DONO   DATA_DIR "/capas-dono.pak"
 #define CAPAS_MARCA  DATA_DIR "/capas-versao.txt"
 #define CAPAS_API    "https://api.github.com/repos/contatorockscoffee-arch/lume-games/releases/tags/capas"
 #define CAPAS_URL    "https://github.com/contatorockscoffee-arch/lume-games/releases/download/capas/capas.pak"
@@ -2359,24 +2360,32 @@ static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
 #define CAPAS_PAK ASSETS "misc/capas.pak"
 #endif
 static LumeCapaFalhas capaFalhas;   // protegido por mtx
-static uint8_t* capasTab = nullptr; static uint32_t capasCount = 0;
+static LumeCapasPacote capasPacs[] = {
+#ifdef LUME_LINUX
+    {CAPAS_DONO, nullptr, 0},
+#endif
+    {CAPAS_PAK, nullptr, 0},
+};
+static const int CAPAS_N = (int)(sizeof capasPacs / sizeof *capasPacs);
+static void loadCapasPacote(LumeCapasPacote& p) {
+    FILE* f = fopen(p.arquivo, "rb"); if (!f) return;
+    uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
+    if (n > 0) {
+        p.tab = (uint8_t*)malloc((size_t)n * 16);
+        if (p.tab && fread(p.tab, 16, (size_t)n, f) == (size_t)n) p.n = (uint32_t)n; else { free(p.tab); p.tab = nullptr; }
+    }
+    fclose(f);
+    printf("[lume] pacote de capas %s: %s\n", p.arquivo, p.tab ? "aberto" : "invalido");
+}
 static void loadCapasIndex() {
 #ifdef LUME_LINUX
     if (fileExists(CAPAS_NOVO)) rename(CAPAS_NOVO, CAPAS_PAK);
 #endif
-    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return;
-    uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
-    if (n > 0) {
-        capasTab = (uint8_t*)malloc((size_t)n * 16);
-        if (capasTab && fread(capasTab, 16, (size_t)n, f) == (size_t)n) capasCount = (uint32_t)n; else { free(capasTab); capasTab = nullptr; }
-    }
-    fclose(f);
-    printf("[lume] pacote de capas: %u capas\n", capasCount);
+    for (int i = 0; i < CAPAS_N; i++) loadCapasPacote(capasPacs[i]);
 }
-static bool capasLookup(uint64_t h, uint32_t* off, uint32_t* size) { return h && capasTab && lume_capas_find(capasTab, capasCount, h, off, size); }
 // Chaves do item (até duas: pelo título e pelo nome do arquivo). Roda no laço principal.
 static int capasKeys(int g, uint64_t out[2]) {
-    out[0] = out[1] = 0; if (!capasTab) return 0;
+    out[0] = out[1] = 0;
     char key[256]; int n = 0;
     if (lume_game_is_rom(g) || lume_game_is_romdl(g)) {
         const char* con = lume_sys_folder(lume_game_sys(g)); if (!con || !*con) return 0;
@@ -2396,12 +2405,12 @@ static int capasKeys(int g, uint64_t out[2]) {
     }
     return n;
 }
-static bool capasHas(int g) { uint64_t k[2]; capasKeys(g, k); uint32_t o, s; return capasLookup(k[0], &o, &s) || capasLookup(k[1], &o, &s); }
+static bool capasHas(int g) { uint64_t k[2]; capasKeys(g, k); uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
 static bool capasRead(const DecReq& r, DecRes& res) {
     uint32_t off = 0, size = 0;
-    if (!capasLookup(r.bk[0], &off, &size) && !capasLookup(r.bk[1], &off, &size)) return false;
+    int p = lume_capas_escolhe(capasPacs, CAPAS_N, r.bk, &off, &size); if (p < 0) return false;
     if (size < 16 || size > (4u << 20)) return false;
-    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return false;
+    FILE* f = fopen(capasPacs[p].arquivo, "rb"); if (!f) return false;
     uint8_t* blob = (uint8_t*)malloc(size); bool ok = blob && fseek(f, (long)off, SEEK_SET) == 0 && fread(blob, 1, size, f) == size;
     fclose(f);
     int w = 0, h = 0; uint8_t* px = ok ? lume_png_decode(blob, (int)size, &w, &h) : nullptr; free(blob);
@@ -2417,9 +2426,9 @@ static bool capasRead(const DecReq& r, DecRes& res) {
 }
 static void decodeOne(const DecReq& r, DecRes& res) {
     memset(&res, 0, sizeof res); res.game = r.game; memcpy(res.key, r.key, sizeof res.key);
+    if (capasRead(r, res)) return;   // o pacote vence o download, e também a miniatura guardada antes de ele chegar
     res.poster = readMini(r.key, &res.w, &res.h);
     if (res.poster) return;
-    if (capasRead(r, res)) return;   // o pacote vence o download: a capa já vem com o app
     char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", r.key);
     int len = 0; char* data = readFile(path, &len);
     if (!data) { res.missing = true; return; }

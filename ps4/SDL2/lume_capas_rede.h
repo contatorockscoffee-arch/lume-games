@@ -30,6 +30,16 @@ static inline int lume_capas_inteiro(const uint8_t* p, long long len) {
     return 1;
 }
 
+// Pacotes em ordem de preferência: no Bartop, o banco de capas do desktop do dono (capas-dono.pak, copiado do PC) vem antes
+// do pacote da internet, como no desktop. Em cada um vale a chave do título e depois a do arquivo. Devolve o pacote, ou -1.
+typedef struct { const char* arquivo; uint8_t* tab; uint32_t n; } LumeCapasPacote;
+static inline int lume_capas_escolhe(const LumeCapasPacote* p, int np, const uint64_t chaves[2], uint32_t* off, uint32_t* tam) {
+    for (int i = 0; i < np; i++)
+        for (int k = 0; k < 2; k++)
+            if (p[i].tab && chaves[k] && lume_capas_find(p[i].tab, p[i].n, chaves[k], off, tam)) return i;
+    return -1;
+}
+
 // Capa que falhou (não existe, ou a internet caiu): só tenta de novo depois de 10 minutos. Antes era a cada 4 segundos.
 #define LUME_CAPA_ESPERA (10u * 60u * 1000u)
 typedef struct { uint32_t url[4096], quando[4096]; } LumeCapaFalhas;

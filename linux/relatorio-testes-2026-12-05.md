@@ -24,7 +24,7 @@ mostrou defeitos que a medição fora do Lume (seção 2) não via.
 | **ROM com link de torrent ficava tentando para sempre** na fila da Loja | agora baixa pelo torrent; link de tipo desconhecido mostra um aviso |
 | **Torrent parava para sempre ao chegar a 96 MB** | corrigido; no Bartop, um arquivo livre de 758 MB parado em 12% continuou e terminou, idêntico ao original. O app do PS4 usa o mesmo código e precisa de uma versão nova para receber a correção |
 | **Os jogos publicados no desktop não apareciam na Loja** (só os já baixados) | corrigido: a Loja mostra os publicados, separados por console; os baixados ficam em Emuladores |
-| **Loja sem capas** | o Bartop baixa o pacote de capas sozinho, confere a cada 6 horas e procura a capa pelo nome do jogo |
+| **Loja sem capas** | o Bartop baixa o pacote de capas sozinho, confere a cada 6 horas e procura a capa pelo nome do jogo. As capas guardadas no desktop do dono vêm antes; elas são copiadas do PC para o Bartop à mão (`/data/lume-retro/capas-dono.pak`) |
 | **ROM em .7z não abria** | agora é extraída sozinha. Arquivo .rar não é aceito: aparece como falha, com o motivo |
 | **A Loja pulava para outro console** quando um download terminava | corrigido |
 | **Ampliação da imagem no processador** (uns 11 ms por quadro no N64) | agora é a **placa de vídeo**, em todos os emuladores: 0,2 a 1,3 ms |
