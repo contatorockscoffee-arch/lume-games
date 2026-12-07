@@ -1,0 +1,47 @@
+name: Bartop - publicar
+# Assina e publica uma imagem do Bartop JÁ TESTADA. Não compila: usa o lume-sistema.tar.xz da execução informada de
+# "Linux - gerar imagem de diagnóstico". Com "publicar" desmarcado, só assina: o resultado fica em Artifacts.
+on:
+  workflow_dispatch:
+    inputs:
+      execucao: { description: 'Número da execução da imagem testada (o fim do endereço .../actions/runs/NÚMERO)', required: true, type: string }
+      notas: { description: 'O que mudou (aparece na tela do Bartop)', required: true, type: string }
+      publicar: { description: 'Publicar (desmarcado: só assina)', type: boolean, default: false }
+concurrency: { group: bartop-publicar }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXECUCAO: ${{ inputs.execucao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Baixar a imagem testada
+        run: |
+          [[ "$EXECUCAO" =~ ^[0-9]+$ ]] || { echo "número da execução inválido"; exit 1; }
+          # só vale imagem que deu certo, deste repositório (nunca de fork) e do workflow da imagem
+          r=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXECUCAO" -q '[.path, .conclusion, .head_repository.full_name] | join(" ")')
+          [ "$r" = ".github/workflows/linux.yml success $GITHUB_REPOSITORY" ] || { echo "execução recusada: $r"; exit 1; }
+          gh run download "$EXECUCAO" -R "$GITHUB_REPOSITORY" -n lume-diag-imagem -D imagem
+          cd imagem && sha256sum -c lume-sistema.tar.xz.sha256
+      - name: Assinar e publicar
+        env:
+          LUME_SIGNING_KEY: ${{ secrets.LUME_SIGNING_KEY }}
+          NOTAS: ${{ inputs.notas }}
+          TESTE: ${{ inputs.publicar && ' ' || '--teste' }}
+        run: node ps4/tools/release/publicar-bartop.mjs --arquivo imagem/lume-sistema.tar.xz --notas "$NOTAS" $TESTE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lume-bartop-assinado
+          path: release-out/
+          retention-days: 14
+          compression-level: 0
+      - name: Apagar versões antigas (mantém 2)
+        if: inputs.publicar
+        run: bash .github/scripts/limpar-versoes.sh bartop
