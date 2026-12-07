@@ -37,7 +37,7 @@
     for(const selector of PAGES){const node=$(selector);if(node)node.hidden=selector!==v.page}
     for(const link of $$('.nav-link[data-view]')){
       const on=link.dataset.view===v.tab;
-      link.classList.toggle('active',on);
+      link.classList.toggle('active',on);if(on)link.scrollIntoView({block:'nearest',inline:'nearest'});
       if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
     $('#openDownloads')?.setAttribute('aria-pressed',String(view==='downloads'));

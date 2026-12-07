@@ -23,9 +23,9 @@
   }
   lista.addEventListener('click',e=>{const b=e.target.closest('[data-bt]'),a=b&&achados[Number(b.dataset.bt)];if(a)a.autorizado?conecta(a):autoriza(a)});
 
-  function abre(b,texto){ativo={b,viva:false};caixa.hidden=false;lista.hidden=true;q('#btBarra').hidden=true;tela.hidden=true;q('#btCodigo').hidden=true;recado(texto);window.scrollTo({top:0});ajusta()}
+  function abre(b,texto){ativo={b,viva:false};document.body.classList.add('bt-on');caixa.hidden=false;lista.hidden=true;q('#btBarra').hidden=true;tela.hidden=true;q('#btCodigo').hidden=true;recado(texto);window.scrollTo({top:0});ajusta()}
   function fecha(aviso){
-    const tinha=ativo;ativo=null;solta();somPara();caixa.hidden=true;lista.hidden=false;q('#btBarra').hidden=false;if(cheia)telaCheia(false);
+    const tinha=ativo;ativo=null;document.body.classList.remove('bt-on');solta();somPara();caixa.hidden=true;lista.hidden=false;q('#btBarra').hidden=false;if(cheia)telaCheia(false);
     d.btFechar();if(aviso)showToast(aviso,true);if(tinha&&naAba)procura();
   }
   async function autoriza(b){

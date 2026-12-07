@@ -160,3 +160,13 @@ body.big-picture #cloudBar{display:none}
 .grupo-opcao-nome:hover,.grupo-opcao-nome:focus-visible{text-decoration:underline}
 /* 2.8.5: "Enviar ao PS4" fica oculto nos detalhes da loja por enquanto (o código continua lá; basta remover esta regra para voltar). */
 #detailsDialog .send-mini,#detailsDialog [data-primary-send]{display:none!important}
+
+/* 2.9.10: cabeçalho com três botões (FTP, PS4, Bartop). Aperta por etapas; se ainda faltar espaço, quem rola é o menu: busca e perfil nunca saem da janela */
+.topbar .nav{min-width:0;overflow-x:auto;scrollbar-width:none}.topbar .nav::-webkit-scrollbar{display:none}.topbar .nav-link{flex-shrink:0}.topbar .top-actions{flex-shrink:0}
+@media(max-width:2100px){.ftp-button .label-long{display:none}.ftp-button .label-short{display:inline}}
+@media(max-width:1800px){.topbar .brand span:last-child{display:none}}
+@media(max-width:1580px){.topbar{gap:.8rem;padding:0 1rem}.topbar .nav{gap:0}.topbar .nav-link{padding:0 .55rem;font-size:.9rem}.topbar .shoulder{display:none}.topbar .top-actions{gap:.4rem}.topbar .ftp-button{padding:0 .7rem}}
+@media(max-width:1300px){.topbar .nav-link{padding:0 .42rem;font-size:.85rem}.topbar .ftp-button{padding:0 .5rem}}
+@media(max-width:1180px){.topbar{gap:.5rem}.topbar .nav-link{padding:0 .3rem;font-size:.8rem}.topbar .ftp-button .connection-dot{display:none}}
+body.big-picture .topbar .ftp-button{display:none!important}
+@media(min-width:1401px){body.big-picture .topbar .shoulder{display:inline-grid}}
