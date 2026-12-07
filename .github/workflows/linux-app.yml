@@ -193,7 +193,8 @@ jobs:
         with: { name: lume-ps2, path: '${{ runner.temp }}/f', retention-days: 14 }
 
   # Nintendo 64 (versão e remendo da imagem, Mesa por software) com o Tecto, jogo livre: a limpeza da tela não fazia nada
-  # em OpenGL ES 3 e a borda mostrava restos de outras imagens. A área começa rosa e nada rosa pode sobrar.
+  # em OpenGL ES 3 e a borda mostrava restos de outras imagens. A memória da placa começa rosa: sem o
+  # remendo tem que sobrar rosa (o teste enxerga o defeito) e com ele, nada.
   n64:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -207,16 +208,20 @@ jobs:
           gcc -O2 -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
           cd "$RUNNER_TEMP"; git clone -q https://github.com/libretro/mupen64plus-libretro-nx n64
           git -C n64 checkout -q "$(sed -n 's/^LUME_CORE_MUPEN64PLUS_NEXT_VERSION = //p' "$P/lume-core-mupen64plus-next.mk")"
+          compila() { make -C n64 platform=unix ARCH=x86_64 WITH_DYNAREC=x86_64 FORCE_GLES3=1 -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }; strip -s -o "f/$1.so" n64/mupen64plus_next_libretro.so; }
+          compila sem
           for r in "$P"/*.patch; do patch -d n64 -p1 < "$r"; done
-          make -C n64 platform=unix ARCH=x86_64 WITH_DYNAREC=x86_64 FORCE_GLES3=1 -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }
-          strip -s -o f/mupen64plus_next_libretro.so n64/mupen64plus_next_libretro.so
+          compila com
       - name: A borda fica limpa
         run: |
           cd "$RUNNER_TEMP"; curl -fsSL -o t.z64 https://github.com/TheShaders/Tecto/releases/download/jam-fix/tecto.z64
           echo "4e303cdaa1491b489c19937b2a5cb623d2fb1ad0f33a302a858ea1425308436c  t.z64" | sha256sum -c
-          LUME_SUJA=1 LUME_FOTO="$PWD/t.ppm" timeout 120 f/lume-medir f/mupen64plus_next_libretro.so "$PWD/t.z64" 20 2>&1 | tee f/tecto.txt; grep -q '^resultado:' f/tecto.txt
-          convert t.ppm f/tecto.png; R=$(convert t.ppm txt:- | grep -c '#FF00FF' || true); C=$(identify -format %k t.ppm); echo "rosa: $R; cores: $C"
-          [ "$R" = 0 ] && [ "$C" -gt 50 ]
+          for c in sem com; do
+            LUME_SUJA=1 LUME_FOTO="$PWD/$c.ppm" timeout 120 f/lume-medir "f/$c.so" "$PWD/t.z64" 20 2>&1 | tee "f/$c.txt"; grep -q '^resultado:' "f/$c.txt"
+            convert "$c.ppm" "f/$c.png"; convert "$c.ppm" txt:- | grep -c '#FF00FF' > "$c.n" || true
+            echo "$c remendo: $(cat "$c.n") pontos rosa, $(identify -format %k "$c.ppm") cores"
+          done
+          [ "$(cat sem.n)" -gt 100 ] && [ "$(cat com.n)" = 0 ] && [ "$(identify -format %k com.ppm)" -gt 50 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: lume-n64, path: '${{ runner.temp }}/f', retention-days: 14 }

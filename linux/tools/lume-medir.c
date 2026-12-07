@@ -7,8 +7,8 @@
 // Vários jogadores: LUME_JOGADORES=core:pasta:modo liga o adaptador com o jogo aberto, como no menu "Jogadores"
 // (lume_jogadores.h), e mostra quais controles o emulador leu. Ex.: LUME_JOGADORES=snes9x2010:snes:1
 // Emulador que usa a placa de vídeo (N64, PS2): mede com a leitura da imagem de volta, como no Lume.
-// LUME_FOTO=arquivo.ppm guarda a última imagem desses emuladores. LUME_SUJA=1 começa com a área de desenho rosa: o que o
-// emulador não limpar nem desenhar aparece na foto.
+// LUME_FOTO=arquivo.ppm guarda a última imagem desses emuladores. LUME_SUJA=1 entrega rosa a memória nova da
+// placa (na de verdade vêm restos de outras imagens): o que o emulador não limpar nem desenhar aparece na foto.
 #include <dirent.h>
 #include <dlfcn.h>
 #include <stdarg.h>
@@ -65,6 +65,14 @@ static void guardaOpcoes(const struct retro_variable* v) {
     }
 }
 static retro_time_t usec(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (retro_time_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+// LUME_SUJA: imagem criada pelo emulador sem conteúdo começa rosa
+static void sujaTexImage2D(unsigned alvo, int nivel, int interno, int w, int h, int borda, unsigned fmt, unsigned tipo, const void* d) {
+    uint8_t* rosa = !d && fmt == LGL_GL_RGBA && tipo == LGL_GL_UNSIGNED_BYTE && w > 0 && h > 0 ? (uint8_t*)malloc((size_t)w * h * 4) : NULL;
+    for (size_t i = 0; rosa && i < (size_t)w * h * 4; i++) rosa[i] = i % 4 == 1 ? 0 : 255;
+    lgl.texImage2D(alvo, nivel, interno, w, h, borda, fmt, tipo, rosa ? rosa : d);
+    free(rosa);
+}
+static retro_proc_address_t RETRO_CALLCONV sujaProc(const char* nome) { return !strcmp(nome, "glTexImage2D") ? (retro_proc_address_t)sujaTexImage2D : lume_gl_proc_core(nome); }
 static bool env(unsigned cmd, void* data) {
     switch (cmd) {
         case RETRO_ENVIRONMENT_SET_VARIABLES: guardaOpcoes((const struct retro_variable*)data); return true;
@@ -83,7 +91,10 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = jogMudou; jogMudou = false; return true;
-        case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar((struct retro_hw_render_callback*)data) != 0;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER:
+            if (!lume_gl_aceitar((struct retro_hw_render_callback*)data)) return false;
+            if (getenv("LUME_SUJA")) ((struct retro_hw_render_callback*)data)->get_proc_address = sujaProc;
+            return true;
         default: return false;
     }
 }
@@ -147,7 +158,6 @@ int main(int argc, char** argv) {
     double alvo = av.timing.fps > 0 ? av.timing.fps : 60;
     printf("jogo: %s  (console a %.2f quadros/s, imagem %ux%u)\n", argv[2], alvo, av.geometry.base_width, av.geometry.base_height);
     if (!lume_gl_thread_inicio(av.geometry.max_width, av.geometry.max_height)) { printf("ERRO: placa de vídeo: %s\n", lume_gl_erro()); return 4; }
-    if (getenv("LUME_SUJA") && lume_gl_ativo()) { lgl.bindFramebuffer(LGL_GL_FRAMEBUFFER, lgl.fbo); lgl.clearColor(1, 0, 1, 1); lgl.clear(LGL_GL_COLOR_BUFFER_BIT); lgl.clearColor(0, 0, 0, 0); }
     temperaturas("antes");
     char jc[32] = "", jp[32] = ""; int jm = 0; const char* je = getenv("LUME_JOGADORES");
     if (je && sscanf(je, "%31[^:]:%31[^:]:%d", jc, jp, &jm) == 3) {
