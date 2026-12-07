@@ -464,6 +464,27 @@ static void displayTitle(const char* s, char* out, int n) {
 }
 
 // ------------------------------------------------------------------ biblioteca
+// Endereço da capa no libretro-thumbnails ("" = não há).
+static void capaUrl(int sys, const char* base, const DbEnt* e, char* cover, int n) {
+    cover[0] = 0;
+    const char* boxName = nullptr; char safe[256];
+    if (e && e->boxart) boxName = (SYSTEMS[sys].flags & SF_ARCADE) ? e->title : e->key;
+    else if (!dbFor(sys).n) { thumbSafe(base, safe, sizeof safe); boxName = safe; } // sem base: tenta o nome do arquivo
+    if (boxName && SYSTEMS[sys].thumbRepo[0]) {
+        char enc[600], safe2[256]; thumbSafe(boxName, safe2, sizeof safe2); urlEncode(safe2, enc, sizeof enc);
+        // "master" na maioria dos repositórios (e no cache de capas já baixadas); o do Atari 8-bit usa "main"
+        const char* branch = !strcmp(SYSTEMS[sys].thumbRepo, "Atari_-_8-bit_Family") ? "main" : "master";
+        snprintf(cover, n, "https://raw.githubusercontent.com/libretro-thumbnails/%s/%s/Named_Boxarts/%s.png", SYSTEMS[sys].thumbRepo, branch, enc);
+    }
+}
+// Item da Loja sem capa na lista: procura pelo nome do arquivo e depois pelo título, como nos jogos da biblioteca.
+void lume_retro_capa(int sys, const char* file, const char* title, char* url, int n) {
+    url[0] = 0; if (sys < 0 || sys >= NSYS) return;
+    char base[256]; baseName(file ? file : "", base, sizeof base);
+    const DbEnt* e = base[0] ? dbMatch(sys, base) : nullptr;
+    if ((!e || !e->boxart) && title && *title) { const DbEnt* t = dbMatch(sys, title); if (t && t->boxart) e = t; }
+    capaUrl(sys, base[0] ? base : title ? title : "", e, url, n);
+}
 static int addRom(int sys, const char* path, const char* fname, int sizeKB = -1) { // sizeKB < 0: lê do arquivo
     char base[256]; baseName(fname, base, sizeof base);
     struct stat st; int kb = sizeKB; if (kb < 0) { kb = 0; if (stat(path, &st) == 0) kb = (int)((st.st_size + 1023) / 1024); }
@@ -472,15 +493,7 @@ static int addRom(int sys, const char* path, const char* fname, int sizeKB = -1)
     displayTitle(e ? e->title : base, title, sizeof title);
     if (!title[0]) snprintf(title, sizeof title, "%s", base);
     if (SYSTEMS[sys].core == K_NXENGINE || SYSTEMS[sys].core == K_TYRQUAKE) snprintf(title, sizeof title, "%s", SYSTEMS[sys].name);
-    const char* boxName = nullptr; char safe[256];
-    if (e && e->boxart) boxName = (SYSTEMS[sys].flags & SF_ARCADE) ? e->title : e->key;
-    else if (!dbFor(sys).n) { thumbSafe(base, safe, sizeof safe); boxName = safe; } // sem base: tenta o nome do arquivo
-    if (boxName && SYSTEMS[sys].thumbRepo[0]) {
-        char enc[600], safe2[256]; thumbSafe(boxName, safe2, sizeof safe2); urlEncode(safe2, enc, sizeof enc);
-        // "master" na maioria dos repositórios (e no cache de capas já baixadas); o do Atari 8-bit usa "main"
-        const char* branch = !strcmp(SYSTEMS[sys].thumbRepo, "Atari_-_8-bit_Family") ? "main" : "master";
-        snprintf(cover, sizeof cover, "https://raw.githubusercontent.com/libretro-thumbnails/%s/%s/Named_Boxarts/%s.png", SYSTEMS[sys].thumbRepo, branch, enc);
-    }
+    capaUrl(sys, base, e, cover, sizeof cover);
     char players[40] = "";
     if (e && e->players > 1) snprintf(players, sizeof players, "1 a %d jogadores", e->players);
     else if (e && e->players == 1) snprintf(players, sizeof players, "1 jogador");

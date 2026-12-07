@@ -16,6 +16,16 @@ static inline int lume_rom_fonte(const char* u) {
     return LUME_FONTE_INVALIDA;
 }
 
+// O que fazer com a ROM baixada. regra = configuração "zip_rom": 0 só quando precisar, 1 sempre, 2 nunca.
+enum { LUME_ROM_PRONTA, LUME_ROM_ZIP, LUME_ROM_7Z, LUME_ROM_NAO_ABRE };
+static inline int lume_rom_destino(const char* arquivo, int aceita, int arcade, int regra) {
+    const char* e = strrchr(arquivo, '.'); const char* b = strrchr(arquivo, '/'); if (!e || (b && e < b)) e = "";
+    bool zip = !strcasecmp(e, ".zip"), sz = !strcasecmp(e, ".7z");
+    if (zip && !arcade && regra != 2 && (regra == 1 || !aceita)) return LUME_ROM_ZIP;
+    if (aceita) return LUME_ROM_PRONTA;
+    return sz && !arcade && regra != 2 ? LUME_ROM_7Z : LUME_ROM_NAO_ABRE;
+}
+
 // Arquivo que abre o jogo: lista de discos, depois .cue/.gdi (as faixas são maiores, mas não abrem sozinhas), depois o
 // maior que o console aceita e, por último, o maior .zip/.7z. Entre listas ou .cue, o primeiro em ordem alfabética.
 typedef int (*LumeRomAceita)(const char* arquivo, void* user);

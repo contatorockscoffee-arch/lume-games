@@ -52,6 +52,7 @@
 #include "lume_rom_fonte.h"
 #include "lume_update.h"
 #include "lume_capas.h"
+#include "lume_capas_rede.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
 #include "lume_oficial.h"    // 2.4.9: catálogo oficial publicado pelo dono no desktop
 #include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
@@ -178,6 +179,9 @@ static uint8_t* httpGet(const char* url, int* outLen, int maxLen) {
     int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
     sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
+#ifdef LUME_LINUX
+    sceHttpSetAutoRedirect(tpl, 1);   // capas e pacote de capas em endereço que encaminha para outro (no PS4 já é o padrão)
+#endif
     sceHttpSetConnectTimeOut(tpl, 15 * 1000 * 1000);
     sceHttpSetResolveTimeOut(tpl, 15 * 1000 * 1000);
     int conn = -1, req = -1; uint8_t* buf = nullptr; int len = 0, cap = 0; bool ok = false;
@@ -1819,31 +1823,49 @@ static int romAcceptsCb(const char* name, void* u) { return lume_retro_sys_accep
 static bool extIs(const char* p, const char* e) { const char* d = strrchr(p, '.'); return d && !strcasecmp(d + 1, e); }
 // Depois de baixar: extrai o .zip quando precisa (ou sempre / nunca, pela configuração). Atualiza d->file
 // com o arquivo principal (o que a biblioteca mostra) e escreve o resultado em note.
-static void romFinish(Dl* d, int sys, char* note, int noteLen) {
+// false = baixou, mas o emulador não vai abrir (note diz por quê).
+struct RomExtrai { Dl* d; int sys; };
+static int romAceita7z(const char* name, void* u) { return lume_retro_sys_accepts(((RomExtrai*)u)->sys, name); }
+static void romProgresso7z(long long done, long long total, const char*, void* u) {
+    Dl* d = ((RomExtrai*)u)->d;
+    SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Extraindo o .7z (%d%%)", total > 0 ? (int)(done * 100 / total) : 0); d->changed = true; SDL_UnlockMutex(dlMtx);
+}
+static bool romFinish(Dl* d, int sys, char* note, int noteLen) {
     char path[400]; snprintf(path, sizeof path, "%s", d->file);
     int policy = lume_setting("zip_rom"); // 0 só quando precisar, 1 sempre, 2 nunca
-    bool zip = extIs(path, "zip"), arcade = lume_retro_sys_is_arcade(sys) != 0;
-    if (zip && !arcade && policy != 2 && (policy == 1 || !lume_retro_sys_accepts(sys, path))) {
-        SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o .zip\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
-        char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - 4] = 0; // pasta com o nome do .zip
+    int destino = lume_rom_destino(path, lume_retro_sys_accepts(sys, path), lume_retro_sys_is_arcade(sys), policy);
+    if (destino == LUME_ROM_ZIP || destino == LUME_ROM_7Z) {
+        const char* tipo = destino == LUME_ROM_7Z ? ".7z" : ".zip";
+        SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o %s\xE2\x80\xA6", tipo); d->changed = true; SDL_UnlockMutex(dlMtx);
+        char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - strlen(tipo)] = 0; // pasta com o nome do .zip/.7z
         char mainF[700] = "", why[300] = "";
-        int n = lume_unzip_all(path, dir, romAcceptsCb, &sys, mainF, sizeof mainF, why, sizeof why, &d->cancel);
+        int n;
+        if (destino == LUME_ROM_7Z) {
+            RomExtrai u = {d, sys}; LumeExtrair op; memset(&op, 0, sizeof op);
+            op.accepts = romAceita7z; op.progress = romProgresso7z; op.user = &u; op.cancel = &d->cancel;
+            n = lume_7z_all(path, dir, &op, mainF, sizeof mainF, why, sizeof why);
+        } else n = lume_unzip_all(path, dir, romAcceptsCb, &sys, mainF, sizeof mainF, why, sizeof why, &d->cancel);
         if (n > 0) {
             remove(path);
             SDL_LockMutex(dlMtx); snprintf(d->file, sizeof d->file, "%s", mainF[0] ? mainF : dir); SDL_UnlockMutex(dlMtx);
             if (mainF[0]) snprintf(note, noteLen, "Pronto: %s", mainF);
             else snprintf(note, noteLen, "Extraído em %s, mas nenhum arquivo que este emulador abre", dir);
             printf("[lume] rom: %d arquivos extraidos em %s\n", n, dir);
+            return mainF[0] != 0;
         } else {
             // Falha na extração não pode destruir um parcial existente dentro
             // da pasta de destino; preserve qualquer .part para retomada.
             removeTreeKeepParts(dir);
-            snprintf(note, noteLen, "Baixado, mas não extraiu: %s. O .zip ficou em %s", why, path);
+            snprintf(note, noteLen, "Baixado, mas não extraiu: %s. O %s ficou em %s", why, tipo, path);
         }
-        return;
+        return false;
     }
-    if (extIs(path, "7z") && !lume_retro_sys_accepts(sys, path)) { snprintf(note, noteLen, "Baixado em %s. Este emulador não abre .7z: extraia no PC.", path); return; }
+    if (destino == LUME_ROM_NAO_ABRE) {
+        const char* e = strrchr(path, '.'); if (!e || strchr(e, '/')) e = "sem extensão";
+        snprintf(note, noteLen, "Baixado, mas este emulador não abre arquivo %s. Ficou em %s", e, path); return false;
+    }
     snprintf(note, noteLen, "Pronto: %s", path);
+    return true;
 }
 
 // ROM com link de torrent: baixa e leva os arquivos para a pasta do console (d->file passa a ser o que abre o jogo).
@@ -1908,7 +1930,7 @@ static int romWorker(void* soTorrent) {
             }
         }
         char note[300] = "";
-        if (result == 0 && !next->cancel) romFinish(next, sys, note, sizeof note);
+        if (result == 0 && !next->cancel && !romFinish(next, sys, note, sizeof note)) { result = 2; snprintf(why, sizeof why, "%s", note); }
         if (result == 1 || next->cancel) remove(part);   // 2.4.2: cancelar apaga o parcial
         SDL_LockMutex(dlMtx);
         if (result == 1 || next->cancel) next->removed = true;
@@ -2327,9 +2349,21 @@ static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
 }
 // ---- 2.4.1: pacote de capas embutido (assets/misc/capas.pak, gerado pelo modo dono do Lume desktop).
 // Formato LCP1 em lume_capas.h. As capas do pacote já vêm em 120x160, então entram como pôster, sem reduzir.
+#ifdef LUME_LINUX   // Bartop: baixado por capasBaixar; o novo só entra ao abrir, porque o índice na memória é o do antigo
+#define CAPAS_PAK    DATA_DIR "/capas.pak"
+#define CAPAS_NOVO   DATA_DIR "/capas-novo.pak"
+#define CAPAS_MARCA  DATA_DIR "/capas-versao.txt"
+#define CAPAS_API    "https://api.github.com/repos/contatorockscoffee-arch/lume-games/releases/tags/capas"
+#define CAPAS_URL    "https://github.com/contatorockscoffee-arch/lume-games/releases/download/capas/capas.pak"
+#else
 #define CAPAS_PAK ASSETS "misc/capas.pak"
+#endif
+static LumeCapaFalhas capaFalhas;   // protegido por mtx
 static uint8_t* capasTab = nullptr; static uint32_t capasCount = 0;
 static void loadCapasIndex() {
+#ifdef LUME_LINUX
+    if (fileExists(CAPAS_NOVO)) rename(CAPAS_NOVO, CAPAS_PAK);
+#endif
     FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return;
     uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
     if (n > 0) {
@@ -2496,7 +2530,14 @@ static void pumpCovers(int maxApply) {
         if (r.missing) {
             if (g < DEC_CAP) decMissAt[g] = SDL_GetTicks() | 1;
             const char* url = lume_cover_url(g);
-            if (url && url[0]) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
+            auto falhouAgora = [](const char* u) { SDL_LockMutex(mtx); bool f = lume_capa_espera(&capaFalhas, urlHash(u), SDL_GetTicks()) != 0; SDL_UnlockMutex(mtx); return f; };
+            bool espera = url && falhouAgora(url);
+#ifdef LUME_LINUX
+            // Loja: sem capa na lista, ou a da lista não abriu, procura pelo nome
+            char achada[700];
+            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; espera = falhouAgora(url); }
+#endif
+            if (url && url[0] && !espera) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
             continue;
         }
         if (lume_game_has_cover(g) || !lume_cover_wanted(g)) { freeDecRes(r); continue; } // saiu da tela enquanto lia
@@ -2599,8 +2640,26 @@ static int oficialGuardada() {   // versão da marca (0 = nenhuma)
 #ifdef LUME_LINUX
 // Bartop: fica sempre ligado, então pergunta ao servidor a cada 5 minutos se o dono publicou algo no desktop.
 static int oficialNaTela = 0;                 // versão que esta abertura carregou
+static volatile int capasNovas = 0;           // pacote de capas novo no disco: reabre, como na lista nova
+static bool capasBaixar() {
+    int len = 0; char* api = (char*)httpGet(CAPAS_API, &len, 1024 * 1024); if (!api) return false;
+    api = (char*)realloc(api, (size_t)len + 1); if (!api) return false;
+    api[len] = 0; char novo[100]; bool achou = lume_capas_digest(api, novo, sizeof novo); free(api);
+    if (!achou) return false;
+    int ml = 0; char* tem = readFile(CAPAS_MARCA, &ml);
+    bool igual = tem && ml == (int)strlen(novo) && !memcmp(tem, novo, (size_t)ml) && (fileExists(CAPAS_PAK) || fileExists(CAPAS_NOVO)); free(tem);
+    if (igual) return true;
+    uint8_t* pak = httpGet(CAPAS_URL, &len, 512 * 1024 * 1024);
+    bool ok = lume_capas_inteiro(pak, len) && writeFileAtomic(CAPAS_NOVO, pak, len) && writeFileAtomic(CAPAS_MARCA, novo, (int)strlen(novo));
+    free(pak); printf("[lume] pacote de capas novo: %s\n", ok ? "baixado" : "falhou");
+    if (ok) capasNovas = 1;
+    return ok;
+}
 static int oficialVigia(void*) {
+    uint32_t capasEm = 0; bool capasOk = false;   // ao abrir (repete até conseguir) e depois a cada 6 horas
     for (;;) {
+        while (coverPaused) SDL_Delay(1000);
+        if ((!capasOk || SDL_GetTicks() - capasEm > 6u * 3600u * 1000u) && httpInit()) { capasOk = capasBaixar(); capasEm = SDL_GetTicks(); }
         SDL_Delay(5 * 60 * 1000);
         while (coverPaused) SDL_Delay(1000);   // jogo aberto: a rede e o processador ficam para o emulador
         if (!httpInit()) continue;
@@ -2698,7 +2757,7 @@ static int workerMain(void*) {
         SDL_LockMutex(mtx);
         // jobs[i].game (não a cópia): o item pode ter saído do catálogo enquanto baixava (forgetCoverJobs)
         if (ok) { wDone++; if (i < nJobs && jobs[i].game >= 0 && nReady < 8192) readyQ[nReady++] = jobs[i].game; }
-        else { wDone++; wFailed++; }
+        else { wDone++; wFailed++; lume_capa_falhou(&capaFalhas, urlHash(j.url), SDL_GetTicks()); }
         if (!ok && feedsOk == 0 && wFailed >= 3 && wFailed == wDone) wNetFail = 1;
         SDL_UnlockMutex(mtx);
     }
@@ -3345,9 +3404,11 @@ int main(int, char**) {
                 for (int i = 0; i < nDl; i++) if (!dls[i].removed && (dls[i].state == LUME_DL_DOWNLOADING || dls[i].state == LUME_DL_QUEUED || dls[i].state == LUME_DL_INSTALLING)) ocupado = 1;
                 SDL_UnlockMutex(dlMtx);
                 int baixada = oficialGuardada();
-                if (lume_oficial_reabrir(oficialNaTela, baixada, agora - ultimoToque, ocupado)) {
-                    printf("[lume] catalogo oficial v%d -> v%d: reabrindo\n", oficialNaTela, baixada);
-                    lume_draw_loading("Lista de jogos nova", "O Lume reabre em instantes");
+                // capas novas: mesma regra (parado e nada baixando), comparando 0 com 1
+                bool capas = lume_oficial_reabrir(0, capasNovas, agora - ultimoToque, ocupado) != 0;
+                if (capas || lume_oficial_reabrir(oficialNaTela, baixada, agora - ultimoToque, ocupado)) {
+                    printf("[lume] catalogo oficial v%d -> v%d%s: reabrindo\n", oficialNaTela, baixada, capas ? ", capas novas" : "");
+                    lume_draw_loading(capas ? "Capas novas" : "Lista de jogos nova", "O Lume reabre em instantes");
                     presentRaw(); SDL_Delay(400);
                     lume_linux_sair();
                 }

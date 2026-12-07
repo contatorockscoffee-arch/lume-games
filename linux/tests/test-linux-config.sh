@@ -389,6 +389,16 @@ if command -v cc >/dev/null 2>&1; then
         && ok "jogo em silêncio não perde quadros" || falha "frameskip: $O"
 fi
 
+# --- capas no Bartop: pacote baixado inteiro, capa que falha não repete sem parar, item sem capa procura pelo nome; ROM em .7z extrai ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/capas" "$REPO/linux/tests/capas/teste-capas.cpp" "$REPO"/ps4/SDL2/lume_capas.c* || falha "teste-capas não compilou"
+    O=$("$T/capas" | tr '
+' ';')
+    [ "$O" = "digest=sha256:aaaabbbbcccc;outro=0;vazio=0;inteiro=1;cortado=0;lixo=0;espera=1;outra=0;depois=0;destinos=0122313003;" ]         && grep -qF 'capasOk = capasBaixar()' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_retro_capa(lume_game_sys(g)' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_capa_falhou(&capaFalhas' "$REPO/ps4/SDL2/main.cpp"         && grep -qF 'n = lume_7z_all(path, dir, &op' "$REPO/ps4/SDL2/main.cpp" && ok "capas da Loja e ROM em .7z" || falha "capas/7z: $O"
+else
+    echo "aviso: sem compilador C++, teste das capas pulado"
+fi
+
 # --- lista do dono aparece sozinha; jogo de 50 Hz em silêncio na velocidade certa ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/lista" "$REPO/linux/tests/lista/teste-lista.c" || falha "teste-lista não compilou"

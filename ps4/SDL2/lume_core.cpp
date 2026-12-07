@@ -2980,6 +2980,10 @@ static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
     gameSource[nGames] = (unsigned char)sourceOfUrl(it.url);
     g.coverUrl = sdup(it.cover ? it.cover : "");
     if (it.cover && *it.cover) coverKey(it.cover, g.key); else g.key[0] = 0;
+#ifdef LUME_LINUX
+    // Sem capa na lista: ganha uma chave pelo console e arquivo, e a capa vem do pacote ou do libretro-thumbnails (main.cpp)
+    if (!g.key[0]) { t.clear(); t.s(SYS_FOLDER[sys]).s("/").s(fn); coverKey(t.b, g.key); }
+#endif
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false;
     nGames++; ctx.added++;
