@@ -179,6 +179,19 @@ else
     echo "aviso: sem compilador C++, teste da ROM por torrent pulado"
 fi
 
+# --- Torrent maior que 96 MB baixa até o fim, também depois de fechar e abrir (antes parava em 96 MB) ---
+if command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/partes"
+    c++ -O1 -std=gnu++17 -I "$REPO/ps4/torrent/include" -o "$T/torrent-partes" \
+        "$REPO/linux/tests/torrent-partes/teste-partes.cpp" "$REPO/ps4/torrent/src/piece_manager.cpp" "$REPO/ps4/torrent/src/metainfo.cpp" "$REPO/ps4/torrent/src/bencode.cpp" \
+        || falha "teste das partes do torrent não compilou"
+    O=$("$T/torrent-partes" "$T/partes" | tr '\n' ';'); rm -rf "$T/partes"
+    [ "$O" = "abertas=96;baixadas=130;retomadas=100 fim=130;" ] \
+        && ok "torrent maior que 96 MB baixa inteiro" || falha "partes do torrent: $O"
+else
+    echo "aviso: sem compilador C++, teste das partes do torrent pulado"
+fi
+
 # --- Loja do Bartop (núcleo de verdade): mostra os jogos publicados, de todos os consoles, e não os já baixados ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/loja" \
