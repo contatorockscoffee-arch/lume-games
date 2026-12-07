@@ -1,0 +1,16 @@
+A limpeza da tela (glClearBufferfv) não fazia nada em OpenGL ES 3: o teste usava HAVE_OPENGLES_3, e o Makefile define
+HAVE_OPENGLES3. A borda da imagem mostrava restos de outras telas.
+
+diff --git a/libretro-common/glsm/glsm.c b/libretro-common/glsm/glsm.c
+index b3e8c60..188fe61 100644
+--- a/libretro-common/glsm/glsm.c
++++ b/libretro-common/glsm/glsm.c
+@@ -2013,7 +2013,7 @@ void rglClearBufferfv( 	GLenum buffer,
+    log_cb(RETRO_LOG_INFO, "glClearBufferfv.\n");
+ #endif
+    bindFBO(GL_FRAMEBUFFER);
+-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3)
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES3)
+    glClearBufferfv(buffer, drawBuffer, value);
+ #endif
+ }
