@@ -398,9 +398,11 @@ std::optional<BlockRequest> PieceManager::next_request(
     // maiores que o limite).
     constexpr int64_t kMaxOpenBytes = 96LL * 1024 * 1024;
     // "Aberta" = já recebeu ou já pediu algum bloco (Pending é marcado no primeiro pedido).
+    // Peça completa já foi para o disco e não conta: contando, todo torrent parava ao chegar a kMaxOpenBytes.
     // Checagem O(1) por peça: torrents de 30 GB têm milhares de peças e isto roda a cada bloco pedido.
     auto is_open = [](const Piece& p) {
-        return p.status == PieceStatus::Pending || p.blocks_done > 0 || !p.data.empty();
+        return p.status != PieceStatus::Complete &&
+               (p.status == PieceStatus::Pending || p.blocks_done > 0 || !p.data.empty());
     };
     auto request_block = [](Piece& p, size_t bi) {
         p.blocks_requested[bi] = true;
