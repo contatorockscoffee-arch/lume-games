@@ -1,0 +1,3 @@
+sem bios: ps1=disabled gb=disabled gbc=disabled gba=ON megadrive=disabled mastersystem=disabled gamegear=disabled jaguar=escolha
+com algumas: ps1=escolha gb=escolha gbc=escolha gba=ON megadrive=escolha mastersystem=escolha gamegear=disabled jaguar=escolha
+outros: snes=0 opcao=0

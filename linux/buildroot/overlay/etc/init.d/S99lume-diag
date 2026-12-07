@@ -1,0 +1,48 @@
+#!/bin/sh
+# Mostra na tela 1 (VGA) que o sistema subiu e qual é o IP, para o acesso remoto.
+
+TTY=/dev/tty1
+PIDFILE=/var/run/lume-diag.pid
+
+ip_atual() {
+    ip -4 addr show 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\)\/.*/\1/p' | grep -v '^127\.' | head -n 1
+}
+
+painel() {
+    while true; do
+        IP=$(ip_atual)
+        {
+            printf '\033[2J\033[H'
+            echo "  LUME - IMAGEM DE DIAGNOSTICO"
+            echo
+            if [ -n "$IP" ]; then
+                echo "  IP deste computador:  $IP"
+                echo "  Acesso remoto:        ssh root@$IP"
+            else
+                echo "  Aguardando rede (cabo ligado no roteador?)..."
+            fi
+            echo
+            echo "  Login de emergencia: Alt+F3"
+        } > "$TTY" 2>/dev/null
+        sleep 5
+    done
+}
+
+case "${1:-}" in
+    start)
+        painel &
+        echo $! > "$PIDFILE"
+        ;;
+    stop)
+        [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+        ;;
+    restart)
+        "$0" stop
+        "$0" start
+        ;;
+    *)
+        echo "Uso: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac

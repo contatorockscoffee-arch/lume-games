@@ -1,0 +1,231 @@
+name: Linux - compilar o Lume
+# Compila o app do PS4 (ps4/SDL2) para Linux x86_64 com a camada linux/app/compat, abre o Lume numa tela
+# virtual em vários tamanhos e guarda as fotos da tela. Não publica nada: tudo fica em Artifacts.
+# O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
+on:
+  pull_request:
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+  push:
+    branches: [linux-emuladores]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
+            libasound2-dev libbearssl-dev libstb-dev libjpeg-dev xvfb x11-apps imagemagick \
+            libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1   # placa de vídeo (OpenGL ES) por software: teste do N64
+
+      - name: Testes do Linux (configuração, loja, monitor; dados inventados)
+        run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
+
+      - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
+        run: |
+          make -C linux/app -k -j"$(nproc)"   # -k: mostra todos os erros de uma vez
+          cp -L /usr/lib/x86_64-linux-gnu/libjpeg.so.8 linux/app/build/   # para provar este binário no Bartop antes da imagem
+
+      - name: O binário não usa AVX
+        # o Pentium G2030 não tem AVX: uma instrução dessas trava o Lume com "instrução ilegal"
+        run: |
+          if objdump -d linux/app/build/lume | grep -qE '\s(v[a-z0-9]+)\s+%[xy]mm'; then
+            echo "ERRO: o binário tem instruções AVX"; objdump -d linux/app/build/lume | grep -E '\s(v[a-z0-9]+)\s+%[xy]mm' | head; exit 1
+          fi
+          echo "ok: nenhuma instrução AVX"
+
+      - name: Montar /app0 e /data como no PS4
+        run: |
+          make -C linux/app app0 DEST="$RUNNER_TEMP/app0"
+          sudo ln -sfn "$RUNNER_TEMP/app0" /app0
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+
+      - name: Abrir o Lume e fotografar a tela (800x600, 1360x768, 1920x1080)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fotos"
+          for tela in 800x600 1360x768 1920x1080; do
+            Xvfb :9 -screen 0 ${tela}x24 & xv=$!; sleep 2
+            # sem rede (unshare -n) e sem som (SDL/ALSA sem placa): só a interface
+            sudo -E unshare -n sudo -u "$(id -un)" env DISPLAY=:9 LUME_JANELA=$tela SDL_AUDIODRIVER=dummy \
+              /app0/lume > "$RUNNER_TEMP/fotos/log-$tela.txt" 2>&1 & app=$!
+            sleep 15
+            xwd -root -display :9 | convert xwd:- "$RUNNER_TEMP/fotos/lume-$tela.png" || true
+            sudo kill $app 2>/dev/null || true; sleep 1; sudo pkill -f /app0/lume || true
+            kill $xv 2>/dev/null || true; sleep 1
+            # o log guardado fica sem endereços (nada de catálogo em log público)
+            grep -v -E 'https?://' "$RUNNER_TEMP/fotos/log-$tela.txt" > "$RUNNER_TEMP/fotos/log.tmp" || true
+            mv "$RUNNER_TEMP/fotos/log.tmp" "$RUNNER_TEMP/fotos/log-$tela.txt"
+            echo "=== $tela"; grep -E '^\[linux\]' "$RUNNER_TEMP/fotos/log-$tela.txt" | head -n 20
+          done
+          ls -la "$RUNNER_TEMP/fotos"
+          test -s "$RUNNER_TEMP/fotos/lume-800x600.png"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lume-linux-telas
+          path: ${{ runner.temp }}/fotos
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lume-linux-x86_64
+          path: |
+            linux/app/build/lume
+            linux/app/build/libjpeg.so.8
+          retention-days: 14
+
+  # Doom parado na abertura: as demonstrações passam em sequência e a de 3 jogadores do Freedoom derrubava o Lume.
+  # Emulador na versão da imagem, com os remendos dela, e o Freedoom (jogo livre): 60 s acelerados = horas de abertura.
+  doom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Doom não cai na abertura
+        run: |
+          P="$PWD/linux/buildroot/external/package/lume-core-prboom"
+          V=$(sed -n 's/^LUME_CORE_PRBOOM_VERSION = //p' "$P/lume-core-prboom.mk")
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          cd "$RUNNER_TEMP"
+          curl -sfL https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip -o f.zip && unzip -qj f.zip '*/freedoom1.wad'
+          echo "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d  freedoom1.wad" | sha256sum -c
+          git clone -q https://github.com/libretro/libretro-prboom doom && git -C doom checkout -q "$V"
+          for r in "$P"/*.patch; do patch -d doom -p1 < "$r"; done
+          make -C doom -j"$(nproc)" platform=unix > make.txt 2>&1 || { tail -n 20 make.txt; exit 1; }
+          sudo mkdir -p /data && sudo chown "$(id -u)" /data
+          ./lume-medir doom/prboom_libretro.so "$PWD/freedoom1.wad" 60 > saida.txt 2>&1 && s=0 || s=$?
+          grep -v FindFile saida.txt | tail -n 8; echo "saida=$s"
+          [ "$s" = 0 ] && grep -q '^resultado:' saida.txt
+
+  # Super Nintendo com 5 jogadores no emulador de verdade (versão da imagem) e uma ROM inventada: com o multitap ligado
+  # no meio do jogo, ele tem que ler os controles 1 a 5; sem, só o 1 e o 2.
+  jogadores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Super Nintendo lê 5 controles
+        run: |
+          V=$(sed -n 's/^LUME_CORE_SNES9X2010_VERSION = //p' linux/buildroot/external/package/lume-core-snes9x2010/lume-core-snes9x2010.mk)
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          sh linux/tests/jogadores/rom-snes.sh "$RUNNER_TEMP/t.sfc"
+          cd "$RUNNER_TEMP"
+          git clone -q https://github.com/libretro/snes9x2010 snes && git -C snes checkout -q "$V"
+          for r in "$GITHUB_WORKSPACE"/linux/buildroot/external/package/lume-core-snes9x2010/*.patch; do patch -d snes -p1 < "$r"; done
+          make -C snes -j"$(nproc)" platform=unix > make.txt 2>&1 || { tail -n 20 make.txt; exit 1; }
+          for m in 0 1; do LUME_JOGADORES=snes9x2010:snes:$m ./lume-medir snes/snes9x2010_libretro.so "$PWD/t.sfc" 2 | tee -a saida.txt; done
+          grep -q '^jogadores: 2 (sem adaptador); controles lidos: 1 2$' saida.txt
+          grep -q '^jogadores: até 5 (multitap); controles lidos: 1 2 3 4 5$' saida.txt
+
+  # Quake (LibreQuake, jogo livre, com o remendo da imagem) e Lutro (precisa do relógio do Lume): os dois não abriam.
+  abrem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quake e Lutro abrem
+        run: |
+          P="$PWD/linux/buildroot/external/package"
+          gcc -O2 -o "$RUNNER_TEMP/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          sudo mkdir -p /data && sudo chown "$(id -u)" /data
+          cd "$RUNNER_TEMP"
+          V=$(sed -n 's/^LUME_CORE_TYRQUAKE_VERSION = //p' "$P/lume-core-tyrquake/lume-core-tyrquake.mk")
+          git clone -q https://github.com/libretro/tyrquake quake && git -C quake checkout -q "$V"
+          for r in "$P"/lume-core-tyrquake/*.patch; do patch -d quake -p1 < "$r"; done
+          make -C quake -j"$(nproc)" platform=unix > q.txt 2>&1 || { tail -n 20 q.txt; exit 1; }
+          curl -sfL https://github.com/lavenderdotpet/LibreQuake/releases/download/v0.09-beta/lite.zip -o q.zip
+          mkdir id1 && unzip -qj q.zip 'lite/id1/*.pak' -d id1
+          echo "0dd895a425e75d9908025dcfe340f75f5b8166ada68b2d7ee54d8d91d29378ff  id1/pak0.pak" | sha256sum -c
+          ./lume-medir quake/tyrquake_libretro.so "$PWD/id1/pak0.pak" 5 | tee quake.txt; grep -q '^resultado:' quake.txt
+          V=$(sed -n 's/^LUME_CORE_LUTRO_VERSION = //p' "$P/lume-core-lutro/lume-core-lutro.mk")
+          git clone -q --recursive https://github.com/libretro/libretro-lutro lutro && git -C lutro checkout -q "$V" && git -C lutro submodule -q update --init --recursive
+          make -C lutro -j"$(nproc)" platform=unix > l.txt 2>&1 || { tail -n 20 l.txt; exit 1; }
+          git clone -q --depth 1 https://github.com/libretro/lutro-pong pong && (cd pong && zip -qr ../pong.lutro . -x '.git/*')
+          ./lume-medir lutro/lutro_libretro.so "$PWD/pong.lutro" 3 | tee lutro.txt; grep -q '^resultado:' lutro.txt
+
+  # PlayStation 2 (Play! na versão e com o remendo da imagem, Mesa por software) e demonstrações do kit livre ps2sdk.
+  # A teapot para no meio neste emulador (fica preta) e prendia o Lume, sem menu nem saída; um arquivo que não é jogo não pode derrubar nada.
+  ps2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Demonstrações
+        run: |
+          cd "$RUNNER_TEMP"; git clone -q https://github.com/ps2dev/ps2sdk; git -C ps2sdk checkout -q 50896537637a35f7df44585803bbbc5026e65b23
+          docker run --rm -v "$PWD:/w" ghcr.io/ps2dev/ps2dev@sha256:191e871c226311ab22d50d2fb44f908d429e7c5f21b2c92e9c2b3c5479bc8a56 sh -c '
+            apk add -q make gmp mpfr4 mpc1 bash || true
+            for d in cube teapot vu1; do cd /w/ps2sdk/ee/draw/samples/$d; (make -f Makefile.sample || make) 2>&1 | tail -n 3; done'
+          mkdir f; for j in cube teapot vu1; do cp ps2sdk/ee/draw/samples/$j/$j.elf f/; done
+          head -c 4000000 /dev/zero > f/quebrado.iso
+      - name: Compilar o emulador
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libgles-dev libegl-dev libcurl4-openssl-dev libssl-dev zlib1g-dev libegl-mesa0 libgl1-mesa-dri libgbm1 imagemagick
+          P="$PWD/linux/buildroot/external/package/lume-core-play"
+          gcc -O2 -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          cd "$RUNNER_TEMP"; git clone -q https://github.com/jpd002/Play- play
+          git -C play checkout -q "$(sed -n 's/^LUME_CORE_PLAY_VERSION = //p' "$P/lume-core-play.mk")"; git -C play submodule -q update --init --recursive
+          for r in "$P"/*.patch; do patch -d play -p1 < "$r"; done
+          cmake -S play -B b -DCMAKE_BUILD_TYPE=Release $(sed -n 's/^LUME_CORE_PLAY_CONF_OPTS = //p' "$P/lume-core-play.mk") -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 > c.txt
+          cmake --build b --target play_libretro -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }
+          strip -s -o f/play_libretro.so b/Source/ui_libretro/play_libretro.so
+      - name: Abrem, com som inteiro e dois controles
+        run: |
+          cd "$RUNNER_TEMP"; E=0
+          for j in cube.elf vu1.elf teapot.elf quebrado.iso; do
+            s=0; LUME_JOGADORES=play:ps2:0 LUME_FOTO="$PWD/$j.ppm" timeout 60 stdbuf -oL f/lume-medir f/play_libretro.so "$PWD/f/$j" 10 > "f/$j.txt" 2>&1 < /dev/null || s=$?
+            echo "== $j (saída $s)"; cat "f/$j.txt"
+            [ "$s" = 0 ] && grep -q '^resultado:' "f/$j.txt" || { echo "ERRO: $j não terminou"; E=1; continue; }
+            if [ "$j" = quebrado.iso ]; then grep -q 'nao abriu' "f/$j.txt" && grep -q '^imagem: [1-9]' "f/$j.txt" || { echo "ERRO: sem aviso na tela"; E=1; }; continue; fi
+            grep -q 'controles lidos: 1 2$' "f/$j.txt" || { echo "ERRO: controles"; E=1; }
+            # som: 44100 amostras por segundo do jogo
+            awk '/^resultado:/ { v = $2 / 60 } /^imagem:/ { for (i = 1; i < NF; i++) if ($i == "som:") s = $(i + 1) } END { r = s / (44100 * v); print "som: " r; exit !(r > 0.97 && r < 1.03) }' "f/$j.txt" || { echo "ERRO: som"; E=1; }
+            [ "$j" = teapot.elf ] && continue
+            convert "$j.ppm" "f/$j.png" && [ "$(identify -format %k "f/$j.png")" -gt 3 ] || { echo "ERRO: $j sem imagem"; E=1; }
+          done
+          exit $E
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lume-ps2, path: '${{ runner.temp }}/f', retention-days: 14 }
+
+  # Nintendo 64 (versão e remendo da imagem, Mesa por software) com o Tecto, jogo livre: a limpeza da tela não fazia nada
+  # em OpenGL ES 3 e a borda mostrava restos de outras imagens. A memória da placa começa rosa: sem o
+  # remendo tem que sobrar rosa (o teste enxerga o defeito) e com ele, nada.
+  n64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar o emulador
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri libgbm1 imagemagick
+          P="$PWD/linux/buildroot/external/package/lume-core-mupen64plus-next"; mkdir "$RUNNER_TEMP/f"
+          gcc -O2 -rdynamic -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          cd "$RUNNER_TEMP"; git clone -q https://github.com/libretro/mupen64plus-libretro-nx n64
+          git -C n64 checkout -q "$(sed -n 's/^LUME_CORE_MUPEN64PLUS_NEXT_VERSION = //p' "$P/lume-core-mupen64plus-next.mk")"
+          compila() { make -C n64 platform=unix ARCH=x86_64 WITH_DYNAREC=x86_64 FORCE_GLES3=1 -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }; strip -s -o "f/$1.so" n64/mupen64plus_next_libretro.so; }
+          compila sem
+          for r in "$P"/*.patch; do patch -d n64 -p1 < "$r"; done
+          compila com
+      - name: A borda fica limpa
+        run: |
+          cd "$RUNNER_TEMP"; curl -fsSL -o t.z64 https://github.com/TheShaders/Tecto/releases/download/jam-fix/tecto.z64
+          echo "4e303cdaa1491b489c19937b2a5cb623d2fb1ad0f33a302a858ea1425308436c  t.z64" | sha256sum -c
+          for c in sem com; do
+            LUME_SUJA=1 LUME_FOTO="$PWD/$c.ppm" timeout 120 f/lume-medir "f/$c.so" "$PWD/t.z64" 20 2>&1 | tee "f/$c.txt"; grep -q '^resultado:' "f/$c.txt"
+            convert "$c.ppm" "f/$c.png"; convert "$c.ppm" txt:- | grep -c '#FF00FF' > "$c.n" || true
+            echo "$c remendo: $(cat "$c.n") pontos rosa, $(identify -format %k "$c.ppm") cores"
+          done
+          [ "$(cat sem.n)" -gt 100 ] && [ "$(cat com.n)" = 0 ] && [ "$(identify -format %k com.ppm)" -gt 50 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lume-n64, path: '${{ runner.temp }}/f', retention-days: 14 }

@@ -41,7 +41,8 @@ enum { LUME_DL_DOWNLOADING = 0, LUME_DL_QUEUED, LUME_DL_DONE, LUME_DL_INSTALLING
 enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, LUME_ACT_DELETE_PKG, LUME_ACT_FORGET, LUME_ACT_RETRY, LUME_ACT_PLAY, LUME_ACT_REFRESH_LIB,
        LUME_ACT_SEARCH, LUME_ACT_LAUNCH, LUME_ACT_CLOUD, LUME_ACT_PAIR_CANCEL, LUME_ACT_PAUSE, LUME_ACT_RESUME,
        LUME_ACT_EMU_ENTER, LUME_ACT_EMU_LEAVE, LUME_ACT_CONSOLE_OPEN, LUME_ACT_CONSOLE_CLOSE,
-       LUME_ACT_PROFILE };   // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
+       LUME_ACT_PROFILE,     // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
+       LUME_ACT_COMM };      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
@@ -187,12 +188,30 @@ void        lume_pair_hide(void);
 // por código), Círculo fecha, Quadrado pede LUME_ACT_CLOUD game 4 (não perguntar de novo).
 void        lume_account_prompt(int show);
 int         lume_account_prompt_open(void);
+
+// Comunidade (aba só no Bartop por enquanto). O app (lume_comunidade.cpp) manda o estado inteiro de uma vez:
+// begin(estado: 0 sem conta, 1 carregando, 2 pronto, 3 aceitar regras, 4 sem permissão; aviso), regras, salas,
+// mensagens da sala aberta (mais antiga primeiro) e end. A interface devolve a sala aberta e o texto a enviar.
+void        lume_comm_ui_begin(int estado, const char* aviso);
+void        lume_comm_ui_rule(const char* text);
+void        lume_comm_ui_room(const char* name, const char* topic, int here, int count);
+void        lume_comm_ui_msg(const char* nick, const char* text, const char* when, int mine);
+void        lume_comm_ui_end(void);
+int         lume_comm_ui_visible(void);      // 1 = aba Comunidade na tela
+int         lume_comm_ui_room_open(void);    // sala aberta (-1 = nenhuma)
+const char* lume_comm_ui_text(void);         // mensagem a enviar (LUME_ACT_COMM game 1)
 // Atualização online (1.9.9). lume_update_info: texto da linha "Atualizações do Lume" em Configurações.
 // lume_update_prompt: janela "Versão X pronta para instalar" com as notas; Cruz em "Instalar agora" pede
 // LUME_ACT_CLOUD game 6, Círculo (ou "Depois") fecha.
 void        lume_update_info(const char* text);
 void        lume_update_prompt(const char* version, const char* notes);
 int         lume_update_prompt_open(void);
+#ifdef LUME_LINUX
+void        lume_bartop_version(const char* v);            // versão do Bartop (/etc/lume-versao), mostrada na interface
+// Computador pedindo acesso remoto: nome e código (o mesmo na tela dele). nome nulo = fecha. LUME_ACT_CLOUD 7 autoriza, 8 recusa.
+void        lume_remote_prompt(const char* nome, const char* codigo);
+void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
+#endif
 
 // 2.4.0: perfil da conta Lume. Os avatares são os mesmos do Lume desktop (assets/images/avatar-*.png, na
 // ordem de LUME_AVATAR_IDS em main.cpp). lume_profile_info: linked = conta conectada; avatar -1 = sem avatar.

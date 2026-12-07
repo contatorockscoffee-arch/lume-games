@@ -1,0 +1,23 @@
+Abertura: pular as demonstrações gravadas com vários jogadores
+
+A terceira demonstração do Freedoom foi gravada com 3 jogadores e, no meio dela, o
+emulador perde o corpo dos jogadores (players[i].mo == NULL) e cai, fechando o Lume. Acontece
+sozinho, com o jogo parado na abertura por alguns minutos. O cabeçalho recusado já
+tem tratamento em G_DoPlayDemo: a abertura segue para o próximo item.
+
+--- a/src/g_game.c
++++ b/src/g_game.c
+@@ -3684,8 +3684,11 @@
+ 
+    if (playeringame[1])
+    {
+-      netgame = TRUE;
+-      netdemo = TRUE;
++      playeringame[0] = TRUE;
++      for (i = 1; i < MAXPLAYERS; i++)
++         playeringame[i] = FALSE;
++      G_ReloadDefaults();
++      return NULL;
+    }
+ 
+    if (gameaction != ga_loadgame) { /* killough 12/98: support -loadgame */

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Faz a partição do sistema ocupar o disco inteiro (o /data, com as ROMs, fica nela).
+# Quando a imagem é gravada direto no SSD (dd/Etcher), a partição tem só 1 GB e o resto do disco fica sem uso.
+#   1) partição menor que o disco: aumenta só o FIM dela (o começo e os arquivos não mudam) e pede reinício;
+#   2) partição já grande: aumenta o sistema de arquivos com ela montada (resize2fs; não faz nada se já está cheio).
+# Roda no boot (S05lume-disco). Uso: lume-crescer-disco [--plano]  (--plano só mostra o que faria)
+#
+# Para os testes: LUME_SYS troca o /sys e LUME_RAIZ_DEV dá o maj:min da raiz.
+set -u
+
+SYS=${LUME_SYS:-/sys}
+PLANO=${1:-}
+MARGEM=2048   # setores livres no fim que não valem mexer (1 MB)
+
+# maj:min do sistema de arquivos montado em /
+RAIZ_DEV=${LUME_RAIZ_DEV:-$(awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo)}
+[ -n "$RAIZ_DEV" ] || { echo "lume-crescer-disco: não achei a raiz"; exit 0; }
+
+PART=""
+for d in "$SYS"/class/block/*; do
+    [ "$(cat "$d/dev" 2>/dev/null)" = "$RAIZ_DEV" ] && { PART=${d##*/}; break; }
+done
+[ -n "$PART" ] && [ -e "$SYS/class/block/$PART/partition" ] || { echo "lume-crescer-disco: raiz ($RAIZ_DEV) não é partição de disco"; exit 0; }
+
+NUM=$(cat "$SYS/class/block/$PART/partition")
+DISCO=$(basename "$(dirname "$(readlink -f "$SYS/class/block/$PART")")")
+INICIO=$(cat "$SYS/class/block/$PART/start")
+TAM=$(cat "$SYS/class/block/$PART/size")
+TOTAL=$(cat "$SYS/class/block/$DISCO/size")
+LIVRE=$((TOTAL - INICIO - TAM))
+
+if [ "$NUM" = 1 ] && [ "$LIVRE" -gt "$MARGEM" ]; then
+    echo "partição /dev/$PART: $((TAM / 2048)) MB; o disco /dev/$DISCO tem mais $((LIVRE / 2048)) MB livres -> aumentar e reiniciar"
+    [ "$PLANO" = "--plano" ] && exit 0
+    echo ',+' | sfdisk --no-reread --no-tell-kernel -N "$NUM" "/dev/$DISCO" || { echo "lume-crescer-disco: sfdisk falhou"; exit 1; }
+    sync
+    echo "Partição aumentada; reiniciando para valer."
+    reboot
+    exit 0
+fi
+echo "partição /dev/$PART já ocupa o disco -> conferir o sistema de arquivos"
+[ "$PLANO" = "--plano" ] && exit 0
+command -v resize2fs >/dev/null 2>&1 && resize2fs "/dev/$PART" 2>&1 | tail -n 1
+exit 0

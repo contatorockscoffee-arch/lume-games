@@ -39,6 +39,10 @@ int         lume_cloud_profile_refresh(const char* setAvatar);
 int         lume_cloud_profile_get(char* nick, int nn, char* avatar, int an);
 int         lume_cloud_profile_busy(void);
 
+// Pedido à API com a conta conectada (bloqueia: chamar de uma thread). Devolve o status HTTP (< 0 sem rede);
+// *resp recebe o corpo 2xx (liberar com free); erro volta só como status. Usado pela Comunidade (lume_comunidade.cpp).
+int         lume_cloud_api(const char* method, const char* pathQ, const char* json, char** resp, int* respLen, char* why, int wl);
+
 #ifdef __cplusplus
 }
 #endif

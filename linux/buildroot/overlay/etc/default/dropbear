@@ -1,0 +1,2 @@
+# Só entra com chave (a pública está em /root/.ssh/authorized_keys); senha desligada.
+DROPBEAR_ARGS="-s"

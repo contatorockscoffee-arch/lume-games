@@ -1,0 +1,19 @@
+LibreQuake: aceitar o mapa de cores sem o último byte
+
+O colormap.lmp do LibreQuake (jogo livre) tem 16384 bytes; o do Quake tem mais um, com a quantidade
+de cores que brilham no escuro. Sem ele o jogo não abria. COM_LoadHunkFile reserva um byte
+a mais, então dá para completar com o valor do Quake (32).
+
+--- a/common/host.c
++++ b/common/host.c
+@@ -754,6 +754,10 @@
+ 	 * indexes vid.colormap[(light & 0xFF00) + pix] up to
+ 	 * 64 * 256 - 1 = 16383, also requiring the full
+ 	 * extent. */
++	if (com_filesize == 16384) {
++	    host_colormap[16384] = 32;
++	    com_filesize = 16385;
++	}
+ 	if (com_filesize != 16385) {
+ 	    Sys_Error("gfx/colormap.lmp has bad size %d (expected 16385)",
+ 	                     com_filesize);

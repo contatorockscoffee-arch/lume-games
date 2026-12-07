@@ -5,7 +5,7 @@
 //   - achar os backups do usuário (/data/lume/roms/<console>, pendrive) e casar com a base de dados
 //     (assets/retrodb/<console>.tsv: nome, gênero, ano, capa do libretro-thumbnails);
 //   - rodar o jogo: imagem (converte e escala para 1920x1080), som (reamostra para 48 kHz no
-//     sceAudioOut), controle (scePad, até 4 jogadores), saves (SRAM) e estados, menu de pausa.
+//     sceAudioOut), controle (scePad, vários jogadores), saves (SRAM) e estados, menu de pausa.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,11 +19,27 @@
 #include <orbis/Pad.h>
 #include <orbis/AudioOut.h>
 #include <orbis/UserService.h>
+#ifdef LUME_LINUX
+#include "lume_linux_tela.h"   // linux/app/compat
+#include "lume_linux_gpu.h"   // a placa de vídeo amplia a imagem de todos os emuladores
+#include "lume_remoto.h"      // a tela também vai para o Lume do computador
+#include "lume_linux_gl.h"     // placa de vídeo para os emuladores que desenham com ela (N64)
+#endif
 
 #include "libretro.h"
 #include "lume_core.h"
 #include "lume_retro.h"
 #include "lume_png.h"
+#include "lume_imagem.h"
+#include "lume_ritmo.h"
+#include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
+#include "lume_jogadores.h"  // adaptadores de vários jogadores
+#include "lume_perf.h"       // relógio para os emuladores (Lutro)
+#include "lume_console.h"    // ajustes por console (MSX, Atari 5200)
+#include "lume_abertura.h"   // abertura original do console (BIOS)
+#include "lume_saves.h"      // memory card e bateria: caminho e gravação
+#include "lume_pulo.h"   // pular quadros só com o jogo atrasado de verdade
+#include "lume_falta_bios.h"   // jogo recusado por falta de BIOS: mensagem em português
 // (cores: módulos .prx carregados sob demanda — ver loadCore)
 #include "lume_https.h"
 #include "lume_botoes.h"
@@ -78,8 +94,9 @@ struct CoreApi {
 // (ex.: snes9x2010_retro_run) e são buscadas com sceKernelDlsym.
 enum { K_FCEUMM, K_SNES9X, K_GAMBATTE, K_MGBA, K_GENESIS, K_PCSX, K_STELLA, K_MAME,
        K_PCE, K_NGP, K_WSWAN, K_VB, K_HANDY, K_PROSYSTEM, K_ATARI800, K_FMSX, K_COLECO, K_VECX, K_INTV, K_O2EM, K_POKEMINI,
-       K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD, K_COUNT };
-struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; };
+       K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD,
+       K_DESMUME, K_YABAUSE, K_PICODRIVE, K_VJAGUAR, K_VICE, K_PUAE, K_DOSBOX, K_PCFX, K_MUPEN, K_PLAY, K_COUNT };   // estes 10: só no Linux (por enquanto)
+struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; int handle; };
 static CoreMod MODS[K_COUNT] = {
     {"FCEUmm", "fceumm", "fceumm"}, {"Snes9x 2010", "snes9x2010", "snes9x2010"}, {"Gambatte", "gambatte", "gambatte"},
     {"mGBA", "mgba", "mgba"}, {"Genesis Plus GX", "genesis_plus_gx", "genesis"}, {"PCSX ReARMed", "pcsx_rearmed", "pcsx"},
@@ -92,6 +109,11 @@ static CoreMod MODS[K_COUNT] = {
     {"Caprice32", "cap32", "cap32"}, {"Theodore", "theodore", "theodore"}, {"Game & Watch", "gw", "gw"},
     {"NXEngine", "nxengine", "nxengine"}, {"Mr.Boom", "mrboom", "mrboom"}, {"PrBoom", "prboom", "prboom"},
     {"TyrQuake", "tyrquake", "tyrquake"}, {"Lutro", "lutro", "lutro"}, {"FinalBurn Neo", "fbneo", "fbneo"}, {"NeoCD", "neocd", "neocd"},
+    {"DeSmuME 2015", "desmume2015", "desmume2015"}, {"Yabause", "yabause", "yabause"}, {"PicoDrive", "picodrive", "picodrive"},
+    {"Virtual Jaguar", "virtualjaguar", "virtualjaguar"}, {"VICE x64sc", "vice_x64sc", "vice_x64sc"}, {"PUAE", "puae", "puae"},
+    {"DOSBox Pure", "dosbox_pure", "dosbox_pure"}, {"Beetle PC-FX", "mednafen_pcfx", "pcfx"},
+    {"Mupen64Plus-Next", "mupen64plus_next", "mupen64plus_next"},   // N64: desenha com a placa de vídeo (lume_linux_gl.h)
+    {"Play!", "play", "play"},   // PS2, experimental: placa de vídeo, sem a BIOS do console
 };
 static bool coreFileExists(int k) { char p[160]; snprintf(p, sizeof p, "/app0/sce_module/lume_%s.prx", MODS[k].file); struct stat st; return stat(p, &st) == 0; }
 static CoreApi CORES[K_COUNT];
@@ -118,10 +140,20 @@ static const char* loadCore(int k) { // nullptr = pronto; senão a mensagem de e
         if (sceKernelDlsym(h, s, &p) != 0 || !p) { snprintf(m.err, sizeof m.err, "O emulador %s está incompleto (%s)", m.name, s); printf("[retro] %s\n", m.err); return m.err; }
         memcpy(t.dst, &p, sizeof p);
     }
-    m.ok = true;
+    m.ok = true; m.handle = h;
     printf("[retro] emulador %s carregado em %u ms\n", m.name, (unsigned)(SDL_GetTicks() - t0));
     return nullptr;
 }
+
+#ifdef LUME_LINUX
+// Cada jogo começa com o emulador recém-carregado: os cores guardam restos do jogo anterior (lume_linux_modulos.h).
+static void unloadCores() {
+    for (int k = 0; k < K_COUNT; k++) if (MODS[k].ok) {
+        if (sceKernelStopUnloadModule(MODS[k].handle, 0, nullptr, 0, nullptr, nullptr) != 0) printf("[retro] o emulador %s nao saiu da memoria\n", MODS[k].name);
+        MODS[k].ok = MODS[k].tried = false; CORES[k] = CoreApi();
+    }
+}
+#endif
 
 // ------------------------------------------------------------------ consoles
 // Um console por linha. folder = pasta principal (criada em /data/lume/roms e usada para saves, estados e
@@ -141,7 +173,7 @@ static const SysDef SYSTEMS[] = {
     {"gb", "gbh|gb2players|gameboy", "gb|zip", K_GAMBATTE, "Nintendo_-_Game_Boy", 0, "Game Boy", "GAME BOY", "GB", 0xA0C85A},
     {"gbc", "gbch|gbc2players|gameboycolor", "gbc|zip", K_GAMBATTE, "Nintendo_-_Game_Boy_Color", 0, "Game Boy Color", "GAME BOY COLOR", "GBC", 0x78DCA0},
     {"gba", "gbah|gameboyadvance", "gba|zip", K_MGBA, "Nintendo_-_Game_Boy_Advance", 0, "Game Boy Advance", "GAME BOY ADVANCE", "GBA", 0x6E82FF},
-    {"megadrive", "genesis|megadrivebr|megadrive-japan|genh|md|sega32x", "md|gen|smd|bin|68k|sgd|zip", K_GENESIS, "Sega_-_Mega_Drive_-_Genesis", 0, "Mega Drive", "MEGA DRIVE", "MD", 0x46A0FF},
+    {"megadrive", "genesis|megadrivebr|megadrive-japan|genh|md", "md|gen|smd|bin|68k|sgd|zip", K_GENESIS, "Sega_-_Mega_Drive_-_Genesis", 0, "Mega Drive", "MEGA DRIVE", "MD", 0x46A0FF},
     {"mastersystem", "mastersystembr|sms|mark3", "sms|zip", K_GENESIS, "Sega_-_Master_System_-_Mark_III", 0, "Master System", "MASTER SYSTEM", "SMS", 0xFF785A},
     {"gamegear", "gamegearh|gg", "gg|zip", K_GENESIS, "Sega_-_Game_Gear", 0, "Game Gear", "GAME GEAR", "GG", 0x50D2E6},
     {"segacd", "megacd|sega-cd|mega-cd", "cue|chd|iso|m3u", K_GENESIS, "Sega_-_Mega-CD_-_Sega_CD", SF_CUE, "Mega CD", "MEGA CD / SEGA CD", "MCD", 0x5A8CE6},
@@ -180,6 +212,17 @@ static const SysDef SYSTEMS[] = {
     {"tyrquake", "quake", "pak", K_TYRQUAKE, "Quake", 0, "Quake", "QUAKE (TYRQUAKE)", "QUAKE", 0x8C6446},
     {"lutro", "love", "lutro|lua|love", K_LUTRO, "Lutro", 0, "Lutro", "LUTRO (JOGOS LUA)", "LUTRO", 0xF078C8},
     {"mrboom", "", "", K_MRBOOM, "", SF_NOGAME, "Mr.Boom", "MR.BOOM (ATÉ 8 JOGADORES)", "BOOM", 0xFF8C28},
+    // Consoles do Lume Desktop que rodam no PC (Linux): mesmos nomes de pasta do desktop (desktop/retro-consoles.js)
+    {"sega32x", "32x|s32x|sega-32x", "32x|zip", K_PICODRIVE, "Sega_-_32X", 0, "Sega 32X", "SEGA 32X", "32X", 0xE65A78},
+    {"saturn", "segasaturn|sat", "cue|chd|iso|m3u", K_YABAUSE, "Sega_-_Saturn", SF_CUE, "Sega Saturn", "SEGA SATURN", "SAT", 0x8C96AA},
+    {"nds", "ds|nintendods", "nds|zip", K_DESMUME, "Nintendo_-_Nintendo_DS", 0, "Nintendo DS", "NINTENDO DS", "DS", 0xC8CCD8},
+    {"n64", "nintendo64|n64dd", "n64|v64|z64|zip", K_MUPEN, "Nintendo_-_Nintendo_64", 0, "Nintendo 64", "NINTENDO 64", "N64", 0x3CC878},
+    {"ps2", "playstation2", "iso|chd|cso|isz|cue|elf", K_PLAY, "Sony_-_PlayStation_2", SF_CUE, "PlayStation 2", "PLAYSTATION 2 (EXPERIMENTAL)", "PS2", 0x4A6EE0},
+    {"pcfx", "pc-fx", "cue|chd|m3u", K_PCFX, "NEC_-_PC-FX", SF_CUE, "PC-FX", "NEC PC-FX", "PCFX", 0xD28CDC},
+    {"jaguar", "atarijaguar|jag", "j64|jag|zip", K_VJAGUAR, "Atari_-_Jaguar", 0, "Atari Jaguar", "ATARI JAGUAR", "JAG", 0xE05050},
+    {"c64", "commodore64|c64sc", "d64|t64|prg|crt|tap|g64|zip", K_VICE, "Commodore_-_64", 0, "Commodore 64", "COMMODORE 64", "C64", 0x8C8CFF},
+    {"amiga", "amiga500|amiga1200|amigacd32", "adf|hdf|lha|ipf|zip", K_PUAE, "Commodore_-_Amiga", 0, "Amiga", "COMMODORE AMIGA", "AMIGA", 0xFF8C5A},
+    {"dos", "msdos|pc|dosbox", "dosz|zip|exe|com|bat", K_DOSBOX, "DOS", 0, "MS-DOS", "MS-DOS (DOSBOX PURE)", "DOS", 0x78B4DC},
 };
 static const int NSYS = (int)(sizeof SYSTEMS / sizeof SYSTEMS[0]);
 static_assert(sizeof SYSTEMS / sizeof SYSTEMS[0] <= LUME_SYS_MAX, "LUME_SYS_MAX pequeno demais");
@@ -202,7 +245,7 @@ static int sysOfFolder(const char* name) {
 static const struct { const char* folder; const char* sub; } SYSINFO[] = {
     {"nes", "Nintendo · 1983"}, {"snes", "Nintendo · 1990"}, {"gb", "Nintendo · 1989"}, {"gbc", "Nintendo · 1998"},
     {"gba", "Nintendo · 2001"}, {"megadrive", "Sega · 1988"}, {"mastersystem", "Sega · 1985"}, {"gamegear", "Sega · 1990"},
-    {"segacd", "Sega · 1991"}, {"sg1000", "Sega · 1983"}, {"ps1", "Sony · 1994"}, {"arcade", "Arcade · MAME"},
+    {"segacd", "Sega · 1991"}, {"sg1000", "Sega · 1983"}, {"ps1", "Sony · 1994"}, {"ps2", "Sony · 2000 · experimental"}, {"arcade", "Arcade · MAME"},
     {"fbneo", "Arcade · FBNeo"}, {"neocd", "SNK · 1994"}, {"pcengine", "NEC · 1987"}, {"pcenginecd", "NEC · 1988"},
     {"supergrafx", "NEC · 1989"}, {"ngp", "SNK · 1998"}, {"ngpc", "SNK · 1999"}, {"wonderswan", "Bandai · 1999"},
     {"wonderswancolor", "Bandai · 2000"}, {"virtualboy", "Nintendo · 1995"}, {"atarilynx", "Atari · 1989"},
@@ -210,6 +253,8 @@ static const struct { const char* folder; const char* sub; } SYSINFO[] = {
     {"colecovision", "Coleco · 1982"}, {"intellivision", "Mattel · 1979"}, {"o2em", "Magnavox · 1978"}, {"vectrex", "GCE · 1982"},
     {"msx", "MSX · 1983"}, {"msx2", "MSX · 1985"}, {"zxspectrum", "Sinclair · 1982"}, {"zx81", "Sinclair · 1981"},
     {"amstradcpc", "Amstrad · 1984"}, {"thomson", "Thomson · 1984"}, {"pokemini", "Nintendo · 2001"},
+    {"sega32x", "Sega · 1994"}, {"saturn", "Sega · 1994"}, {"nds", "Nintendo · 2004"}, {"pcfx", "NEC · 1994"},
+    {"jaguar", "Atari · 1993"}, {"c64", "Commodore · 1982"}, {"amiga", "Commodore · 1985"}, {"dos", "PC · 1981"},
     {"gameandwatch", "Nintendo · 1980"}, {"cavestory", "Studio Pixel · 2004"}, {"prboom", "id Software · 1993"},
     {"tyrquake", "id Software · 1996"}, {"lutro", "Jogos em Lua"}, {"mrboom", "Remdy · 1997"},
 };
@@ -420,6 +465,27 @@ static void displayTitle(const char* s, char* out, int n) {
 }
 
 // ------------------------------------------------------------------ biblioteca
+// Endereço da capa no libretro-thumbnails ("" = não há).
+static void capaUrl(int sys, const char* base, const DbEnt* e, char* cover, int n) {
+    cover[0] = 0;
+    const char* boxName = nullptr; char safe[256];
+    if (e && e->boxart) boxName = (SYSTEMS[sys].flags & SF_ARCADE) ? e->title : e->key;
+    else if (!dbFor(sys).n) { thumbSafe(base, safe, sizeof safe); boxName = safe; } // sem base: tenta o nome do arquivo
+    if (boxName && SYSTEMS[sys].thumbRepo[0]) {
+        char enc[600], safe2[256]; thumbSafe(boxName, safe2, sizeof safe2); urlEncode(safe2, enc, sizeof enc);
+        // "master" na maioria dos repositórios (e no cache de capas já baixadas); o do Atari 8-bit usa "main"
+        const char* branch = !strcmp(SYSTEMS[sys].thumbRepo, "Atari_-_8-bit_Family") ? "main" : "master";
+        snprintf(cover, n, "https://raw.githubusercontent.com/libretro-thumbnails/%s/%s/Named_Boxarts/%s.png", SYSTEMS[sys].thumbRepo, branch, enc);
+    }
+}
+// Item da Loja sem capa na lista: procura pelo nome do arquivo e depois pelo título, como nos jogos da biblioteca.
+void lume_retro_capa(int sys, const char* file, const char* title, char* url, int n) {
+    url[0] = 0; if (sys < 0 || sys >= NSYS) return;
+    char base[256]; baseName(file ? file : "", base, sizeof base);
+    const DbEnt* e = base[0] ? dbMatch(sys, base) : nullptr;
+    if ((!e || !e->boxart) && title && *title) { const DbEnt* t = dbMatch(sys, title); if (t && t->boxart) e = t; }
+    capaUrl(sys, base[0] ? base : title ? title : "", e, url, n);
+}
 static int addRom(int sys, const char* path, const char* fname, int sizeKB = -1) { // sizeKB < 0: lê do arquivo
     char base[256]; baseName(fname, base, sizeof base);
     struct stat st; int kb = sizeKB; if (kb < 0) { kb = 0; if (stat(path, &st) == 0) kb = (int)((st.st_size + 1023) / 1024); }
@@ -428,15 +494,7 @@ static int addRom(int sys, const char* path, const char* fname, int sizeKB = -1)
     displayTitle(e ? e->title : base, title, sizeof title);
     if (!title[0]) snprintf(title, sizeof title, "%s", base);
     if (SYSTEMS[sys].core == K_NXENGINE || SYSTEMS[sys].core == K_TYRQUAKE) snprintf(title, sizeof title, "%s", SYSTEMS[sys].name);
-    const char* boxName = nullptr; char safe[256];
-    if (e && e->boxart) boxName = (SYSTEMS[sys].flags & SF_ARCADE) ? e->title : e->key;
-    else if (!dbFor(sys).n) { thumbSafe(base, safe, sizeof safe); boxName = safe; } // sem base: tenta o nome do arquivo
-    if (boxName && SYSTEMS[sys].thumbRepo[0]) {
-        char enc[600], safe2[256]; thumbSafe(boxName, safe2, sizeof safe2); urlEncode(safe2, enc, sizeof enc);
-        // "master" na maioria dos repositórios (e no cache de capas já baixadas); o do Atari 8-bit usa "main"
-        const char* branch = !strcmp(SYSTEMS[sys].thumbRepo, "Atari_-_8-bit_Family") ? "main" : "master";
-        snprintf(cover, sizeof cover, "https://raw.githubusercontent.com/libretro-thumbnails/%s/%s/Named_Boxarts/%s.png", SYSTEMS[sys].thumbRepo, branch, enc);
-    }
+    capaUrl(sys, base, e, cover, sizeof cover);
     char players[40] = "";
     if (e && e->players > 1) snprintf(players, sizeof players, "1 a %d jogadores", e->players);
     else if (e && e->players == 1) snprintf(players, sizeof players, "1 jogador");
@@ -977,6 +1035,7 @@ static retro_disk_control_callback diskCb; static bool hasDisk = false;
 struct Opt { char key[96]; char desc[96]; char choices[600]; char value[96]; };
 static Opt opts[256]; static int nOpts = 0; static bool optsUpdated = false, optsChanged = false;
 static char optsFile[200];
+static char introFixo[96];   // abertura do console com que este jogo abriu: trocar no meio reiniciaria o Mega Drive
 static const struct { const char* key; const char* value; } OPT_OVERRIDE[] = { // padrões do Lume
     {"mame2003-plus_skip_disclaimer", "enabled"},
     {"mame2003-plus_skip_warnings", "enabled"},
@@ -1010,6 +1069,9 @@ static const struct { const char* key; const char* value; } OPT_OVERRIDE[] = { /
 static int jitState = -1; // -1 não testado, 0 não dá, 1 funciona
 static bool jitSession = false;
 static bool jitAvailable() {
+#ifdef LUME_LINUX
+    return true;   // no PC sempre dá; e desligar no botão com um jogo aberto não é falha do recompilador
+#endif
     if (jitState >= 0) return jitState == 1;
     { FILE* s = fopen(JIT_SESSION, "rb");
       if (s) { fclose(s); remove(JIT_SESSION); FILE* f = fopen(JIT_FILE, "wb"); if (f) { fputs("falhou (o app fechou durante um jogo de PS1)\n", f); fclose(f); } } }
@@ -1043,7 +1105,7 @@ static void optsSave() {
     char buf[16384]; int n = 0;
     for (int i = 0; i < nOpts && n < (int)sizeof buf - 200; i++) n += snprintf(buf + n, sizeof buf - n, "%s=%s\n", opts[i].key, opts[i].value);
     sceKernelMkdir(OPTS_DIR, 0777);
-    if (writeAll(optsFile, buf, n)) optsChanged = false;
+    if (lume_gravar_seguro(optsFile, buf, n)) optsChanged = false;
 }
 static void setVariables(const retro_variable* v) {
     nOpts = 0;
@@ -1058,6 +1120,8 @@ static void setVariables(const retro_variable* v) {
             for (int k = 0; k < n; k++) { optChoice(o, k, c, sizeof c); if (!strcmp(c, OPT_OVERRIDE[i].value)) snprintf(o.value, sizeof o.value, "%s", c); }
         }
     }
+    for (int i = 0; i < nOpts; i++) if (const char* p = lume_console_opcao(SYSTEMS[curSys].folder, opts[i].key, BIOS_DIR)) snprintf(opts[i].value, sizeof opts[i].value, "%s", p);
+    if (const LumeAbertura* a = lume_abertura(SYSTEMS[curSys].folder)) for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, a->chave)) snprintf(opts[i].value, sizeof opts[i].value, "%s", a->liga);
     // escolhas salvas do usuário
     size_t len = 0; char* t = (char*)readAll(optsFile, &len, 1 << 20);
     if (t) {
@@ -1073,16 +1137,17 @@ static void setVariables(const retro_variable* v) {
     }
 }
 
-// adaptador de 4 jogadores (ver mtapApply, na seção dos controles)
-enum { MT_NONE, MT_PS1, MT_SNES, MT_MD };
-static int mtapKind = MT_NONE;
-static int mtapMode = 0;              // 0 desligado; 1 ligado (Mega Drive: 1 = Team Player Sega, 2 = 4 Way Play EA)
+// adaptador de vários jogadores (ver mtapApply, na seção dos controles, e lume_jogadores.h)
+static int mtapKind = MT_NONE, mtapPorts = 4;
+static int mtapMode = 0;              // 0 desligado; os outros estão em LUME_JOG_MODOS
 static bool mtapUserSet = false;      // o usuário escolheu no menu: não liga sozinho
 static retro_audio_buffer_status_callback_t audioStatusCb = nullptr; // RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK
+static bool coreFaltaBios = false;   // o core avisou que falta a BIOS (zera a cada jogo)
 static void coreLog(enum retro_log_level level, const char* fmt, ...) {
     if (level < RETRO_LOG_WARN) return;
     char b[512]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     printf("[core] %s", b);
+    if (lume_log_falta_bios(b)) coreFaltaBios = true;   // vale só se o jogo não abrir (ver lume_msg_falha)
 }
 
 static void buildLut(int fmt) {
@@ -1097,7 +1162,12 @@ static void buildLut(int fmt) {
     lutFmt = fmt;
 }
 
+static double emuFps = 60.0;                  // quadros por segundo do console (o core pode mudar no meio do jogo)
+static volatile bool emuLockstep = true;      // ver "Compasso", em emuThreadMain
+static retro_time_t RETRO_CALLCONV relogioUsec() { uint64_t f = SDL_GetPerformanceFrequency(), c = SDL_GetPerformanceCounter(); return (retro_time_t)(c / f * 1000000u + c % f * 1000000u / f); }
 static bool environment(unsigned cmd, void* data) {
+    int semDados = lume_ambiente_sem_dados(cmd, data);
+    if (semDados >= 0) { static unsigned ultimo = 0; if (cmd != ultimo) { ultimo = cmd; printf("[retro] o emulador chamou %u sem dados\n", cmd & 0xFFFF); } return semDados != 0; }
     switch (cmd) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
@@ -1107,13 +1177,20 @@ static bool environment(unsigned cmd, void* data) {
         }
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = sysDir; return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = saveDir; return true;
+        case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: return lume_perf_preencher((retro_perf_callback*)data, relogioUsec);
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback*)data)->log = coreLog; return true;
         case RETRO_ENVIRONMENT_SET_VARIABLES: setVariables((const retro_variable*)data); return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
-            retro_variable* v = (retro_variable*)data; v->value = nullptr;
+            retro_variable* v = (retro_variable*)data; v->value = nullptr; if (!v->key) return false;
             if (!strcmp(v->key, "pcsx_rearmed_drc") && !jitAvailable()) { v->value = "disabled"; return true; } // sem JIT no PS4
-            if (!strcmp(v->key, "pcsx_rearmed_multitap")) { v->value = mtapMode ? "port 2" : "disabled"; return true; } // jogadores 2-4 no adaptador da porta 2
-            for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].value; return true; }
+            if (const char* j = lume_jog_opcao(mtapKind, mtapMode, v->key)) { v->value = j; return true; } // adaptador escolhido em "Jogadores"
+            if (const char* a = lume_abertura_forca(SYSTEMS[curSys].folder, v->key, BIOS_DIR)) { v->value = a; return true; } // abertura sem a BIOS: o jogo abre direto
+            for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, v->key)) {
+                const LumeAbertura* a = lume_abertura(SYSTEMS[curSys].folder);
+                if (a && !strcmp(a->chave, v->key)) { if (!introFixo[0]) snprintf(introFixo, sizeof introFixo, "%s", opts[i].value); v->value = introFixo; }
+                else v->value = opts[i].value;
+                return true;
+            }
             for (int i = 0; OPT_OVERRIDE[i].key; i++) if (!strcmp(OPT_OVERRIDE[i].key, v->key)) { v->value = OPT_OVERRIDE[i].value; return true; }
             return false;
         }
@@ -1121,11 +1198,24 @@ static bool environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *(unsigned*)data = 0; return true;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
         case RETRO_ENVIRONMENT_SET_GEOMETRY: { const retro_game_geometry* g = (const retro_game_geometry*)data; av.geometry.base_width = g->base_width; av.geometry.base_height = g->base_height; av.geometry.aspect_ratio = g->aspect_ratio; lastDw = -1; return true; }
-        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av = *(const retro_system_av_info*)data; lastDw = -1; return true;
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+            av = *(const retro_system_av_info*)data; lastDw = -1;
+            // o console mudou de modo de tela (ex.: Amiga): o ritmo acompanha; fora de ~60 Hz não dá para seguir a TV
+            if (av.timing.fps > 1 && av.timing.fps != emuFps) {
+                emuFps = av.timing.fps; if (emuFps <= 55.0 || emuFps >= 65.0) emuLockstep = false;
+                printf("[retro] o console mudou para %.3f fps\n", emuFps);
+            }
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_ROTATION: rotation = *(const unsigned*)data & 3; lastDw = -1; return true;
         case RETRO_ENVIRONMENT_SET_MESSAGE: { const retro_message* m = (const retro_message*)data; if (m && m->msg) { snprintf(osdText, sizeof osdText, "%s", m->msg); osdUntil = SDL_GetTicks() + 2500; } return true; }
         case RETRO_ENVIRONMENT_GET_LANGUAGE: *(unsigned*)data = RETRO_LANGUAGE_PORTUGUESE_BRAZIL; return true;
         case RETRO_ENVIRONMENT_SHUTDOWN: wantExit = true; return true;
+#ifdef LUME_LINUX
+        // placa de vídeo (OpenGL ES): o quadro é lido de volta e segue como XRGB8888 (lume_linux_gl.h)
+        case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned*)data = RETRO_HW_CONTEXT_OPENGLES3; return true;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar((retro_hw_render_callback*)data) != 0;
+#endif
         case RETRO_ENVIRONMENT_GET_USERNAME: *(const char**)data = "Lume"; return true;
         case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: *(int*)data = 3; return true;
         case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK: { const retro_audio_buffer_status_callback* cb = (const retro_audio_buffer_status_callback*)data; audioStatusCb = cb ? cb->callback : nullptr; return true; }
@@ -1278,17 +1368,7 @@ static void scaleTo(const ConvBuf& c, uint32_t* fb, int fs, int bit) {
     if (!c.px || !c.w || !c.h || !fb) return;
     int smooth = lume_setting("smooth"), scale = lume_setting("scale"), scan = lume_setting("scanlines");
     int cw = (int)c.w, ch = (int)c.h; float aspect = c.aspect;
-    int dw, dh;
-    if (scale == 2) { dw = FB_W; dh = FB_H; }                       // esticar
-    else {
-        dh = FB_H; dw = (int)(FB_H * aspect + .5f);
-        if (dw > FB_W) { dw = FB_W; dh = (int)(FB_W / aspect + .5f); }
-        if (scale == 1 && dh >= ch) {                                // pixels inteiros (na altura)
-            int k = dh / ch; dh = k * ch; dw = (int)(dh * aspect + .5f);
-            if (dw > FB_W) { dw = FB_W; }
-        }
-    }
-    int dx = (FB_W - dw) / 2, dy = (FB_H - dh) / 2;
+    int dx, dy, dw, dh; lume_imagem_rect(FB_W, FB_H, ch, aspect, scale, &dx, &dy, &dw, &dh);
     int mode = smooth | (scan << 2) | (scale << 4);
     if (dx != lastDx || dy != lastDy || dw != lastDw || dh != lastDh || mode != lastMode) { // mudou (ou lastDw = -1): todos os destinos limpam as bordas
         clearMask = 0xFF; lastDx = dx; lastDy = dy; lastDw = dw; lastDh = dh; lastMode = mode;
@@ -1319,6 +1399,12 @@ static void scaleToFb() {
     scaleTo(cv[i], lume_framebuffer(), FB_W, 0x80);
 }
 static void videoRefresh(const void* data, unsigned w, unsigned h, size_t pitch) {
+#ifdef LUME_LINUX
+    if (data == RETRO_HW_FRAME_BUFFER_VALID && lume_gl_ativo() && !skipVideo) { // quadro da placa de vídeo
+        data = lume_gl_ler(&w, &h, &pitch);
+        pixfmt = RETRO_PIXEL_FORMAT_XRGB8888;
+    }
+#endif
     if (!data || data == RETRO_HW_FRAME_BUFFER_VALID || !w || !h || skipVideo) return; // repetido ou pulado
     uint64_t t0 = SDL_GetPerformanceCounter();
     bool swap = rotation & 1;
@@ -1412,9 +1498,9 @@ static bool audioStart() {
 static void audioStop() { if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; } }
 
 // ------------------------------------------------------------------ controle
-static int pads[4] = {-1, -1, -1, -1}; static int padUser[4] = {-1, -1, -1, -1};
+static int pads[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padUser[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padOn[8];   // usados: LUME_MAX_JOG
 struct PadState { uint32_t raw; uint16_t mask; int16_t ax[2][2]; uint8_t l2, r2; };
-static PadState ps[4];
+static PadState ps[LUME_MAX_JOG];
 static uint32_t lastRaw = 0;
 // 2.4.8: botões configuráveis (lume_botoes.h). btMap = o que vale para o console do jogo aberto.
 #define BOTOES_FILE "/data/lume-retro/botoes.txt"
@@ -1433,54 +1519,48 @@ static void botoesSave() {
     if (!botoesChanged) return;
     static char buf[BT_MAXCON * BT_NFUNC * 48 + 1024]; int n = lume_bt_dump(&botoes, buf, sizeof buf);
     mkdirs("/data/lume-retro");
-    if (n == 0) remove(BOTOES_FILE); else if (!writeAll(BOTOES_FILE, buf, (size_t)n)) return;
+    if (n == 0) remove(BOTOES_FILE); else if (!lume_gravar_seguro(BOTOES_FILE, buf, (size_t)n)) return;
     botoesChanged = false;
 }
-static void openExtraPads() {
-    pads[0] = padMain; padUser[0] = mainUser;
-    OrbisUserServiceLoginUserIdList list; if (sceUserServiceGetLoginUserIdList(&list) != 0) return;
-    int port = 1;
-    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS && port < 4; i++) {
-        int u = list.userId[i]; if (u == ORBIS_USER_SERVICE_USER_ID_INVALID || u == mainUser) continue;
-        bool known = false; for (int k = 1; k < 4; k++) if (padUser[k] == u) known = true;
-        if (known) { port++; continue; }
-        int h = scePadOpen(u, 0, 0, NULL);
-        if (h >= 0) { pads[port] = h; padUser[port] = u; printf("[retro] controle %d: usuario %d\n", port + 1, u); port++; }
-    }
-}
-// ---- até 4 jogadores (2.2.0). Cada controle do PS4 é um usuário logado (pads[0..3] = portas 0..3).
-// Consoles que só têm 2 entradas precisam do adaptador (multitap); ele liga sozinho quando há 3 ou
-// mais controles e pode ser trocado no menu de pausa ("Jogadores"). NES (Four Score, pela base do
-// FCEUmm), PC Engine (sgx_multitap, já ligado), fliperamas e Mr.Boom já leem as 4 portas direto.
+// ---- vários jogadores. Cada controle é um usuário (PS4: até 4 logados; Bartop: até 8 controles) e pads[0] é o jogador 1.
+// O adaptador de cada console e como ligá-lo ficam em lume_jogadores.h. Ele liga sozinho com 3 ou mais controles e
+// pode ser trocado no menu de pausa ("Jogadores").
 static void osd(const char* t);
-static int mtapModes() { return mtapKind == MT_MD ? 3 : (mtapKind ? 2 : 0); }
-static int padCount() { int n = 0; for (int p = 0; p < 4; p++) if (pads[p] >= 0) n++; return n; }
-static const char* mtapLabel() {
-    if (!mtapMode) return "2 (sem adaptador)";
-    if (mtapKind == MT_MD) return mtapMode == 1 ? "até 4 (Team Player)" : "até 4 (4 Way Play da EA)";
-    return "até 4 (multitap)";
+static void mtapApply();
+static int padCount() { int n = 0; for (int p = 0; p < LUME_MAX_JOG; p++) n += padOn[p]; return n; }
+static void openExtraPads() {
+    pads[0] = padMain; padUser[0] = mainUser; padOn[0] = 1;
+    OrbisUserServiceLoginUserIdList list; if (sceUserServiceGetLoginUserIdList(&list) != 0) return;
+    int antes = 0, agora = 0;
+    for (int k = 1; k < LUME_MAX_JOG; k++) {
+        antes |= padOn[k] << k; padOn[k] = 0;
+        for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) if (pads[k] >= 0 && list.userId[i] == padUser[k]) padOn[k] = 1;
+    }
+    for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        int u = list.userId[i]; if (u == ORBIS_USER_SERVICE_USER_ID_INVALID || u == mainUser) continue;
+        int p = lume_jog_lugar(padUser, padOn, LUME_MAX_JOG, u);
+        if (p < 1 || (padUser[p] == u && pads[p] >= 0)) continue;
+        int h = scePadOpen(u, 0, 0, NULL);
+        if (h >= 0) { pads[p] = h; padUser[p] = u; padOn[p] = 1; printf("[retro] controle %d: usuario %d\n", p + 1, u); }
+    }
+    for (int k = 1; k < LUME_MAX_JOG; k++) agora |= padOn[k] << k;
+    if (agora != antes && mtapKind == MT_SATURN && mtapMode) mtapApply();   // o Saturn mostra quem está ligado no adaptador
 }
-#define DEV_SNES_MULTITAP RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
-#define DEV_MD_6B_WAYPLAY RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 4)
-#define DEV_MD_6B_TEAMPLAYER RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 6)
+static const char* mtapLabel() { static char b[80]; lume_jog_nome(mtapKind, mtapMode, b, sizeof b); return b; }
 static void mtapApply() {
     if (!C) return;
-    switch (mtapKind) {
-        case MT_PS1: optsUpdated = true; break;   // o core relê pcsx_rearmed_multitap (ver environment)
-        case MT_SNES: C->set_controller_port_device(1, mtapMode ? DEV_SNES_MULTITAP : RETRO_DEVICE_JOYPAD); break;
-        case MT_MD:
-            C->set_controller_port_device(0, mtapMode == 2 ? DEV_MD_6B_WAYPLAY : RETRO_DEVICE_JOYPAD);
-            C->set_controller_port_device(1, mtapMode == 1 ? DEV_MD_6B_TEAMPLAYER : (mtapMode == 2 ? DEV_MD_6B_WAYPLAY : RETRO_DEVICE_JOYPAD));
-            break;
-    }
+    for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, lume_jog_aparelho(mtapKind, mtapMode, p, p < LUME_MAX_JOG && padOn[p]));
+    optsUpdated = true;   // alguns ligam por opção: o core relê (ver environment)
     printf("[retro] jogadores: %s (%d controles)\n", mtapLabel(), padCount());
 }
 static void mtapAuto() { // 3+ controles: liga o adaptador (se o usuário não escolheu outra coisa)
-    if (mtapKind && !mtapUserSet && !mtapMode && padCount() >= 3) { mtapMode = 1; mtapApply(); osd("Até 4 jogadores: adaptador ligado"); }
+    if (mtapUserSet || mtapMode || !lume_jog_liga_sozinho(mtapKind, padCount())) return;
+    mtapMode = 1; mtapApply();
+    char m[120]; snprintf(m, sizeof m, "Jogadores: %s", mtapLabel()); osd(m);
 }
 static int16_t axis(uint8_t v) { int d = (int)v - 128; return (int16_t)(d >= 0 ? d * 32767 / 127 : d * 32768 / 128); }
 static void pollPads() {
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < LUME_MAX_JOG; p++) {
         PadState& s = ps[p];
         if (pads[p] < 0) { s = PadState(); continue; }
         OrbisPadData d; if (scePadReadState(pads[p], &d) != 0 || !d.connected) { s.raw = 0; s.mask = 0; continue; }
@@ -1504,7 +1584,8 @@ static void pollPads() {
 static bool inputBlocked = false; // menu acabou de fechar: ignora até soltar os botões
 static void inputPoll() {}
 static int16_t inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
-    if (port >= 4 || inputBlocked) return 0;
+    port = lume_jog_controle(mtapKind, mtapMode, port);
+    if (port >= LUME_MAX_JOG || inputBlocked) return 0;
     const PadState& s = ps[port];
     switch (device & RETRO_DEVICE_MASK) {
         case RETRO_DEVICE_JOYPAD:
@@ -1537,12 +1618,12 @@ static void sramSave(bool force) {
     size_t n = C->get_memory_size(RETRO_MEMORY_SAVE_RAM); void* p = C->get_memory_data(RETRO_MEMORY_SAVE_RAM);
     if (!n || !p) return;
     if (!force && sramCopy && sramLen == n && memcmp(sramCopy, p, n) == 0) return;
-    if (writeAll(savePath, p, n)) { if (sramLen != n) { free(sramCopy); sramCopy = (uint8_t*)malloc(n); sramLen = n; } memcpy(sramCopy, p, n); }
+    if (lume_gravar_seguro(savePath, p, n)) { if (sramLen != n) { free(sramCopy); sramCopy = (uint8_t*)malloc(n); sramLen = n; } memcpy(sramCopy, p, n); }
 }
 static bool stateSave() {
     size_t n = C->serialize_size(); if (!n) return false;
     char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
-    void* b = malloc(n); bool ok = b && C->serialize(b, n) && writeAll(p, b, n); free(b); return ok;
+    void* b = malloc(n); bool ok = b && C->serialize(b, n) && lume_gravar_seguro(p, b, n); free(b); return ok;
 }
 static bool stateLoad() {
     char p[420]; lume_state_path(p, sizeof p, stateBase, stateSlot);
@@ -1570,7 +1651,7 @@ static void tempText(char* out, int n) {
 
 // ------------------------------------------------------------------ menu de pausa
 static void osd(const char* t) { snprintf(osdText, sizeof osdText, "%s", t); osdUntil = SDL_GetTicks() + 2000; }
-enum { M_CONTINUE, M_SAVE, M_LOAD, M_DISK, M_SMOOTH, M_SCALE, M_SCAN, M_OPTS, M_RESET, M_EXIT, M_MTAP, M_HUD, M_BUTTONS };
+enum { M_CONTINUE, M_SAVE, M_LOAD, M_DISK, M_SMOOTH, M_SCALE, M_SCAN, M_OPTS, M_RESET, M_EXIT, M_MTAP, M_HUD, M_BUTTONS, M_INTRO };
 static const int MENU_ROWS = 9; // linhas visíveis (o resto rola)
 
 // Desenha o menu sobre `snap` mostrando no máximo MENU_ROWS itens em volta do selecionado.
@@ -1583,7 +1664,20 @@ static void drawMenu(uint32_t* snap, const char* title, const char* const* items
     presentFn();
 }
 // Lê o controle do jogador 1 e devolve os botões que acabaram de ser apertados (com repetição no direcional).
+#ifdef LUME_LINUX
+static void fotoMenu() {   // lume-botao foto com o menu de pausa aberto (ele só redesenha quando algo muda)
+    static SDL_Surface* s = SDL_CreateRGBSurfaceFrom(lume_framebuffer(), FB_W, FB_H, 32, FB_W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
+    if (s) lume_linux_foto(s);
+    if (lume_remoto_pede_quadro()) lume_remoto_quadro(lume_framebuffer(), FB_W, FB_H, FB_W * 4, FB_W, FB_H, 0, 0, FB_W, FB_H, 1);
+}
+#else
+static void fotoMenu() {}
+#endif
 static uint32_t menuButtons(uint32_t& prev, uint32_t& heldSince) {
+    fotoMenu();
+#ifdef LUME_LINUX
+    if (lume_linux_fechar_pendente()) return ORBIS_PAD_BUTTON_CIRCLE;   // pediram para fechar o Lume: sai dos menus
+#endif
     pollPads(); uint32_t b = ps[0].raw;
     uint32_t down = prev == ~0u ? 0 : (b & ~prev);
     const uint32_t DIRS = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT;
@@ -1707,13 +1801,18 @@ static int pauseMenu(const char* title) {
     auto si = [](int id) { return id == M_HUD ? 3 : id - M_SMOOTH; };
     char foot[200]; { readTemps(); char tt[96]; tempText(tt, sizeof tt);
       snprintf(foot, sizeof foot, "Cruz confirma   \xE2\x80\xA2   Esquerda/direita muda   \xE2\x80\xA2   Bola volta ao jogo   \xE2\x80\xA2   %s", tt); }
-    int ids[13]; int n = 0;
+    const LumeAbertura* intro = lume_abertura(SYSTEMS[curSys].folder); Opt* introOpt = nullptr;
+    if (intro) for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, intro->chave)) introOpt = &opts[i];
+    bool introBios = introOpt && lume_abertura_tem_bios(intro, BIOS_DIR);
+    int ids[14]; int n = 0;
     ids[n++] = M_CONTINUE; ids[n++] = M_SAVE; ids[n++] = M_LOAD;
     if (hasDisk && diskCb.get_num_images && diskCb.get_num_images() > 1) ids[n++] = M_DISK;
-    if (mtapModes()) ids[n++] = M_MTAP;
-    ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD; ids[n++] = M_OPTS;
+    if (lume_jog_modos(mtapKind)) ids[n++] = M_MTAP;
+    ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD;
+    if (introOpt) ids[n++] = M_INTRO;
+    ids[n++] = M_OPTS;
     ids[n++] = M_RESET; ids[n++] = M_EXIT;
-    static char labels[13][120]; const char* items[13];
+    static char labels[14][120]; const char* items[14];
     int sel = 0; uint32_t prev = ~0u, hs = 0; int result = M_CONTINUE; bool redraw = true;
     for (;;) {
         uint32_t d = menuButtons(prev, hs);
@@ -1723,8 +1822,11 @@ static int pauseMenu(const char* title) {
         int id = ids[sel];
         bool isSet = id == M_SMOOTH || id == M_SCALE || id == M_SCAN || id == M_HUD;
         if (id == M_MTAP && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
-            int cnt = mtapModes(); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
+            int cnt = lume_jog_modos(mtapKind); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
             mtapUserSet = true; mtapApply(); redraw = true;
+        } else if (id == M_INTRO && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
+            snprintf(introOpt->value, sizeof introOpt->value, "%s", strcmp(introOpt->value, intro->desliga) ? intro->desliga : intro->liga);
+            optsChanged = true; optsSave(); redraw = true;   // vale na próxima vez que o jogo abrir
         } else if (isSet && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
             const char* key = SET_KEY[si(id)]; int cnt = lume_setting_count(key);
             lume_setting_set(key, (lume_setting(key) + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt);
@@ -1747,6 +1849,10 @@ static int pauseMenu(const char* title) {
                     case M_OPTS: snprintf(labels[i], sizeof labels[i], "Opções do emulador"); break;
                     case M_BUTTONS: snprintf(labels[i], sizeof labels[i], "Botões do controle"); break;
                     case M_MTAP: snprintf(labels[i], sizeof labels[i], i == sel ? "Jogadores:  < %s >" : "Jogadores:  %s", mtapLabel()); break;
+                    case M_INTRO: {
+                        const char* v = !strcmp(introOpt->value, intro->desliga) ? "Desligada" : introBios ? "Ligada" : "Ligada (falta a BIOS)";
+                        snprintf(labels[i], sizeof labels[i], i == sel ? "Abertura do console:  < %s >" : "Abertura do console:  %s", v); break;
+                    }
                     case M_RESET: snprintf(labels[i], sizeof labels[i], "Reiniciar o jogo"); break;
                     case M_EXIT: snprintf(labels[i], sizeof labels[i], "Sair do jogo"); break;
                     default: {
@@ -1756,7 +1862,8 @@ static int pauseMenu(const char* title) {
                 }
                 items[i] = labels[i];
             }
-            drawMenu(snap, title, items, n, sel, foot);
+            drawMenu(snap, title, items, n, sel, ids[sel] != M_INTRO ? foot : introBios ? "Esquerda/direita muda   \xE2\x80\xA2   Vale na próxima vez que abrir o jogo"
+                : "Para a abertura aparecer, coloque a BIOS original deste console em /data/lume/bios");
             redraw = false;
         }
         SDL_Delay(16);
@@ -1956,7 +2063,7 @@ static volatile uint32_t skipTotal = 0;               // quadros não desenhados
 static char hudL1[96], hudL2[96]; static int hudPrevMode = 0;
 static uint32_t hudT0 = 0, hudPres = 0, hudEmu0 = 0, hudSkip0 = 0, hudTempT = 0;
 static void hudReset() { hudT0 = SDL_GetTicks(); hudPres = 0; hudEmu0 = emuFramesNow(); hudSkip0 = skipTotal; hudTempT = 0; hudL1[0] = hudL2[0] = 0; }
-static void hudOnTarget(uint32_t* dst, int stride, int mode) {
+static void hudUpdate(int mode) {   // textos do contador (1x por segundo)
     uint32_t now = SDL_GetTicks(); hudPres++;
     if (!hudL1[0] || now - hudT0 >= 1000) {
         double dt = (now - hudT0) / 1000.0; if (dt <= 0) dt = 1;
@@ -1965,13 +2072,66 @@ static void hudOnTarget(uint32_t* dst, int stride, int mode) {
         hudT0 = now; hudPres = 0; hudEmu0 = ef; hudSkip0 = skipTotal;
     }
     if (mode == 2 && (!hudTempT || now - hudTempT >= 2000)) { readTemps(); tempText(hudL2, sizeof hudL2); hudTempT = now; }
+}
+static void hudOnTarget(uint32_t* dst, int stride, int mode) {
+    hudUpdate(mode);
     uint32_t* fb = lume_framebuffer(); const int rx = 24, ry = 20, rw = 760, rh = 130;
     for (int y = ry; y < ry + rh; y++) memcpy(fb + y * FB_W + rx, dst + (size_t)y * stride + rx, rw * 4);
     lume_draw_hud(hudL1, mode == 2 ? hudL2 : "");
     for (int y = ry; y < ry + rh; y++) memcpy(dst + (size_t)y * stride + rx, fb + y * FB_W + rx, rw * 4);
 }
+#ifdef LUME_LINUX
+// ---- a placa de vídeo amplia e mostra o quadro (lume_linux_gpu.h). Falhou uma vez: o processador assume.
+static LumeGpu gpu; static bool gpuFalhou = false; static char gpuTxt[2][256];
+static SDL_Renderer* gpuRenderer() {
+    SDL_Renderer* r = gpuFalhou || !gameWin ? nullptr : SDL_GetRenderer(gameWin); SDL_RendererInfo i;
+    return r && SDL_GetRendererInfo(r, &i) == 0 && (i.flags & SDL_RENDERER_ACCELERATED) && (i.flags & SDL_RENDERER_TARGETTEXTURE) ? r : nullptr;
+}
+// aviso (0) e contador (1): só redesenha quando o texto muda
+static bool gpuCamada(int i, const char* a, const char* b, int rx, int ry, int rw, int rh, SDL_Rect tela) {
+    char t[256]; snprintf(t, sizeof t, "%s\n%s", a, b);
+    uint32_t* px = nullptr; bool ok = true;
+    if (!gpu.camada[i] || strcmp(t, gpuTxt[i])) {
+        uint32_t* fb = lume_framebuffer(); size_t n = (size_t)rw * rh; px = (uint32_t*)malloc(n * 2 * 4); if (!px) return false;
+        for (int k = 0; k < 2; k++) {   // sobre preto e sobre branco
+            for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) fb[(size_t)(ry + y) * FB_W + rx + x] = k ? 0xFFFFFFFFu : 0xFF000000u;
+            if (i) lume_draw_hud(a, b); else lume_draw_osd(a);
+            for (int y = 0; y < rh; y++) memcpy(px + n * k + (size_t)y * rw, fb + (size_t)(ry + y) * FB_W + rx, (size_t)rw * 4);
+        }
+        lume_gpu_transparencia(px, px + n, (int)n);
+        snprintf(gpuTxt[i], sizeof gpuTxt[i], "%s", t);
+    }
+    SDL_Rect d = {tela.x + rx * tela.w / FB_W, tela.y + ry * tela.h / FB_H, rw * tela.w / FB_W, rh * tela.h / FB_H};
+    ok = lume_gpu_camada(&gpu, i, px, rw, rh, d); free(px);
+    return ok;
+}
+static bool presentGpu(int idx) {
+    SDL_Renderer* r = gpuRenderer(); if (!r) return false;
+    const ConvBuf& c = cv[idx]; if (!c.px || !c.w || !c.h) return true;
+    uint64_t t0 = SDL_GetPerformanceCounter();
+    int W = 0, H = 0; SDL_GetRendererOutputSize(r, &W, &H);
+    SDL_Rect d; lume_imagem_rect(W, H, (int)c.h, c.aspect, lume_setting("scale"), &d.x, &d.y, &d.w, &d.h);
+    SDL_Rect tela = lume_linux_fit(FB_W, FB_H, W, H);
+    bool ok = lume_gpu_jogo(&gpu, r, c.px, (int)c.w, (int)c.h, d, lume_setting("smooth"), lume_setting("scanlines"));
+    if (ok && osdUntil) { if (SDL_GetTicks() < osdUntil) ok = gpuCamada(0, osdText, "", FB_W - 980, 24, 980, 96, tela); else osdUntil = 0; }
+    int hud = lume_setting("hud");
+    if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; }
+    if (ok && hud) { hudUpdate(hud); ok = gpuCamada(1, hudL1, hud == 2 ? hudL2 : "", 24, 20, 760, 130, tela); }
+    if (!ok) { printf("[retro] placa de video: %s; a imagem volta para o processador\n", SDL_GetError()); gpuFalhou = true; lastDw = -1; poolStart(); return false; }
+    lume_gpu_foto(r);
+    lume_remoto_quadro(c.px, (int)c.w, (int)c.h, (int)c.w * 4, W, H, d.x, d.y, d.w, d.h, lume_setting("smooth") == 1);
+    uint64_t u0 = SDL_GetPerformanceCounter(); perfScale += u0 - t0;
+    SDL_RenderPresent(r);
+    uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;
+    presTicks += u1 - t0; presCount++;
+    return true;
+}
+#endif
 // (thread principal) escala o quadro idx na tela e mostra
 static void presentBuffer(int idx) {
+#ifdef LUME_LINUX
+    if (presentGpu(idx)) return;
+#endif
     uint64_t t0 = SDL_GetPerformanceCounter();
     SDL_Surface* ws = SDL_GetWindowSurface(gameWin);
     if (!ws) return;
@@ -1998,27 +2158,38 @@ static void presentBuffer(int idx) {
       if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; lastDw = -1; } // desligou: limpa o canto no próximo quadro
       if (hud) hudOnTarget(dst, stride, hud); }
     if (direct) { if (SDL_MUSTLOCK(ws)) SDL_UnlockSurface(ws); }
+#ifdef LUME_LINUX
+    else lume_linux_blit(stageSurf, ws);   // tela de qualquer tamanho (linux/app)
+    lume_remoto_quadro(dst, FB_W, FB_H, stride * 4, FB_W, FB_H, 0, 0, FB_W, FB_H, 1);
+#else
     else SDL_BlitSurface(stageSurf, nullptr, ws, nullptr);
+#endif
     uint64_t u0 = SDL_GetPerformanceCounter();
     SDL_UpdateWindowSurface(gameWin);
     uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;
     presTicks += u1 - t0; presCount++;
 }
-static double emuFps = 60.0;
 // Compasso (jogos de ~60 Hz): a thread principal libera UM quadro do emulador por quadro mostrado na
 // tela (emuGrant), e o som se ajusta sozinho (pushAudio). Sem isso, o emulador seguia o relógio do som e
 // a tela o do vídeo; a diferença entre os dois fazia quadros repetirem/sumirem ("não fica liso").
 // Jogos PAL (50 Hz) não casam com a tela: continuam no ritmo do som (emuLockstep = false).
-static volatile bool emuLockstep = true;
 static volatile int emuGrant = 0; static volatile uint32_t emuFrames = 0;
 static uint32_t emuFramesNow() { return __atomic_load_n(&emuFrames, __ATOMIC_ACQUIRE); }
 static int emuThreadMain(void*) {
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint32_t lastSram = SDL_GetTicks(), touchSince = 0;
     // medição (aparece no log a cada 2 s)
-    uint64_t pRun = 0, pPresent = 0, pWait = 0; int nRun = 0, nShown = 0, nSkip = 0, skipRun = 0; uint32_t perfT0 = SDL_GetTicks();
+    uint64_t pRun = 0, pPresent = 0, pWait = 0; int nRun = 0, nShown = 0, nSkip = 0, skipRun = 0, semSom = 0; uint32_t perfT0 = SDL_GetTicks();
     perfVideo = 0; perfScale = 0;
     setThreadPrio("do emulador", 320); // acima das threads do app (downloads, capas, rede)
+#ifdef LUME_LINUX
+    // emulador com placa de vídeo: o contexto passa a ser desta thread (é ela que chama retro_run)
+    if (!lume_gl_thread_inicio(av.geometry.max_width, av.geometry.max_height)) {
+        printf("[gl] %s\n", lume_gl_erro());
+        snprintf(osdText, sizeof osdText, "Placa de vídeo: %s", lume_gl_erro()); osdUntil = SDL_GetTicks() + 5000;
+        emuExit = 1;
+    }
+#endif
     while (!emuExit) {
         pollPads();
         uint32_t b0 = ps[0].raw;
@@ -2045,7 +2216,8 @@ static int emuThreadMain(void*) {
         pWait += SDL_GetPerformanceCounter() - tw0;
 
         // frameskip automático: som quase acabando = jogo atrasado; roda sem desenhar (no máximo 3 seguidos)
-        skipVideo = emuHaveAudio && ringFill() < 1400 && skipRun < 3;
+        // (jogo em silêncio não conta como atraso: ver lume_pulo.h)
+        skipVideo = lume_pular_quadro(emuHaveAudio, ringFill(), semSom, skipRun);
         if (skipVideo) { skipRun++; nSkip++; __atomic_add_fetch(&skipTotal, 1, __ATOMIC_RELAXED); } else skipRun = 0;
 
         if (audioStatusCb) { // frameskip "auto" dos cores: ocupação da fila de som (alvo ~2400 quadros = 100%)
@@ -2053,7 +2225,9 @@ static int emuThreadMain(void*) {
             audioStatusCb(emuHaveAudio, occ, emuHaveAudio && fill < 1000);
         }
         uint64_t t0 = SDL_GetPerformanceCounter();
+        uint32_t somAntes = rHead;
         C->run();
+        if (rHead != somAntes) semSom = 0; else if (semSom < LUME_PULO_SILENCIO) semSom++;
         uint64_t t1 = SDL_GetPerformanceCounter(); pRun += t1 - t0; nRun++;
 
         if (frameReady) { // (o aviso OSD é desenhado pela principal, ao mostrar)
@@ -2065,11 +2239,9 @@ static int emuThreadMain(void*) {
         uint64_t t2 = SDL_GetPerformanceCounter(); pPresent += t2 - t1;
         if (!emuLockstep) { // PAL ou sem compasso: ritmo pelo áudio (anel cheio = espera); sem áudio, pelo relógio
             if (emuHaveAudio) { int guard = 0; while (ringFill() > AUDIO_TARGET + 2400 && guard++ < 100) SDL_Delay(1); }
-            else {
-                next += (uint64_t)(freq / emuFps);
-                uint64_t now = SDL_GetPerformanceCounter();
-                if (next > now) SDL_Delay((uint32_t)((next - now) * 1000 / freq)); else next = now;
-            }
+            // jogo em silêncio não enche a fila de som: o relógio segura (lume_ritmo.h)
+            uint64_t falta = lume_ritmo_espera(&next, SDL_GetPerformanceCounter(), freq, emuFps, !emuHaveAudio || semSom >= LUME_PULO_SILENCIO);
+            if (falta) SDL_Delay((uint32_t)(falta * 1000 / freq));
             pWait += SDL_GetPerformanceCounter() - t2;
         }
         if (SDL_GetTicks() - perfT0 >= 2000) {
@@ -2085,6 +2257,9 @@ static int emuThreadMain(void*) {
         if (SDL_GetTicks() - lastSram > 10000) { sramSave(false); lastSram = SDL_GetTicks(); }
         { static uint32_t lastPadScan = 0; if (SDL_GetTicks() - lastPadScan > 3000) { lastPadScan = SDL_GetTicks(); openExtraPads(); mtapAuto(); } }
     }
+#ifdef LUME_LINUX
+    lume_gl_thread_fim();   // solta o contexto: a principal fecha o jogo com ele
+#endif
     SDL_LockMutex(presMtx); emuDone = 1; SDL_UnlockMutex(presMtx);
     return 0;
 }
@@ -2096,11 +2271,16 @@ const char* lume_retro_play(int game) {
     int sys = lume_game_sys(game);
     if (sys < 0) return "Este item não é um jogo da biblioteca";
     const SysDef& S = SYSTEMS[sys];
-    // o emulador é um módulo separado: carrega na primeira vez que um jogo deste console abre
+#ifdef LUME_LINUX
+    unloadCores();
+#endif
+    // o emulador é um módulo separado: carrega na primeira vez que um jogo deste console abre (no Linux, a cada jogo)
     if (!MODS[S.core].ok) { lume_draw_loading(lume_game_title(game), "Preparando o emulador\xE2\x80\xA6"); presentFn(); }
     if (const char* le = loadCore(S.core)) return le;
     C = &CORES[S.core];
     curSys = sys;
+    mtapKind = lume_jog_tipo(MODS[S.core].file, S.folder); mtapPorts = lume_jog_portas(MODS[S.core].file);
+    mtapMode = 0; mtapUserSet = false;   // antes do init: o core já pergunta pelo adaptador
     const char* path = lume_game_path(game);
     const char* title = lume_game_title(game);
 
@@ -2123,17 +2303,28 @@ const char* lume_retro_play(int game) {
     snprintf(saveDir, sizeof saveDir, SAVE_DIR "/%s", S.folder); mkdirs(saveDir);
     botoesLoad(); lume_bt_conkey(S.folder, curCon); curConName = lume_sys_name(sys); botoesApply(); // botões deste console
     char stDir[260]; snprintf(stDir, sizeof stDir, STATE_DIR "/%s", S.folder); mkdirs(stDir);
-    snprintf(savePath, sizeof savePath, "%s/%s.srm", saveDir, base);
+    lume_save_caminho(saveDir, base, S.flags & SF_CUE, savePath, sizeof savePath);
     snprintf(stateBase, sizeof stateBase, "%s/%s", stDir, base);
 
     // estado limpo para este core
-    nOpts = 0; optsUpdated = optsChanged = false; lastMode = -1;
+    nOpts = 0; optsUpdated = optsChanged = false; introFixo[0] = 0; lastMode = -1;
     { char cn[64]; int k = 0; for (const char* p = C->name; *p && k < 63; p++) cn[k++] = ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) ? *p : '_'; cn[k] = 0;
-      snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s.txt", cn); }
+      snprintf(optsFile, sizeof optsFile, OPTS_DIR "/%s%s.txt", cn, !strcmp(S.folder, "msx") ? "-msx" : ""); }   // MSX e MSX2: mesmo emulador, modos diferentes
     rotation = 0; audioStatusCb = nullptr; pixfmt = RETRO_PIXEL_FORMAT_0RGB1555; buildLut(pixfmt); hasDisk = false; memset(&diskCb, 0, sizeof diskCb);
-    stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
+    coreFaltaBios = false; stateSlot = 1; wantExit = false; frameReady = false; osdUntil = 0; lastDw = -1; inputBlocked = true; // espera soltar o botão que abriu o jogo
     memset(&av, 0, sizeof av);
+#ifdef LUME_LINUX
+    lume_gl_liberar();   // sobra de um jogo que não chegou a abrir (o emulador recusou depois do SET_HW_RENDER)
+#endif
 
+#ifdef LUME_LINUX
+    // MSX sem BIOS: usa a C-BIOS, que é livre e vem na imagem (a original, se o usuário colocar, fica no lugar)
+    if (!strcmp(S.folder, "msx") && !lume_console_tem(BIOS_DIR, "MSX.ROM")) {
+        size_t n = 0; uint8_t* b = readAll("/app0/assets/bios-livre/MSX.ROM", &n, 1 << 20);
+        if (b && writeAll(BIOS_DIR "/MSX.ROM", b, n)) printf("[retro] MSX: BIOS livre (C-BIOS) instalada\n");
+        free(b);
+    }
+#endif
     C->set_environment(environment);
     C->init();
     C->set_video_refresh(videoRefresh);
@@ -2167,11 +2358,20 @@ const char* lume_retro_play(int game) {
         data = readAll(path, &size, 512u << 20);
         if (!data) { C->deinit(); return "Não deu para ler o arquivo do jogo"; }
     }
+    bool tmpRom = isZip && si.need_fullpath;   // cópia em TMP_DIR: apagada ao sair
+    if (!noGame && lume_console_vira_a52(S.folder, loadPath)) {
+        char a52[512]; snprintf(a52, sizeof a52, TMP_DIR "/%s.a52", base);
+        if (!data) data = readAll(path, &size, 16u << 20);
+        bool gravou = data && writeAll(a52, data, size);
+        if (tmpRom) remove(loadPath);
+        if (!gravou) { free(data); C->deinit(); return "Não deu para preparar o jogo (sem espaço?)"; }
+        snprintf(loadPath, sizeof loadPath, "%s", a52); tmpRom = true;
+    }
     retro_game_info gi; memset(&gi, 0, sizeof gi);
     gi.path = loadPath; gi.data = si.need_fullpath ? nullptr : data; gi.size = si.need_fullpath ? 0 : size;
     if (!C->load_game(noGame ? nullptr : &gi)) {
         free(data); C->deinit();
-        snprintf(err, sizeof err, "O emulador (%s) não conseguiu abrir este arquivo", C->name);
+        lume_msg_falha(err, sizeof err, C->name, coreFaltaBios);
         return err;
     }
     if (jitState == 1 && !strcmp(MODS[S.core].file, "pcsx_rearmed")) { // PS1 com recompilador: marca a sessão
@@ -2179,13 +2379,10 @@ const char* lume_retro_play(int game) {
     }
     C->get_system_av_info(&av);
     printf("[retro] %ux%u aspecto %.3f, %.2f fps, %.0f Hz\n", av.geometry.base_width, av.geometry.base_height, av.geometry.aspect_ratio, av.timing.fps, av.timing.sample_rate);
-    for (unsigned p = 0; p < 4; p++) C->set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
+    for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, RETRO_DEVICE_JOYPAD);
     sramLoad();
     openExtraPads();
-    { const char* core = MODS[S.core].file;
-      mtapKind = !strcmp(core, "pcsx_rearmed") ? MT_PS1 : !strcmp(core, "snes9x2010") ? MT_SNES :
-                 (!strcmp(core, "genesis_plus_gx") && (!strcmp(S.folder, "megadrive") || !strcmp(S.folder, "segacd"))) ? MT_MD : MT_NONE;
-      mtapMode = 0; mtapUserSet = false; mtapAuto(); }
+    mtapAuto();
     bool haveAudio = audioStart();
     osd("Menu: L3 + R3 ou segure o touchpad");
 
@@ -2194,6 +2391,9 @@ const char* lume_retro_play(int game) {
     emuHaveAudio = haveAudio;
     emuMenuReq = emuExit = emuDone = 0;
     if (!presBuffers()) { audioStop(); C->unload_game(); C->deinit(); free(data); return "Sem memória para a imagem do jogo"; }
+#ifdef LUME_LINUX
+    if (gpuRenderer()) printf("[retro] imagem ampliada pela placa de video\n"); else   // as threads de escala nem abrem
+#endif
     poolStart();
     int mainPrio = -1; scePthreadGetprio(scePthreadSelf(), &mainPrio);
     setThreadPrio("principal (jogo)", 352);           // mostra os quadros: acima de downloads e capas
@@ -2229,6 +2429,10 @@ const char* lume_retro_play(int game) {
             if (got < emuFps * 0.92) { emuLockstep = false; __atomic_store_n(&emuGrant, 1, __ATOMIC_RELEASE); printf("[retro] ritmo: voltando ao ritmo pelo som\n"); }
         }
         SDL_PumpEvents();
+#ifdef LUME_LINUX
+        // killall lume (SIGTERM): sai do jogo pelo caminho normal (grava o save); o menu fecha o Lume em seguida
+        if (lume_linux_fechar_pendente()) __atomic_store_n(&wantExit, true, __ATOMIC_RELEASE);
+#endif
         if (idx >= 0) {
             presentBuffer(idx);
             double pm = lastUpdateTicks * 1000.0 / pfreq;   // só a entrega à TV (a escala não conta: vsync?)
@@ -2272,10 +2476,16 @@ const char* lume_retro_play(int game) {
     poolStop(); skipVideo = false;
     if (mainPrio > 0) scePthreadSetprio(scePthreadSelf(), mainPrio);
     sramSave(false);
+#ifdef LUME_LINUX
+    lume_gl_antes_de_fechar();   // o emulador solta os recursos de vídeo dele antes do unload_game
+#endif
     C->unload_game();
     C->deinit();
+#ifdef LUME_LINUX
+    lume_gl_liberar();
+#endif
     free(data);
-    if (isZip && si.need_fullpath) remove(loadPath);
+    if (tmpRom) remove(loadPath);
     for (int i = 0; i < 3; i++) { free(cv[i].px); cv[i] = ConvBuf(); }
     if (stageSurf) { SDL_FreeSurface(stageSurf); stageSurf = nullptr; } free(stage); stage = nullptr;
     if (jitSession) { remove(JIT_SESSION); jitSession = false; }

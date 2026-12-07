@@ -1,0 +1,19 @@
+#!/bin/sh
+# Pareia controles sem fio de PS4/PS5, 8BitDo, Xbox e outros: coloque o controle em modo de pareamento
+# (PS4: Share + PS até piscar; PS5: Create + PS; 8BitDo/Xbox: botão de parear) e rode este comando.
+# O controle de PS3 é diferente: plugue no USB uma vez e aperte PS; depois já conecta sem fio sozinho.
+# Uso: lume-parear-controle [segundos procurando, padrão 20]
+set -u
+T=${1:-20}
+echo "Procurando controles por ${T} s..."
+bluetoothctl --timeout "$T" scan on > /dev/null 2>&1
+ACHOU=0
+for mac in $(bluetoothctl devices | awk '{ print $2 }'); do
+    info=$(bluetoothctl info "$mac")
+    echo "$info" | grep -q 'Paired: yes' && continue
+    echo "$info" | grep -qiE 'Icon: input-gaming|Name: .*(Wireless Controller|DualSense|DUALSHOCK|8BitDo|Xbox|Pro Controller|Gamepad)' || continue
+    nome=$(echo "$info" | sed -n 's/^\s*Name: //p' | head -n 1)
+    echo "Pareando $nome ($mac)..."
+    bluetoothctl --timeout 15 pair "$mac" && bluetoothctl trust "$mac" && bluetoothctl --timeout 10 connect "$mac" && ACHOU=$((ACHOU + 1))
+done
+[ "$ACHOU" -gt 0 ] && echo "Pronto: $ACHOU controle(s) pareado(s)." || { echo "Nenhum controle novo em modo de pareamento."; exit 1; }

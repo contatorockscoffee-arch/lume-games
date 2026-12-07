@@ -1,0 +1,10 @@
+config BR2_PACKAGE_LUME_CORE_PLAY
+	bool "lume-core-play (PlayStation 2, experimental)"
+	depends on BR2_PACKAGE_LUME
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_LIBCURL
+	help
+	  Core libretro do Play! (PlayStation 2), em OpenGL ES 3, instalado
+	  como /app0/sce_module/lume_play.prx. Não usa a BIOS do console.

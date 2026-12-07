@@ -1,0 +1,60 @@
+#!/bin/sh
+# Instala o sistema que está rodando (pendrive) num disco do PC, APAGANDO TUDO o que houver nele.
+# Uso: lume-instalar-ssd /dev/sdX --apagar-tudo
+#
+# O disco ganha uma partição só (ext4, o disco inteiro), o sistema é copiado arquivo por arquivo (o Lume
+# para durante a cópia), o GRUB vai para o disco e o boot passa a achar a raiz pela assinatura NOVA do
+# disco (não a do pendrive: com os dois ligados, cada um sobe o seu).
+set -eu
+
+ALVO=${1:-}
+CONFIRMA=${2:-}
+MNT=/mnt/lume-ssd
+
+falha() { echo "lume-instalar-ssd: $*" >&2; exit 1; }
+
+[ -n "$ALVO" ] && [ "$CONFIRMA" = "--apagar-tudo" ] || falha "uso: lume-instalar-ssd /dev/sdX --apagar-tudo"
+[ -b "$ALVO" ] || falha "$ALVO não é um disco"
+case "$ALVO" in *[0-9]) falha "use o disco inteiro (ex.: /dev/sda), não uma partição";; esac
+
+# O disco de onde o sistema subiu (pendrive) nunca pode ser o alvo
+RAIZ=$(readlink -f /dev/disk/by-partuuid/4c554d45-01 2>/dev/null || true)
+[ -n "$RAIZ" ] || RAIZ=$(awk '$2 == "/" { print $1 }' /proc/mounts | tail -n 1)
+case "$RAIZ" in "$ALVO"*) falha "$ALVO é o disco de onde o sistema está rodando";; esac
+if grep -q "^$ALVO" /proc/mounts; then falha "$ALVO tem partições montadas"; fi
+
+TAM=$(( $(cat "/sys/class/block/${ALVO#/dev/}/size") * 512 / 1000000000 ))
+echo "Apagando $ALVO (${TAM} GB) e instalando o Lume..."
+
+# Assinatura nova do disco: a raiz passa a ser PARTUUID=<assinatura>-01
+ID=$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')
+[ "$ID" != "4c554d45" ] || ID=4c554d46
+
+# 1) apaga e particiona (MBR, uma partição Linux, o disco todo, com boot ligado)
+dd if=/dev/zero of="$ALVO" bs=1M count=8 conv=fsync 2>/dev/null
+printf 'label: dos\nlabel-id: 0x%s\n\nstart=2048, type=83, bootable\n' "$ID" | sfdisk --wipe always "$ALVO" >/dev/null
+sleep 2; mdev -s 2>/dev/null || true; udevadm settle 2>/dev/null || true
+PART="${ALVO}1"
+[ -b "$PART" ] || falha "a partição $PART não apareceu"
+
+# 2) sistema de arquivos
+mkfs.ext4 -q -F -L lume "$PART"
+mkdir -p "$MNT"; mount "$PART" "$MNT"
+trap 'umount "$MNT" 2>/dev/null || true' EXIT
+
+# 3) copia o sistema com o Lume parado (os dados em /data vão junto)
+/etc/init.d/S95lume stop 2>/dev/null || true
+for d in bin boot etc home lib lib64 opt root sbin usr var app0 data; do
+    [ -e "/$d" ] && cp -a "/$d" "$MNT/"
+done
+for d in dev proc sys tmp run mnt media; do mkdir -p "$MNT/$d"; done
+chmod 1777 "$MNT/tmp"
+for l in /linuxrc /init; do [ -L "$l" ] && cp -a "$l" "$MNT/"; done
+
+# 4) boot: GRUB no disco e a raiz pela assinatura nova
+sed "s/root=PARTUUID=[0-9a-fA-F]*-01/root=PARTUUID=$ID-01/; s/imagem de diagnostico/instalado no disco/" /boot/grub/grub.cfg > "$MNT/boot/grub/grub.cfg"
+grub-install --target=i386-pc --boot-directory="$MNT/boot" "$ALVO"
+sync
+
+/etc/init.d/S95lume start 2>/dev/null || true
+echo "Pronto: o Lume está em $ALVO (raiz PARTUUID=$ID-01). Desligue, tire o pendrive e ligue de novo."

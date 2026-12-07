@@ -1,0 +1,6 @@
+config BR2_PACKAGE_LUME_CORE_PCSX_REARMED
+	bool "lume-core-pcsx-rearmed (PS1)"
+	depends on BR2_PACKAGE_LUME
+	help
+	  Core libretro PCSX ReARMed (PlayStation), instalado como
+	  /app0/sce_module/lume_pcsx_rearmed.prx (o nome que o Lume procura).

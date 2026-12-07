@@ -1,0 +1,17 @@
+Multitap: valer em qualquer jogo, não só nos de uma lista
+
+Com o multitap ligado, o emulador só lia os controles 3 a 5 nos jogos de uma lista interna,
+pelo nome gravado no cartucho. Jogo traduzido, modificado ou caseiro ficava com 2 jogadores.
+Quem liga o adaptador é o Lume (menu "Jogadores"); ligado, cada tomada tem o seu controle.
+
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -1594,7 +1594,7 @@
+ 				uint32_t j;
+ 				for (j = 0; j < 4; j++)
+ 				{
+-					unsigned new_port = Settings.CurrentROMisMultitapCompatible ? (port + j) : (port);
++					unsigned new_port = port + j;
+ 					if (libretro_supports_bitmasks)
+ 						ret = input_cb(new_port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+ 					else

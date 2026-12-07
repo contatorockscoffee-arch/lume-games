@@ -1,0 +1,74 @@
+# Acrescentado à configuração de kernel do Buildroot para PC (board/pc/linux.config).
+
+# Texto na tela depois que o driver de vídeo Intel (i915) assume. Sem isto a tela fica preta
+# depois do boot, porque a base não traz console em framebuffer.
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
+CONFIG_FONTS=y
+CONFIG_FONT_8x16=y
+
+# Placa de vídeo NVIDIA antiga (ex.: GeForce 9400 GT), com o driver livre nouveau
+CONFIG_DRM_NOUVEAU=m
+
+# Disco SATA do mini PC (ata_piix já vem da base)
+CONFIG_SATA_AHCI=y
+
+# Controles USB: Xbox, PS3 e PS4/DualSense, e entrada de joystick para o SDL
+CONFIG_HID=y
+CONFIG_HID_GENERIC=y
+CONFIG_USB_HID=y
+CONFIG_HIDRAW=y
+CONFIG_INPUT_JOYDEV=y
+CONFIG_INPUT_JOYSTICK=y
+CONFIG_JOYSTICK_XPAD=m
+CONFIG_NEW_LEDS=y
+CONFIG_LEDS_CLASS=y
+CONFIG_LEDS_CLASS_MULTICOLOR=y
+CONFIG_POWER_SUPPLY=y
+CONFIG_HID_SONY=m
+CONFIG_SONY_FF=y
+CONFIG_HID_PLAYSTATION=m
+CONFIG_PLAYSTATION_FF=y
+CONFIG_UHID=m
+
+# Bluetooth (para controles sem fio, com um adaptador USB)
+CONFIG_RFKILL=y
+CONFIG_BT=m
+CONFIG_BT_BREDR=y
+CONFIG_BT_RFCOMM=m
+CONFIG_BT_HIDP=m
+CONFIG_BT_HCIBTUSB=m
+
+# Segundo disco e pendrives formatados em FAT/exFAT
+CONFIG_FAT_FS=m
+CONFIG_VFAT_FS=m
+CONFIG_EXFAT_FS=m
+CONFIG_NLS_CODEPAGE_437=m
+CONFIG_NLS_ISO8859_1=m
+
+# Áudio da placa-mãe (saída P2 para o receiver): codecs mais comuns em placas Core 2 e Atom.
+# Sem o codec certo o driver genérico (da base) costuma funcionar, mas com menos ajustes.
+CONFIG_SND_HDA_CODEC_REALTEK=m
+CONFIG_SND_HDA_CODEC_ANALOG=m
+CONFIG_SND_HDA_CODEC_SIGMATEL=m
+CONFIG_SND_HDA_CODEC_VIA=m
+CONFIG_SND_HDA_CODEC_CONEXANT=m
+
+# HDMI da placa de vídeo (opcional; a saída padrão é a P2, a escolha é feita pelo lume-audio).
+# A GT 440 tem 4 saídas HDMI e estoura os números fixos de dispositivo de som ("Too many HDMI devices").
+CONFIG_SND_HDA_CODEC_HDMI=m
+CONFIG_SND_DYNAMIC_MINORS=y
+
+# Placa Wi-Fi + Bluetooth Realtek RTL8822BE (PCIe 10ec:b822, Bluetooth USB 0bda:b023): controles sem fio.
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTW88=m
+CONFIG_RTW88_8822BE=m
+CONFIG_BT_HCIBTUSB_RTL=y
+CONFIG_UHID=m
+
+# Temperatura do processador (Pentium/Core: coretemp) para o contador na tela e o lume-medir.
+CONFIG_HWMON=y
+CONFIG_SENSORS_CORETEMP=y

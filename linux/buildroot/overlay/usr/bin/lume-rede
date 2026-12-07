@@ -1,0 +1,71 @@
+#!/bin/sh
+# Placa de rede com fio do Bartop (Realtek RTL8105e na ASRock H61M-HVS): depois de reiniciar, ela sumia do PC
+# (nem o PCI a achava) e só voltava tirando da tomada. Medido no Bartop em 6/12/2026:
+#   - reinício comum (ACPI, não corta a energia), com ou sem Wake-on-LAN: a placa some;
+#   - reinício completo (CF9, corta a energia por um instante) com Wake-on-LAN ligado: some;
+#   - reinício completo com Wake-on-LAN desligado: 6 de 6 com a placa;
+#   - com a placa sumida, um reinício completo a trouxe de volta em todas as vezes.
+# Por isso, a cada boot:
+#   1. deixa o próximo reinício como completo e desliga o Wake-on-LAN;
+#   2. se a placa sumiu, e este PC já teve uma, reinicia sozinho (no máximo 2 vezes seguidas);
+#   3. se a placa ficar sem sinal, recarrega o driver (2 tentativas).
+# Tudo fica anotado em /data/lume-rede.log. Sem cabo de rede também fica "sem sinal": não atrapalha nada.
+#
+# Para os testes: LUME_SYS (padrão /sys), LUME_REDE_DADOS, LUME_REDE_PROCURA e LUME_REDE_ESPERA (segundos),
+# LUME_ETHTOOL e LUME_REBOOT.
+set -u
+SYS=${LUME_SYS:-/sys}
+DADOS=${LUME_REDE_DADOS:-/data}
+LOG=$DADOS/lume-rede.log
+VISTA=$DADOS/lume-rede.placa        # existe = este PC tem placa com fio; o conteúdo é quantas vezes já reiniciou por ela
+PROCURA=${LUME_REDE_PROCURA:-10}
+ESPERA=${LUME_REDE_ESPERA:-30}
+ETHTOOL=${LUME_ETHTOOL:-ethtool}
+REBOOT=${LUME_REBOOT:-reboot}
+
+placa() { # primeira placa com fio de verdade (PCI/USB), sem Wi-Fi
+    for n in "$SYS"/class/net/*; do
+        [ -e "$n/device" ] && [ ! -e "$n/wireless" ] && [ ! -e "$n/phy80211" ] && [ "$(cat "$n/type" 2>/dev/null)" = 1 ] && { basename "$n"; return 0; }
+    done
+    return 1
+}
+sinal() { [ "$(cat "$SYS/class/net/$1/carrier" 2>/dev/null)" = 1 ]; }
+wol() { "$ETHTOOL" -s "$1" wol d 2>/dev/null; }
+espera_placa() { i=0; while ! placa > /dev/null; do [ "$i" -ge "$PROCURA" ] && return 1; sleep 1; i=$((i + 1)); done; }
+espera_sinal() {
+    i=0
+    while [ "$i" -lt "$ESPERA" ]; do
+        P=$(placa) && sinal "$P" && return 0
+        sleep 1; i=$((i + 1))
+    done
+    P=$(placa) && sinal "$P"
+}
+
+# o registro não cresce sem fim (sem cabo, cada boot anota de novo)
+[ -f "$LOG" ] && tail -c 50000 "$LOG" > "$LOG.1" && mv "$LOG.1" "$LOG"
+echo pci > "$SYS/kernel/reboot/type"; echo cold > "$SYS/kernel/reboot/mode"
+
+if ! espera_placa; then
+    [ -f "$VISTA" ] || { echo "$(date) este PC não tem placa de rede com fio" >> "$LOG"; exit 1; }
+    N=$(cat "$VISTA"); N=${N:-0}
+    if [ "$N" -ge 2 ]; then echo "$(date) a placa continua sumida: tirar o PC da tomada por 1 minuto" >> "$LOG"; exit 1; fi
+    echo "$(date) a placa sumiu: reiniciando ($((N + 1)) de 2)" >> "$LOG"
+    echo $((N + 1)) > "$VISTA"; sync
+    "$REBOOT"; exit 1
+fi
+P=$(placa)
+[ "$(cat "$VISTA" 2>/dev/null)" = 0 ] || { echo "$(date) placa $P presente" >> "$LOG"; echo 0 > "$VISTA"; sync; }
+wol "$P"
+espera_sinal && exit 0
+DEV=$(basename "$(readlink -f "$SYS/class/net/$P/device")")
+DRV=$(readlink -f "$SYS/class/net/$P/device/driver")
+{ echo "=== $(date) $P ($DEV) sem sinal depois de $ESPERA s"; dmesg 2>/dev/null | grep -iE "r8169|$P" | tail -n 20; } >> "$LOG"
+for t in 1 2; do
+    echo "$(date) recarregando o driver ($t de 2)" >> "$LOG"
+    echo "$DEV" > "$DRV/unbind"; sleep 2; echo "$DEV" > "$DRV/bind"
+    espera_sinal; S=$?
+    P=$(placa) && wol "$P"
+    [ "$S" = 0 ] && { echo "$(date) a placa voltou" >> "$LOG"; exit 0; }
+done
+echo "$(date) continua sem sinal: cabo solto, ou tirar o PC da tomada por 1 minuto" >> "$LOG"
+exit 1

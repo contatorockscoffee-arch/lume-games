@@ -1,6 +1,7 @@
 // Lume Games — interface 1080p desenhada por software.
 // Sem libc/STL de propósito: compila para PS4 (OpenOrbis) e para WebAssembly (pré-visualização).
 #include "lume_core.h"
+#include "lume_ordem_consoles.h"   // botões de console da Loja de ROMs na ordem do desktop
 #include <stdio.h>
 #include <stdlib.h>   // qsort (2.4.2: agrupamento por código)
 
@@ -416,9 +417,18 @@ static int atoi_(const char* s) { int v = 0; while (*s == ' ') s++; while (*s >=
 // ---------------------------------------------------------------- estado da interface
 // Loja = catálogo para baixar; Games = jogos/apps já disponíveis; ROMs e Emuladores
 // ficam separados para não misturar itens instaláveis com a biblioteca retro.
-enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COUNT };
+enum { TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_COUNT };   // TAB_COMM: Comunidade (só no Bartop por enquanto)
 #define TAB_GAMES TAB_HOME   // o código do catálogo usa TAB_GAMES
-static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações"};
+#ifdef LUME_LINUX
+// Bartop (PC com Linux): não instala PKG de PS4. A loja é a de ROMs (a mesma lista do Lume Desktop), e não há "Games".
+static const char* TAB_NAME[TAB_COUNT] = {"Loja PS4", "Games", "Loja", "Emuladores", "Downloads", "Configurações", "Comunidade"};
+#define LUME_TAB_INICIAL TAB_ROMS
+static const bool LOJA_ROMS = true;    // esta aba mostra as ROMs para baixar (lista do dono); as já baixadas ficam em Emuladores
+#else
+static const char* TAB_NAME[TAB_COUNT] = {"Loja", "Games", "ROMs", "Emuladores", "Downloads", "Configurações", "Comunidade"};
+#define LUME_TAB_INICIAL TAB_HOME
+static const bool LOJA_ROMS = false;   // no PS4, a aba ROMs é a biblioteca já baixada
+#endif
 #if LUME_CLEAN_BUILD
 static const int NAV_TABS[] = {TAB_HOME, TAB_LIB, TAB_SETTINGS};
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
@@ -428,12 +438,20 @@ static int navTabStep(int t, int delta) { return navTabAt(navTabPos(t) + delta);
 static int normalizeTab(int t) { return navTabPos(t) >= 0 && (t == TAB_HOME || t == TAB_LIB || t == TAB_SETTINGS) ? t : TAB_HOME; }
 #else
 // 2.3.0: ordem do cabeçalho fixo (só L1/R1 andam nele): Loja, Games, ROMs, Downloads, Emuladores, Configurações
+#ifdef LUME_LINUX
+static const int NAV_TABS[] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_COMM, TAB_SETTINGS};
+#else
 static const int NAV_TABS[] = {TAB_HOME, TAB_CONTENT, TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_SETTINGS};
+#endif
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }
 static int navTabPos(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return i; return 0; }
 static int navTabStep(int t, int delta) { return navTabAt(navTabPos(t) + delta); }
+#ifdef LUME_LINUX
+static int normalizeTab(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return t; return TAB_ROMS; }
+#else
 static int normalizeTab(int t) { return (t >= 0 && t < TAB_COUNT) ? t : TAB_HOME; }
+#endif
 #endif
 static inline bool isGridTab(int t) { return t == TAB_LIB || t == TAB_HOME || t == TAB_ROMS || t == TAB_CONTENT; }
 // Loja, Games e ROMs: barra A–Z na lateral (L2/R2 pulam de letra) e fileira de seções/ordenação em cima.
@@ -458,6 +476,18 @@ static const char* const CH_SCAN[] = {"Desligado", "Leve", "Forte"};
 static const char* const CH_GRID[] = {"Pequeno", "Médio", "Grande"};
 static const char* const CH_ZIP[] = {"Só quando precisar", "Sempre", "Nunca"};
 static const char* const CH_HUD[] = {"Desligado", "FPS", "FPS e temperatura"};
+#ifdef LUME_LINUX
+// Bartop (2026-12): som, resolução e formato da tela. Mudar qualquer um reabre o Lume (main.cpp, lume_linux_aplicar).
+static const char* const CH_SOM[] = {"P2 (placa-mãe)", "HDMI (TV)"};
+static const char* const CH_RES[] = {"Automática", "1920x1080", "1600x900", "1366x768", "1360x768", "1280x1024", "1280x720", "1024x768", "800x600"};
+static const char* const CH_FORMATO[] = {"Manter 16:9 (faixas pretas)", "Esticar na tela toda"};
+static const char* const CH_LIGA[] = {"Desligado", "Ligado"};
+#endif
+#ifdef LUME_LINUX
+#define LUME_LINUX_OU(linux, ps4) linux
+#else
+#define LUME_LINUX_OU(linux, ps4) ps4
+#endif
 struct Setting { const char* key; const char* label; const char* help; const char* const* ch; int n; int value; };
 static Setting SETTINGS[] = {
     {"grid", "Tamanho dos ícones", "Pequeno mostra mais jogos por tela; grande mostra as capas maiores.", CH_GRID, 3, 0},
@@ -467,6 +497,12 @@ static Setting SETTINGS[] = {
     {"scanlines", "Efeito de TV antiga (scanlines)", "Linhas escuras finas, como numa TV de tubo.", CH_SCAN, 3, 0},
     {"zip_rom", "Extrair .zip das ROMs baixadas", "Só quando precisar: extrai quando o emulador não abre .zip (discos de PS1, Mega CD...). Fliperama nunca é extraído.", CH_ZIP, 3, 0},
     {"hud", "Contador na tela durante o jogo", "Mostra no canto os quadros por segundo do jogo e da TV e, se quiser, a temperatura da CPU e do chip do PS4. Também muda pelo menu de pausa.", CH_HUD, 3, 0},
+#ifdef LUME_LINUX
+    {"som", "Saída de som", "P2 é a saída verde da placa-mãe (caixas de som ou receiver). HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
+    {"tela_res", "Resolução da tela", "Automática acompanha o monitor. Se ele não aceitar a escolhida, volta à automática. O Lume reabre.", CH_RES, 9, 0},
+    {"tela_formato", "Formato do menu na tela", "Em tela 4:3 o menu fica com faixas pretas; Esticar ocupa a tela toda. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
+    {"remoto", "Acesso remoto pelo computador", "No computador, abra Conectar Bartop e autorize aqui na TV. Desligar esquece os autorizados.", CH_LIGA, 2, 1},
+#endif
 };
 static const int NSET = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
 static int setSel = 0; static bool settingsDirty = false;
@@ -506,6 +542,10 @@ static u8 pairQr[177 * 177]; static int pairQrN = 0;
 static bool acctOn = false; static int acctBtn = 0;
 // Janela "Atualização pronta: Instalar agora" (lume_update_prompt). updBtn: 0 instalar, 1 depois.
 static bool updOn = false; static int updBtn = 0; static char updVer[32] = "", updNotes[620] = "";
+#ifdef LUME_LINUX
+static bool updReinicia = false; static char bartopVer[32] = "0.0.0";
+static bool remOn = false; static int remBtn = 1; static char remNome[64] = "", remCod[8] = "";   // acesso remoto (lume_remote_prompt)
+#endif
 static int setIdx(const char* k) { for (int i = 0; i < NSET; i++) { const char *a = SETTINGS[i].key, *b = k; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; } return -1; }
 static int settingVal(const char* k) { int i = setIdx(k); return i < 0 ? 0 : SETTINGS[i].value; }
 static void rebuildCons(); static int sysOfPlat(int p); static void openConsole(int s); static void closeConsole();
@@ -516,7 +556,7 @@ static int filt[PL_COUNT + 11] = {-1}; static int NFILTER = 1; // Home + tipos d
 // (/user/data/pkg); ROMs vão para a fila de ROMs (/data/lume/roms/<console>).
 // 2.3.0: seções da Loja (Home = tudo, Jogos, Homebrew e emuladores; ROMs só quando há lista de ROMs).
 enum { FILT_PKG = -2, FILT_ROM = -3, FILT_GAMES = -4, FILT_HBEMU = -5, FILT_BASE = -6, FILT_PATCH = -7, FILT_DLC = -8, FILT_DEMO = -9, FILT_UNKNOWN = -10, FILT_THEMES = -11, FILT_COMP = -12 };
-static int tab = TAB_HOME;
+static int tab = LUME_TAB_INICIAL;
 static const char* filtName(int i, bool shortN) {
     if (i <= 0) return tab == TAB_HOME ? "Home" : "Todos"; int f = filt[i];
     if (f == FILT_PKG) return "PKG";
@@ -590,6 +630,8 @@ static int letterFlashMs = 0, letterFlash = 0;        // letra grande que aparec
 static bool kbOn = false; static int kbRow = 1, kbCol = 0; static char kbBefore[128];
 // ROMs (biblioteca sob demanda): o console da aba ROMs fica carregado só enquanto ela está aberta.
 static int romSys = -1; static bool romLoading = false;
+static int romPlat = -1;               // console que a pessoa escolheu nos botões: a ordem deles muda com a quantidade de jogos
+static int lojaCount[LUME_SYS_MAX];    // Loja do Bartop: itens para baixar de cada console
 static int tabSel[TAB_COUNT], tabFilter[TAB_COUNT];   // posição salva de cada aba de grade
 static int vis[LUME_GAME_CAP], nVis = 0, sel = 0, scrollRow = 0;
 static bool modal = false; static int modalBtn = 0;
@@ -1076,8 +1118,8 @@ static bool ownedItem(int i) {
 }
 static bool inTab(int i) {
     if (tab == TAB_LIB) return games[i].rom;
-    // ROMs é a biblioteca já baixada; o catálogo de ROMs continua na Loja.
-    if (tab == TAB_ROMS) return games[i].rom;
+    // PS4: ROMs é a biblioteca já baixada; o catálogo de ROMs continua na Loja. Bartop: esta aba é a Loja.
+    if (tab == TAB_ROMS) return LOJA_ROMS ? games[i].romDl : games[i].rom;
     if (tab == TAB_CONTENT) return !games[i].rom && ownedItem(i);   // Games: só o que você já baixou (ROMs ficam em ROMs)
     return !games[i].rom; // Início: catálogo para baixar
 }
@@ -1450,7 +1492,8 @@ static void ensureCounts() {
         if (g.romDl) cntStoreRom++; else cntStorePkg++;
         if (ownedItem(k)) { cntTab[TAB_CONTENT]++; cntOwnedPkg++; }
     }
-    if (libLazy) { for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_ROMS] += sysTotal[s]; } else cntTab[TAB_ROMS] = roms;
+    if (LOJA_ROMS) cntTab[TAB_ROMS] = cntStoreRom;
+    else if (libLazy) { for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_ROMS] += sysTotal[s]; } else cntTab[TAB_ROMS] = roms;
     for (int s = 0; s < nSys; s++) if (SYS_CORE[s]) cntTab[TAB_LIB]++;
     cntCat = catGen; cntRom = romGen; cntQ = queueGen; cntSys = sysGen; cntLazy = libLazy ? 1 : 0;
 }
@@ -1469,7 +1512,7 @@ static void drawTopBar() {
         int i = navTabAt(ni);
         int count = i == TAB_DOWNLOADS ? queueActive() : cntTab[i];   // ensureCounts (acima)
         // sem snprintf: este arquivo não usa a libc (também compila para a prévia em WebAssembly)
-        char label[64]; { SB lb; lb.clear(); lb.s(TAB_NAME[i]); if (i != TAB_SETTINGS) lb.s(" (").i(count).s(")"); int k = 0; while (k < lb.n && k < 63) { label[k] = lb.b[k]; k++; } label[k] = 0; }
+        char label[64]; { SB lb; lb.clear(); lb.s(TAB_NAME[i]); if (i != TAB_SETTINGS && i != TAB_COMM) lb.s(" (").i(count).s(")"); int k = 0; while (k < lb.n && k < 63) { label[k] = lb.b[k]; k++; } label[k] = 0; }
         int w = textW(LF_B20, label); bool on = i == tab; int ty = textYCenter(LF_B20, 22, 52);
         if (x + w > navRight) w = navRight - x > 20 ? navRight - x : 20;
         if (on) fillRound(x - 16, 26, w + 32, 44, 22, rgba(255, 255, 255, 16));
@@ -1560,7 +1603,15 @@ static void drawFilterRow() {
     else {
     bool shortNames = false;
     { int tot = 0; for (int i = 0; i < NFILTER; i++) tot += chipW(filtName(i, false)) + 18; shortNames = GX + tot > limit; }
-    auto chipText = [&](int i) { return filtName(i, shortNames); };
+    // Loja de ROMs: o botão mostra quantos jogos o console tem, como no desktop ("SNES 120")
+    static char chipBuf[PL_COUNT + 11][64];
+    auto chipText = [&](int i) -> const char* {
+        const char* n = filtName(i, shortNames);
+        if (tab != TAB_ROMS || !libLazy || i <= 0 || i >= NFILTER) return n;
+        int s = sysOfPlat(filt[i]); if (s < 0 || s >= nSys) return n;
+        int q = LOJA_ROMS ? lojaCount[s] : sysCount[s]; if (q <= 0) return n;
+        snprintf(chipBuf[i], sizeof chipBuf[i], "%s %d", n, q); return chipBuf[i];
+    };
     // Emuladores e ROMs não oferecem o chip "Todos". Em ROMs o primeiro
     // chip visível é sempre um console real; a seleção começa em 1 porque
     // filt[0] continua reservado internamente como sentinela.
@@ -1688,7 +1739,7 @@ static void drawSidebar() {
         y += wrapText(LF_R17, x, y, g.desc, C_SOFT, w, 25, 5, true) * 25 + 16;
         int hx = x; hint(hx, y + 14, 0, "Detalhes");
         int q = queueFind(vis[sel]);
-        int hx2 = hx - 10; hint(hx2, y + 14, 3, g.rom ? "Jogar" : (q >= 0 ? dlLabelFor(queue[q].game, queue[q].state) : "Baixar"));
+        int hx2 = hx - 10; hint(hx2, y + 14, 3, g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar" : (q >= 0 ? dlLabelFor(queue[q].game, queue[q].state) : "Baixar"));
         y += 44;
     } else {
         drawText(LF_R17, x, y, "Nenhum jogo neste filtro.", C_MUTED); y += 40;
@@ -1816,7 +1867,7 @@ static void drawGames() {
     bool lib = tab == TAB_LIB;
     if (lib && libLevel == 0) { drawConsoles(); return; }
     if (lib) { sb.clear(); sb.s("EMULADORES  \xE2\x80\xA2  ").s(PL_LABEL[SYS_PL[libSys]]); }
-    else if (tab == TAB_ROMS) { sb.clear(); sb.s("ROMS  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "ESCOLHA UM CONSOLE"); }
+    else if (tab == TAB_ROMS) { sb.clear(); sb.s(LOJA_ROMS ? "LOJA  \xE2\x80\xA2  " : "ROMS  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "ESCOLHA UM CONSOLE"); }
     else if (tab == TAB_CONTENT) { sb.clear(); sb.s("GAMES  \xE2\x80\xA2  ").s(filterSel ? filtLabel(filterSel) : "O QUE VOCÊ JÁ BAIXOU"); }
     else {
         sb.clear(); sb.s("LOJA  \xE2\x80\xA2  ").s(filtLabel(storeSec()));
@@ -1827,7 +1878,7 @@ static void drawGames() {
     int tx;
     if (tab == TAB_HOME) tx = drawStoreSections();   // 2.4.0: as 3 seções no lugar do título grande
     else {
-        const char* bigT = lib ? PL_NAME[SYS_PL[libSys]] : (tab == TAB_ROMS ? "ROMs" : (tab == TAB_CONTENT ? "Games" : "Loja"));
+        const char* bigT = lib ? PL_NAME[SYS_PL[libSys]] : (tab == TAB_ROMS && !LOJA_ROMS ? "ROMs" : (tab == TAB_CONTENT ? "Games" : "Loja"));
         tx = drawText(LF_B46, M, 136, bigT, C_TEXT);
     }
     sb.clear();
@@ -1871,8 +1922,8 @@ static void drawGames() {
         sb.clear(); sb.s("Carregando os jogos de ").s(PL_NAME[lib ? SYS_PL[libSys] : (filterSel ? filt[filterSel] : PL_RETRO0)]).s("\xE2\x80\xA6");
         drawTextC(LF_B26, GX + 709, GY + 260, sb.b, C_TEXT);
     } else if (nVis == 0 && tab == TAB_ROMS && filterSel == 0) {
-        drawTextC(LF_B26, GX + 680, GY + 220, "Nenhuma ROM ainda", C_TEXT);
-        wrapText(LF_R17, GX + 230, GY + 270, romHint, C_SOFT, 900, 26, 8, true);
+        drawTextC(LF_B26, GX + 680, GY + 220, LOJA_ROMS ? "A Loja ainda está vazia" : "Nenhuma ROM ainda", C_TEXT);
+        wrapText(LF_R17, GX + 230, GY + 270, LOJA_ROMS ? "Os jogos publicados no Lume Desktop aparecem aqui sozinhos. Confira se o Bartop está na internet." : romHint, C_SOFT, 900, 26, 8, true);
     } else if (nVis == 0 && lib && filterSel == 0) {
         drawTextC(LF_B26, GX + 709, GY + 220, "Sua biblioteca está vazia", C_TEXT);
         wrapText(LF_R17, GX + 259, GY + 270, romHint, C_SOFT, 900, 26, 8, true);
@@ -1996,28 +2047,41 @@ static void drawSettings() {
     drawText(LF_B46, M, 142, "Configurações", C_TEXT);
     // opções editáveis (Cruz muda o valor; esquerda/direita trocam de coluna)
     int w = 980, y = 222;
+    const int lh = LUME_LINUX_OU(52, 56), passo = LUME_LINUX_OU(58, 64);   // Bartop: 4 opções a mais
+#ifdef LUME_LINUX
+    drawText(LF_B13, M, y, "JOGOS, TELA E SOM", C_MUTED, -1, 2); y += 26;
+#else
     drawText(LF_B13, M, y, "EMULADORES E IMAGEM DOS JOGOS", C_MUTED, -1, 2); y += 26;
+#endif
     for (int i = 0; i < NSET; i++) {
         const Setting& S = SETTINGS[i]; bool foc = zone == Z_LIST && setSel == i;
-        if (foc) glowRound(M, y, w, 56, 14, 18, rgba(38, 228, 245, 80));
-        fillRoundV(M, y, w, 56, 14, rgba(24, 22, 60, 215), rgba(14, 13, 38, 225));
-        strokeRound(M, y, w, 56, 14, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 26));
-        drawText(LF_B17, M + 22, textYCenter(LF_B17, y, 56), S.label, C_TEXT);
+        if (foc) glowRound(M, y, w, lh, 14, 18, rgba(38, 228, 245, 80));
+        fillRoundV(M, y, w, lh, 14, rgba(24, 22, 60, 215), rgba(14, 13, 38, 225));
+        strokeRound(M, y, w, lh, 14, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 26));
+        drawText(LF_B17, M + 22, textYCenter(LF_B17, y, lh), S.label, C_TEXT);
         const char* v = S.ch[S.value]; int vw = textW(LF_B17, v) + 70, vx = M + w - 24 - vw;
-        fillRound(vx, y + 10, vw, 36, 18, foc ? withA(C_CYAN, 50) : rgba(255, 255, 255, 14));
-        drawTextC(LF_B17, vx + vw / 2, textYCenter(LF_B17, y + 10, 36), v, foc ? C_TEXT : C_SOFT);
-        if (foc) iconCross(vx - 22, y + 28, 12, rgba(120, 170, 255));
-        y += 64;
+        fillRound(vx, y + (lh - 36) / 2, vw, 36, 18, foc ? withA(C_CYAN, 50) : rgba(255, 255, 255, 14));
+        drawTextC(LF_B17, vx + vw / 2, textYCenter(LF_B17, y + (lh - 36) / 2, 36), v, foc ? C_TEXT : C_SOFT);
+        if (foc) iconCross(vx - 22, y + lh / 2, 12, rgba(120, 170, 255));
+        y += passo;
     }
     if (zone == Z_LIST) drawTextFit(LF_R15, M + 4, y + 2, setSel < NSET ? SETTINGS[setSel].help : (setSel == NSET ? PROFILE_HELP : CLOUD_HELP[setSel - NSET - 1]), C_SOFT, w);
     y += 28;
     // informações (só leitura)
+#ifdef LUME_LINUX
+    // Bartop: 3 opções a mais (som, resolução, formato); só o essencial aqui para caber na tela
+    drawText(LF_B13, M, y, "PASTAS NO BARTOP", C_MUTED, -1, 2); y += 30;
+    const int nk = 2;
+    const char* k[nk] = {"Seus jogos (ROMs)", "Sobre"};
+    SB sobre; sobre.clear(); sobre.s("Lume Bartop ").s(bartopVer).s("  •  cores libretro");
+    const char* v[nk] = {"/data/lume/roms/<console>  •  saves em /data/lume/saves", sobre.b};
+#elif LUME_CLEAN_BUILD
     drawText(LF_B13, M, y, "PASTAS NO PS4", C_MUTED, -1, 2); y += 30;
-#if LUME_CLEAN_BUILD
     const int nk = 3;
     const char* k[nk] = {"Saves e estados", "Pasta dos PKG", "Sobre"};
     const char* v[nk] = {"/data/lume/saves  e  /data/lume/states", "/user/data/pkg (Package Installer do GoldHEN)", "Lume Games " LUME_VERSION_STR " para PS4  \xE2\x80\xA2  Homebrew e Emuladores"};
 #else
+    drawText(LF_B13, M, y, "PASTAS NO PS4", C_MUTED, -1, 2); y += 30;
     const int nk = 7;
     const char* k[nk] = {"Seus jogos (ROMs)", "Jogos na rede", "BIOS (opcional)", "Saves e estados", "Listas de ROMs", "Pasta dos PKG", "Sobre"};
     const char* v[nk] = {"/data/lume/roms/<console> (nomes do Batocera/RetroBat)  ou  lume/roms no pendrive", "/data/lume-retro/rede.txt (servidor: endereço local, externo, senha)", "/data/lume/bios", "/data/lume/saves  e  /data/lume/states", "/data/lume-retro/listas-roms.txt (links)  ou  /data/lume-retro/listas/*.json", "/user/data/pkg (Package Installer do GoldHEN)", "Lume Games " LUME_VERSION_STR " para PS4  \xE2\x80\xA2  cores libretro"};
@@ -2131,9 +2195,26 @@ static void drawModal() {
     drawText(LF_B20, b2x + 52, textYCenter(LF_B20, by, 58), "Voltar", C_TEXT);
 }
 
+// ---------------------------------------------------------------- Comunidade (salas do Lume Desktop)
+// Os dados chegam prontos de lume_comunidade.cpp (rede numa thread) por lume_comm_ui_*; aqui só desenho e controle.
+// commEst: 0 sem conta, 1 carregando, 2 pronto, 3 falta aceitar as regras, 4 sem permissão (banido/silenciado).
+enum { COMM_SALAS = 40, COMM_MSGS = 150, COMM_REGRAS = 10 };
+struct CommSala { char nome[64], tema[160]; int aqui, total; };
+struct CommMsg { char nick[48], texto[520], quando[24]; int minha; };
+static CommSala commSalas[COMM_SALAS]; static int nCommSalas;
+static CommMsg commMsgs[COMM_MSGS]; static int nCommMsgs;
+static char commRegras[COMM_REGRAS][300]; static int nCommRegras;
+static int commEst = 1; static char commAviso[200];
+static int commSel = 0, commAberta = -1, commRolagem = 0;   // sala com foco, sala aberta, mensagens acima do fim
+static char commTexto[512], commEnviar[512];                 // escrevendo / já mandado (o app lê)
+static bool kbChat = false;                                  // teclado escrevendo mensagem (não busca)
+static void commDigitar(char c); static void commApagar(); static void commMandar();   // (abaixo, com a tela)
+static void scpy(char* d, int n, const char* s) { int k = 0; if (s) while (s[k] && k < n - 1) { d[k] = s[k]; k++; } d[k] = 0; }
 // ---------------------------------------------------------------- teclado de busca (Quadrado)
 // O teclado do sistema fechava na primeira letra; este é desenhado pelo Lume e filtra a grade a cada tecla.
 static const char* const KB_ROWS[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM&'."};
+static const char* const KB_ROWS_CHAT[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL.", "ZXCVBNM,?!"};   // mensagem da Comunidade
+static const char* const* kbRows() { return kbChat ? KB_ROWS_CHAT : KB_ROWS; }
 static const char* const KB_SPECIAL[4] = {"Espa\xC3\xA7o", "Apagar", "Limpar", "Pronto"};
 static const int KB_SPAN[5] = {0, 4, 6, 8, 10};   // colunas de cada tecla da última fileira
 static int kbSpecialOf(int col) { int k = 0; while (k < 3 && col >= KB_SPAN[k + 1]) k++; return k; }
@@ -2148,11 +2229,12 @@ static void drawKeyboard() {
     fillRound(fx, fy, fw, 60, 30, rgba(0, 0, 0, 90)); strokeRound(fx, fy, fw, 60, 30, 2, C_CYAN);
     iconSearch(fx + 32, fy + 30, 24, C_CYAN);
     int tx = fx + 58;
-    if (searchQ[0]) tx = drawText(LF_B22, tx, textYCenter(LF_B22, fy, 60), ellipsize(LF_B22, searchQ, -1, fw - 300), C_TEXT);
-    else drawText(LF_R20, tx, textYCenter(LF_R20, fy, 60), "Digite o nome", C_MUTED);
-    if (searchQ[0] && ((nowMs / 500) & 1) == 0) fillRect(tx + 3, fy + 16, 3, 28, C_CYAN);
-    sb.clear(); sb.i(nVis).s(nVis == 1 ? " resultado" : " resultados");
-    drawTextR(LF_B17, fx + fw - 26, textYCenter(LF_B17, fy, 60), sb.b, searchQ[0] ? C_CYAN : C_MUTED);
+    const char* kq = kbChat ? commTexto : searchQ;   // Comunidade: o texto da mensagem
+    if (kq[0]) { const char* vis = kq; while (textW(LF_B22, vis) > fw - 300 && *vis) { vis++; while ((*vis & 0xC0) == 0x80) vis++; } tx = drawText(LF_B22, tx, textYCenter(LF_B22, fy, 60), vis, C_TEXT); }
+    else drawText(LF_R20, tx, textYCenter(LF_R20, fy, 60), kbChat ? "Escreva a mensagem" : "Digite o nome", C_MUTED);
+    if (kq[0] && ((nowMs / 500) & 1) == 0) fillRect(tx + 3, fy + 16, 3, 28, C_CYAN);
+    sb.clear(); if (kbChat) sb.s("Options: enviar"); else sb.i(nVis).s(nVis == 1 ? " resultado" : " resultados");
+    drawTextR(LF_B17, fx + fw - 26, textYCenter(LF_B17, fy, 60), sb.b, kq[0] ? C_CYAN : C_MUTED);
     int ky0 = fy + 60 + 18;
     for (int r = 0; r < 5; r++) {
         int ky = ky0 + r * (KB_KH + KB_G);
@@ -2165,9 +2247,9 @@ static void drawKeyboard() {
             if (foc) { glowRound(kx, ky, kw, KB_KH, 14, 14, rgba(38, 228, 245, 110)); fillRoundH(kx, ky, kw, KB_KH, 14, C_CYAN, rgba(110, 170, 255)); }
             else { fillRound(kx, ky, kw, KB_KH, 14, done ? rgba(38, 228, 245, 46) : rgba(255, 255, 255, 16)); strokeRound(kx, ky, kw, KB_KH, 14, 1.3f, rgba(255, 255, 255, 50)); }
             Col tc = foc ? C_INK : C_TEXT;
-            if (r < 4) { char s2[2] = {KB_ROWS[r][k], 0}; drawTextC(LF_B22, kx + kw / 2, textYCenter(LF_B22, ky, KB_KH), s2, tc); }
+            if (r < 4) { char s2[2] = {kbRows()[r][k], 0}; drawTextC(LF_B22, kx + kw / 2, textYCenter(LF_B22, ky, KB_KH), s2, tc); }
             else {
-                const char* lab = KB_SPECIAL[k]; int lw = textW(LF_B17, lab), ix = kx + (kw - lw) / 2;
+                const char* lab = (k == 3 && kbChat) ? "Enviar" : KB_SPECIAL[k]; int lw = textW(LF_B17, lab), ix = kx + (kw - lw) / 2;
                 if (k == 0) { iconTriangle(ix - 22, ky + KB_KH / 2, 11, foc ? C_INK : rgba(70, 224, 180)); ix += 10; }
                 if (k == 1) { iconSquare(ix - 22, ky + KB_KH / 2, 11, foc ? C_INK : rgba(236, 120, 230)); ix += 10; }
                 if (k == 3) { iconOptions(ix - 18, ky + KB_KH / 2, tc); ix += 10; }
@@ -2178,27 +2260,31 @@ static void drawKeyboard() {
 }
 static void searchLive() { rebuildVisible(false); sel = 0; scrollRow = 0; dirty = true; }
 static void openKeyboard() {
-    kbOn = true; kbRow = 1; kbCol = 0; modal = false; actMenu = false;
+    kbChat = false; kbOn = true; kbRow = 1; kbCol = 0; modal = false; actMenu = false;
     int n = 0; while (searchQ[n] && n < 127) { kbBefore[n] = searchQ[n]; n++; } kbBefore[n] = 0;
     dirty = true;
 }
 static void closeKeyboard() {
     kbOn = false;
+    if (kbChat) { kbChat = false; dirty = true; return; }   // Comunidade: o texto fica guardado para depois
     zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel;
     if (searchQ[0]) { SB t; t.clear(); t.i(nVis).s(nVis == 1 ? " resultado para " : " resultados para ").s(searchQ); toast(t.b); }
     dirty = true;
 }
 static void kbType(char c) {
+    if (kbChat) { commDigitar(c); return; }
     int n = slen(searchQ); if (n >= 120) return;
     if (c == ' ' && (n == 0 || searchQ[n - 1] == ' ')) return;
     searchQ[n] = c; searchQ[n + 1] = 0; searchLive();
 }
 static void kbBack() {
+    if (kbChat) { commApagar(); return; }
     int n = slen(searchQ); if (!n) return;
     n--; while (n > 0 && (searchQ[n] & 0xC0) == 0x80) n--;   // apaga o caractere inteiro (UTF-8)
     searchQ[n] = 0; searchLive();
 }
 static void kbPress(int b) {
+    if (kbChat && b == LB_OPTIONS) { commMandar(); return; }
     if (b == LB_CIRCLE || b == LB_OPTIONS) { closeKeyboard(); return; }
     if (b == LB_SQUARE) { kbBack(); return; }
     if (b == LB_TRIANGLE) { kbType(' '); return; }
@@ -2207,23 +2293,132 @@ static void kbPress(int b) {
     if (b == LB_LEFT) { if (kbRow == 4) { int k = kbSpecialOf(kbCol); kbCol = KB_SPAN[k > 0 ? k - 1 : 3]; } else kbCol = (kbCol + 9) % 10; return; }
     if (b == LB_RIGHT) { if (kbRow == 4) { int k = kbSpecialOf(kbCol); kbCol = KB_SPAN[k < 3 ? k + 1 : 0]; } else kbCol = (kbCol + 1) % 10; return; }
     if (b == LB_CROSS) {
-        if (kbRow < 4) { kbType(KB_ROWS[kbRow][kbCol]); return; }
+        if (kbRow < 4) { kbType(kbRows()[kbRow][kbCol]); return; }
         switch (kbSpecialOf(kbCol)) {
             case 0: kbType(' '); break;
             case 1: kbBack(); break;
-            case 2: searchQ[0] = 0; searchLive(); break;
-            default: closeKeyboard(); break;
+            case 2: if (kbChat) { commTexto[0] = 0; dirty = true; } else { searchQ[0] = 0; searchLive(); } break;
+            default: if (kbChat) commMandar(); else closeKeyboard(); break;
         }
     }
 }
 
+// ---------------------------------------------------------------- Comunidade: tela
+static void commDigitar(char c) {
+    int n = slen(commTexto); if (n >= 480) return;
+    if (c == ' ' && (n == 0 || commTexto[n - 1] == ' ')) return;
+    // letra minúscula, exceto no começo e depois de . ? ! (o teclado só tem maiúsculas)
+    bool maiuscula = n == 0;
+    { int k = n - 1; while (k >= 0 && commTexto[k] == ' ') k--; if (k >= 0 && (commTexto[k] == '.' || commTexto[k] == '?' || commTexto[k] == '!') && k < n - 1) maiuscula = true; }
+    if (c >= 'A' && c <= 'Z' && !maiuscula) c = (char)(c + 32);
+    commTexto[n] = c; commTexto[n + 1] = 0; dirty = true;
+}
+static void commApagar() {
+    int n = slen(commTexto); if (!n) return;
+    n--; while (n > 0 && (commTexto[n] & 0xC0) == 0x80) n--;
+    commTexto[n] = 0; dirty = true;
+}
+static void commMandar() {
+    kbOn = false; kbChat = false; dirty = true;
+    int n = slen(commTexto); while (n > 0 && commTexto[n - 1] == ' ') commTexto[--n] = 0;
+    if (!n) { toast("Mensagem vazia: nada foi enviado"); return; }
+    if (commAberta < 0) { toast("Abra uma sala para mandar mensagem"); return; }
+    scpy(commEnviar, sizeof commEnviar, commTexto); commTexto[0] = 0; commRolagem = 0;
+    pushAction(LUME_ACT_COMM, 1); toast("Enviando\xE2\x80\xA6");
+}
+static void commPress(int b) {
+    if (commEst == 0) { if (b == LB_CROSS) pushAction(LUME_ACT_CLOUD, 0); return; }          // entrar na Conta Lume
+    if (commEst == 3) { if (b == LB_CROSS) { pushAction(LUME_ACT_COMM, 2); toast("Aceitando as regras\xE2\x80\xA6"); } return; }
+    if (b == LB_SQUARE) { pushAction(LUME_ACT_COMM, 3); toast("Atualizando a Comunidade\xE2\x80\xA6"); return; }
+    if (commAberta < 0) {   // lista de salas
+        if (b == LB_UP && commSel > 0) commSel--;
+        else if (b == LB_DOWN && commSel < nCommSalas - 1) commSel++;
+        else if (b == LB_CROSS && nCommSalas) { commAberta = commSel; commRolagem = 0; nCommMsgs = 0; pushAction(LUME_ACT_COMM, 0); }
+        dirty = true; return;
+    }
+    if (b == LB_CIRCLE) { commAberta = -1; commRolagem = 0; dirty = true; return; }
+    if (b == LB_UP && commRolagem < nCommMsgs - 1) commRolagem++;
+    else if (b == LB_DOWN && commRolagem > 0) commRolagem--;
+    else if (b == LB_TRIANGLE || b == LB_CROSS) { kbChat = true; kbOn = true; kbRow = 1; kbCol = 0; }
+    dirty = true;
+}
+static void commPainel(int x, int y, int w, int h) {
+    fillRoundV(x, y, w, h, 22, rgba(26, 24, 66, 200), rgba(13, 13, 36, 200));
+    strokeRound(x, y, w, h, 22, 1.5f, rgba(255, 255, 255, 40));
+}
+static void drawCommunity() {
+    drawText(LF_B17, M, 120, "SALAS DO LUME", C_CYAN, -1, 2);
+    drawText(LF_B46, M, 142, "Comunidade", C_TEXT);
+    int top = 236, bot = FOOT_Y - 24;
+    if (commEst != 2) {   // sem conta, carregando, regras ou sem permissão: um painel no meio
+        int w = 1100, h = commEst == 3 ? 600 : 300, x = (SW - w) / 2, y = top + 20;
+        commPainel(x, y, w, h);
+        int tx = x + 56, tw = w - 112, ty = y + 50;
+        const char* tit = commEst == 0 ? "Entre na sua Conta Lume" : commEst == 1 ? "Carregando a Comunidade\xE2\x80\xA6" : commEst == 3 ? "Regras da Comunidade" : "Comunidade indispon\xC3\xADvel";
+        drawTextFit(LF_B22, tx, ty, tit, C_TEXT, tw); ty += 50;
+        if (commEst == 3) {
+            for (int i = 0; i < nCommRegras; i++) { sb.clear(); sb.s("\xE2\x80\xA2  ").s(commRegras[i]); ty += wrapText(LF_R17, tx, ty, sb.b, C_SOFT, tw, 27, 3, true) * 27 + 10; }
+            drawText(LF_B17, tx, y + h - 60, "Cruz: aceito as regras", C_CYAN);
+        } else if (commEst == 0) {
+            wrapText(LF_R20, tx, ty, "A Comunidade usa a mesma conta do Lume Desktop e do PS4. Aperte Cruz para entrar com um c\xC3\xB3""digo na tela (sem digitar senha).", C_SOFT, tw, 31, 4, true);
+        }
+        if (commAviso[0] && commEst != 0) wrapText(LF_R17, tx, y + h - (commEst == 3 ? 100 : 80), commAviso, C_MUTED, tw, 26, 2, true);
+        return;
+    }
+    // salas à esquerda
+    int lw = 560, lx = M; commPainel(lx, top, lw, bot - top);
+    if (commSel >= nCommSalas) commSel = nCommSalas ? nCommSalas - 1 : 0;
+    int rowH = 86, vis = (bot - top - 24) / rowH, ini = commSel >= vis ? commSel - vis + 1 : 0;
+    if (!nCommSalas) drawText(LF_R17, lx + 28, top + 30, commAviso[0] ? commAviso : "Nenhuma sala ainda.", C_MUTED);
+    for (int i = ini; i < nCommSalas && i < ini + vis; i++) {
+        int ry = top + 12 + (i - ini) * rowH; bool foc = commAberta < 0 && i == commSel, aberta = i == commAberta;
+        if (foc) { glowRound(lx + 10, ry, lw - 20, rowH - 8, 16, 14, rgba(38, 228, 245, 90)); fillRound(lx + 10, ry, lw - 20, rowH - 8, 16, rgba(38, 228, 245, 40)); strokeRound(lx + 10, ry, lw - 20, rowH - 8, 16, 2, C_CYAN); }
+        else if (aberta) fillRound(lx + 10, ry, lw - 20, rowH - 8, 16, rgba(255, 255, 255, 18));
+        sb.clear(); sb.s("#").s(commSalas[i].nome);
+        drawTextFit(LF_B20, lx + 30, ry + 14, sb.b, C_TEXT, lw - 170);
+        sb.clear(); sb.i(commSalas[i].aqui).s(commSalas[i].aqui == 1 ? " aqui" : " aqui");
+        drawTextR(LF_R15, lx + lw - 30, ry + 18, sb.b, commSalas[i].aqui ? C_CYAN : C_MUTED);
+        drawTextFit(LF_R15, lx + 30, ry + 46, commSalas[i].tema[0] ? commSalas[i].tema : " ", C_MUTED, lw - 60);
+    }
+    // mensagens à direita (as mais novas embaixo)
+    int mx = lx + lw + 24, mw = SW - M - mx; commPainel(mx, top, mw, bot - top);
+    if (commAberta < 0 || commAberta >= nCommSalas) {
+        wrapText(LF_R20, mx + 40, top + 40, "Escolha uma sala e aperte Cruz para ver as conversas. Para escrever, abra a sala e aperte Tri\xC3\xA2ngulo.", C_MUTED, mw - 80, 31, 3, true);
+        return;
+    }
+    sb.clear(); sb.s("#").s(commSalas[commAberta].nome); drawTextFit(LF_B22, mx + 32, top + 22, sb.b, C_TEXT, mw - 64);
+    int y = bot - 24, tw = mw - 64;
+    if (!nCommMsgs) drawText(LF_R17, mx + 32, top + 80, "Nenhuma mensagem ainda. Aperte Tri\xC3\xA2ngulo e diga oi!", C_MUTED);
+    if (commRolagem > nCommMsgs - 1) commRolagem = nCommMsgs ? nCommMsgs - 1 : 0;
+    for (int i = nCommMsgs - 1 - commRolagem; i >= 0; i--) {
+        const CommMsg& m = commMsgs[i];
+        int linhas = wrapText(LF_R17, 0, 0, m.texto, C_TEXT, tw - 24, 27, 6, false); if (linhas < 1) linhas = 1;
+        int h = 34 + linhas * 27 + 14;
+        if (y - h < top + 70) break;
+        y -= h;
+        fillRound(mx + 20, y, mw - 40, h - 8, 14, m.minha ? rgba(38, 228, 245, 26) : rgba(255, 255, 255, 12));
+        int nx = drawText(LF_B17, mx + 34, y + 8, m.nick[0] ? m.nick : "Jogador Lume", m.minha ? C_CYAN : C_TEXT);
+        drawText(LF_R15, nx + 14, y + 10, m.quando, C_MUTED);
+        wrapText(LF_R17, mx + 34, y + 36, m.texto, C_SOFT, tw - 24, 27, 6, true);
+    }
+}
 static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
     if (pairOn) { hint(x, cy, 1, "Cancelar"); }
     else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
+#ifdef LUME_LINUX
+    else if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+#endif
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
     else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
+    else if (tab == TAB_COMM && kbChat) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 6, "Enviar"); hint(x, cy, 1, "Fechar"); }
+    else if (tab == TAB_COMM) {
+        if (commEst == 0) hint(x, cy, 0, "Entrar na Conta Lume"); else if (commEst == 3) hint(x, cy, 0, "Aceitar as regras");
+        else if (commAberta < 0) { hint(x, cy, 0, "Abrir sala"); hint(x, cy, 2, "Atualizar"); }
+        else { hint(x, cy, 3, "Escrever"); hint(x, cy, 1, "Salas"); hint(x, cy, 2, "Atualizar"); }
+        hint(x, cy, 7, "Abas");
+    }
     else if (tab == TAB_LIB && libLevel == 0) { hint(x, cy, 0, "Abrir console"); hint(x, cy, 2, "Atualizar biblioteca"); hint(x, cy, 1, "Voltar para a Loja"); hint(x, cy, 7, "Abas (sai do modo emulador)"); }
     else if (tab == TAB_LIB) { hint(x, cy, 0, zone == Z_GRID ? "Detalhes" : "Selecionar"); hint(x, cy, 3, "Jogar"); hint(x, cy, 1, "Consoles"); hint(x, cy, 8, "Trocar console"); hint(x, cy, 7, "Abas"); hint(x, cy, 9, "Ordenar"); hint(x, cy, 2, "Atualizar"); }
     else if (kbOn) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Espa\xC3\xA7o"); hint(x, cy, 1, "Fechar"); hint(x, cy, 6, "Pronto"); }
@@ -2236,7 +2431,12 @@ static void drawFooter() {
     else if (tab == TAB_DOWNLOADS) { if (nQueue) hint(x, cy, 0, "Op\xC3\xA7\xC3\xB5" "es do item"); hint(x, cy, 7, "Abas"); }
     else if (tab == TAB_SETTINGS) { hint(x, cy, 0, setSel < NSET ? "Mudar" : "Abrir"); if (setSel < NSET) hint(x, cy, 3, "Voltar valor"); x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Esquerda/direita: colunas", C_SOFT) + 46; hint(x, cy, 7, "Abas"); }
     else { hint(x, cy, 7, "Abas"); }
+#ifdef LUME_LINUX
+    SB rod; rod.clear(); rod.s("Lume Bartop ").s(bartopVer).s(tab == TAB_LIB ? "  •  modo emulador" : "  •  homebrew e emuladores");
+    drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), rod.b, C_DIM);
+#else
     drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), tab == TAB_LIB ? "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  modo emulador" : "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  homebrew e emuladores", C_DIM);
+#endif
 }
 
 // ---------------------------------------------------------------- sincronização de capas
@@ -2286,7 +2486,7 @@ static void rebuildFilters();
 static void ensureVisibleSel() { scrollRow = 0; int row = sel / COLS; if (row >= ROWS) scrollRow = row - ROWS + 1; }
 // ROMs (biblioteca sob demanda): carrega só o console escolhido nos chips (o app tira o anterior).
 static void ensureRomConsole() {
-    if (tab != TAB_ROMS || !libLazy || filterSel <= 0 || filterSel >= NFILTER) return;
+    if (LOJA_ROMS || tab != TAB_ROMS || !libLazy || filterSel <= 0 || filterSel >= NFILTER) return;
     int s = sysOfPlat(filt[filterSel]);
     if (romLoading ? s == romSys : s == loadedSys) return;
     romSys = s; romLoading = true; pushAction(LUME_ACT_CONSOLE_OPEN, s); dirty = true;
@@ -2294,7 +2494,7 @@ static void ensureRomConsole() {
 static void setTab(int t) {
     if (isGridTab(tab)) { tabSel[tab] = sel; tabFilter[tab] = filterSel; }
     int old = tab;
-    tab = normalizeTab(t); dirty = true; modal = false; kbOn = false; letterFlashMs = 0;
+    tab = normalizeTab(t); dirty = true; modal = false; kbOn = false; kbChat = false; letterFlashMs = 0;
     if (old != tab) searchQ[0] = 0;                         // a busca vale só para a aba em que foi feita
     if (railTab(old) != railTab(tab)) applyGrid();
     // ROMs: ao sair, os jogos do console carregado saem da memória
@@ -2327,7 +2527,8 @@ static void ensureVisible() { int row = sel / COLS; if (row < scrollRow) scrollR
 // Troca a seção (Loja) ou o console (Games/ROMs) pelo chip em foco.
 static void applyChip(int i) {
     if (i < 0 || i >= NFILTER || i == filterSel) return;
-    filterSel = i; rebuildVisible(false); ensureRomConsole(); dirty = true;
+    filterSel = i; if (tab == TAB_ROMS) romPlat = filt[i];
+    rebuildVisible(false); ensureRomConsole(); dirty = true;
 }
 // 2.4.0: Loja — posição da fileira de baixo ao chegar nela (o console escolhido, ou "Ordenar" sem consoles)
 static int storeHomeRow() { return storeChipCount() ? storeChipSel() : rowSort(); }
@@ -2338,6 +2539,13 @@ static void applyStoreChip(int i) {
 }
 static void press(int b) {
     dirty = true;
+#ifdef LUME_LINUX
+    if (remOn) {   // começa em Recusar: apertar Cruz sem ler não autoriza ninguém
+        if (b == LB_LEFT || b == LB_UP) remBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) remBtn = 1;
+        else if (b == LB_CROSS || b == LB_CIRCLE) { remOn = false; pushAction(LUME_ACT_CLOUD, b == LB_CROSS && remBtn == 0 ? 7 : 8); }
+        return;
+    }
+#endif
     if (syncMode == 1) { if (b == LB_CIRCLE) syncReq = 1; return; }
     if (syncMode == 3) { if (b == LB_CROSS) syncReq = 2; else if (b == LB_CIRCLE) syncReq = 1; return; }
     if (pairOn) { if (b == LB_CIRCLE) { pairOn = false; pushAction(LUME_ACT_PAIR_CANCEL, 0); } return; }
@@ -2348,11 +2556,14 @@ static void press(int b) {
     if (updOn) { // atualização baixada: Cruz confirma o botão em foco; Círculo deixa para depois
         if (b == LB_LEFT || b == LB_UP) updBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) updBtn = 1;
         else if (b == LB_CROSS && updBtn == 0) { updOn = false; pushAction(LUME_ACT_CLOUD, 6); }
+#ifdef LUME_LINUX
+        else if ((b == LB_CROSS || b == LB_CIRCLE) && updReinicia) { updOn = false; toast("Tudo bem. A versão nova entra na próxima vez que o Bartop ligar."); }
+#endif
         else if (b == LB_CROSS || b == LB_CIRCLE) { updOn = false; toast("Tudo bem. Para instalar depois: Configura\xC3\xA7\xC3\xB5""es > Atualiza\xC3\xA7\xC3\xB5""es do Lume"); }
         return;
     }
     // Cabeçalho fixo: SÓ L1/R1 trocam de aba, em qualquer lugar (fecham a janela aberta, se houver)
-    if (b == LB_L1 || b == LB_R1) { actMenu = false; modal = false; kbOn = false; avOn = false; setTab(navTabStep(tab, b == LB_R1 ? 1 : -1)); return; }
+    if (b == LB_L1 || b == LB_R1) { actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; setTab(navTabStep(tab, b == LB_R1 ? 1 : -1)); return; }
     if (actMenu) {
         if (b == LB_CIRCLE) actMenu = false;
         else if (b == LB_UP) actSel = imax(0, actSel - 1); else if (b == LB_DOWN) actSel = imin(nActOpts - 1, actSel + 1);
@@ -2381,6 +2592,7 @@ static void press(int b) {
         else if (b == LB_CIRCLE) avOn = false;
         return;
     }
+    if (tab == TAB_COMM) { commPress(b); return; }   // Comunidade: controle próprio (salas, mensagens, teclado)
     if (zone == Z_NAV) zone = isGridTab(tab) ? (nVis || tab == TAB_LIB ? Z_GRID : Z_FILTER) : Z_LIST; // o foco nunca fica no cabeçalho
     // Emuladores > jogos de um console: L2 passa para o próximo console (como o filtro das outras abas)
     // (biblioteca sob demanda: o app tira os jogos do console atual e carrega os do próximo)
@@ -2509,8 +2721,12 @@ static void rebuildFilters() {
         filt[SEC_GAMES] = FILT_GAMES; filt[SEC_COMP] = FILT_COMP; filt[SEC_HBEMU] = FILT_HBEMU; filt[SEC_ROMS] = FILT_ROM; NFILTER = 5;
         if (filterSel < SEC_GAMES || filterSel > SEC_ROMS) filterSel = SEC_GAMES;
     }
-    else if (tab == TAB_ROMS && libLazy) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
-        for (int s = 0; s < nSys; s++) if (sysCount[s] && SYS_CORE[s]) filt[NFILTER++] = SYS_PL[s];
+    else if (tab == TAB_ROMS && (libLazy || LOJA_ROMS)) { // ROMs sob demanda: os consoles vêm da contagem do app (cards)
+        // mesma regra do desktop 2.9.8: do console com mais jogos para o com menos (empate: nome)
+        int tot[LUME_SYS_MAX], tem[LUME_SYS_MAX], ordem[LUME_SYS_MAX]; const char* nomes[LUME_SYS_MAX];
+        for (int s = 0; s < nSys; s++) { lojaCount[s] = count[SYS_PL[s]]; tot[s] = LOJA_ROMS ? lojaCount[s] : sysCount[s]; tem[s] = SYS_CORE[s] != nullptr; nomes[s] = PL_NAME[SYS_PL[s]]; }
+        int k = lume_ordem_consoles(tot, nomes, tem, nSys, ordem);
+        for (int i = 0; i < k; i++) filt[NFILTER++] = SYS_PL[ordem[i]];
     }
     else for (int p = 0; p < PL_COUNT; p++) if (count[p]) filt[NFILTER++] = p;
     if (tab == TAB_ROMS) {
@@ -2519,6 +2735,7 @@ static void rebuildFilters() {
         // é desenhado nem escolhido quando há consoles disponíveis.
         if (NFILTER > 1) {
             if (filterSel < 1 || filterSel >= NFILTER) filterSel = 1;
+            for (int i = 1; i < NFILTER; i++) if (romPlat >= 0 && filt[i] == romPlat) { if (rowSel == filterSel) rowSel = i; filterSel = i; break; }
         } else filterSel = 0;
     }
     if (filterSel >= NFILTER) filterSel = 0;
@@ -2866,6 +3083,10 @@ static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
     gameSource[nGames] = (unsigned char)sourceOfUrl(it.url);
     g.coverUrl = sdup(it.cover ? it.cover : "");
     if (it.cover && *it.cover) coverKey(it.cover, g.key); else g.key[0] = 0;
+#ifdef LUME_LINUX
+    // Sem capa na lista: ganha uma chave pelo console e arquivo, e a capa vem do pacote ou do libretro-thumbnails (main.cpp)
+    if (!g.key[0]) { t.clear(); t.s(SYS_FOLDER[sys]).s("/").s(fn); coverKey(t.b, g.key); }
+#endif
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false;
     nGames++; ctx.added++;
@@ -3277,6 +3498,8 @@ int lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false;
     romGen++;
+    // sem isto, os detalhes deste jogo abriam os do primeiro item do catálogo (os grupos só são refeitos com o catálogo)
+    groupRep[nGames] = nGames; groupNext[nGames] = -1; groupCount[nGames] = 1;
     return nGames++;
 }
 // Atualizar biblioteca: os jogos (ROMs) ficam sempre no fim da lista, depois do catálogo de homebrew;
@@ -3293,10 +3516,10 @@ void lume_remove_roms(void) {
     }
     focusFor = sideFor = modalFor = -1; for (int k = 0; k < 8; k++) homeFor[k] = -1;
     modal = false; actMenu = false;
-    rebuildVisible(false); dirty = true; // a grade não pode apontar para jogos que saíram
+    rebuildVisible(LOJA_ROMS && tab == TAB_ROMS); dirty = true; // a grade não pode apontar para jogos que saíram
 }
 void lume_library_updated(void) {
-    rebuildCons(); rebuildFilters(); rebuildVisible(false);
+    rebuildCons(); rebuildFilters(); rebuildVisible(LOJA_ROMS && tab == TAB_ROMS);   // Loja: quem está escolhendo não sai do lugar
     if (tab == TAB_LIB) { if (libLevel == 0) zone = Z_GRID; else { zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel; } }
     else if (isGridTab(tab) && zone == Z_GRID && !nVis) { zone = Z_FILTER; rowSel = filterSel; }
     dirty = true;
@@ -3306,15 +3529,19 @@ void lume_set_system_count(int sys, int count) {
     bool first = !libLazy; libLazy = true; int c = count < 0 ? 0 : count;
     if (!first && sysTotal[sys] == c) return;
     sysTotal[sys] = c; sysGen++; rebuildCons();
-    if (tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); }
+    // ROMs na tela: o console marcado (o primeiro, ao abrir o Lume) tem que pedir os jogos dele ao app
+    if (!LOJA_ROMS && tab == TAB_ROMS && !romLoading) { rebuildFilters(); rebuildVisible(true); ensureRomConsole(); }
     dirty = true;
 }
 void lume_console_loaded(int sys) {
     loadedSys = sys;
+    if (LOJA_ROMS && tab == TAB_ROMS) { rebuildCons(); dirty = true; return; }   // jogo aberto pela Loja: a grade não muda
     if (tab == TAB_ROMS) {
         if (sys == romSys) romLoading = false;
         rebuildCons(); rebuildFilters(); rebuildVisible(false); sel = 0; scrollRow = 0;
         if (!kbOn) { zone = nVis ? Z_GRID : Z_FILTER; rowSel = filterSel; }
+        // as contagens que chegaram durante a carga podem ter mudado o primeiro botão: pede o console marcado
+        ensureRomConsole();
         dirty = true; return;
     }
     if (sys == libSys) conLoading = false;
@@ -3364,7 +3591,19 @@ void lume_update_info(const char* text) { if (sameTxt(cloudVal[4], text)) return
 void lume_update_prompt(const char* version, const char* notes) {
     copyTxt(updVer, sizeof updVer, version); copyTxt(updNotes, sizeof updNotes, notes);
     updOn = true; updBtn = 0; actMenu = false; modal = false; dirty = true;
+#ifdef LUME_LINUX
+    updReinicia = false;
+#endif
 }
+#ifdef LUME_LINUX
+void lume_remote_prompt(const char* nome, const char* codigo) {
+    if (!nome) { if (remOn) { remOn = false; dirty = true; } return; }
+    if (remOn && sameTxt(remCod, codigo)) return;
+    copyTxt(remNome, sizeof remNome, nome); copyTxt(remCod, sizeof remCod, codigo); remOn = true; remBtn = 1; dirty = true;
+}
+void lume_bartop_version(const char* v) { copyTxt(bartopVer, sizeof bartopVer, v); dirty = true; }
+void lume_update_restart_prompt(const char* version) { lume_update_prompt(version, ""); updReinicia = true; }
+#endif
 int lume_update_prompt_open(void) { return updOn ? 1 : 0; }
 const char* lume_sys_name(int s) { return (s >= 0 && s < nSys) ? PL_NAME[SYS_PL[s]] : ""; }
 const char* lume_sys_folder(int s) { return (s >= 0 && s < nSys && SYS_FOLDER[s]) ? SYS_FOLDER[s] : ""; }
@@ -3548,35 +3787,79 @@ static void drawAccount() {
     drawTextFit(LF_R15, x, by + 82, "Depois, \xC3\xA9 s\xC3\xB3 ir em Configura\xC3\xA7\xC3\xB5""es > Conta Lume. O Lume nunca pede sua senha na tela do PS4.", C_MUTED, w);
 }
 
+// Janela no meio da tela e os dois botões dela (atualização, acesso remoto)
+static void drawJanela(int mw, int mh, int* mx, int* my) {
+    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
+    *mx = (SW - mw) / 2; *my = (SH - mh) / 2 - 10;
+    glowRound(*mx, *my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
+    fillRoundV(*mx, *my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
+    strokeRound(*mx, *my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+}
+static void drawDoisBotoes(int x, int by, const char* l1, const char* l2, int foco) {
+    int b1w = textW(LF_B20, l1) + 90, b2w = textW(LF_B20, l2) + 90, b2x = x + b1w + 18;
+    if (foco == 0) glowRound(x, by, b1w, 62, 31, 22, rgba(38, 228, 245, 110));
+    fillRoundH(x, by, b1w, 62, 31, foco == 0 ? C_CYAN : rgba(60, 70, 120), foco == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
+    iconCross(x + 34, by + 31, 13, foco == 0 ? C_INK : C_SOFT);
+    drawText(LF_B20, x + 60, textYCenter(LF_B20, by, 62), l1, foco == 0 ? C_INK : C_TEXT);
+    fillRound(b2x, by, b2w, 62, 31, foco == 1 ? rgba(255, 255, 255, 40) : rgba(255, 255, 255, 12));
+    strokeRound(b2x, by, b2w, 62, 31, foco == 1 ? 2.5f : 1.5f, foco == 1 ? C_CYAN : rgba(255, 255, 255, 70));
+    iconCircle(b2x + 32, by + 31, 12, rgba(255, 96, 128));
+    drawText(LF_B20, b2x + 56, textYCenter(LF_B20, by, 62), l2, C_TEXT);
+}
+#ifdef LUME_LINUX
+static void drawRemote() {
+    int mw = 1120, mh = 560, mx, my; drawJanela(mw, mh, &mx, &my);
+    int x = mx + 64, w = mw - 128, y = my + 56, by = my + mh - 56 - 62;
+    drawText(LF_B13, x, y, "ACESSO REMOTO", C_CYAN, -1, 2); y += 30;
+    drawTextFit(LF_B46, x, y, "Autorizar este computador?", C_TEXT, w); y += 70;
+    SB t; t.clear(); t.s(remNome); t.s(" quer ver e controlar este Bartop. Só autorize se for você e se o código for igual ao da tela do computador:");
+    y += wrapText(LF_R20, x, y, t.b, C_SOFT, w, 31, 3, true) * 31 + 24;
+    t.clear(); for (int i = 0; remCod[i]; i++) { char c[2] = {remCod[i], 0}; if (i == 3) t.s("  "); t.s(c); }
+    drawText(LF_B46, x, y, t.b, C_CYAN, -1, 8);
+    drawDoisBotoes(x, by, "Autorizar", "Recusar", remBtn);
+    drawTextFit(LF_R15, x, by + 82, "Depois de autorizado, ele conecta sozinho. Para esquecer: Configurações > Acesso remoto.", C_MUTED, w);
+}
+#endif
 // Atualização online: a versão nova já foi baixada e conferida; a pessoa confirma a instalação.
 static void drawUpdate() {
-    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
-    int mw = 1120, mh = 560, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10;
-    glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
-    fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
-    strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+    const char *l1 = "Instalar agora", *l2 = "Depois", *fim = " pronta para instalar", *pe = LUME_LINUX_OU("Seus jogos, saves e configurações ficam. Depois de instalar, o Lume pede para reiniciar.",
+        "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.");
+#ifdef LUME_LINUX
+    if (updReinicia) { l1 = "Reiniciar agora"; fim = " instalada"; pe = "Se escolher Depois, ela entra na próxima vez que o Bartop ligar."; }
+#endif
+    int mw = 1120, mh = 560, mx, my; drawJanela(mw, mh, &mx, &my);
     int x = mx + 64, w = mw - 128, y = my + 56;
-    drawText(LF_B13, x, y, "ATUALIZA\xC3\x87\xC3\x83O DO LUME GAMES", C_CYAN, -1, 2); y += 30;
-    SB t; t.clear(); t.s("Vers\xC3\xA3o "); t.s(updVer); t.s(" pronta para instalar");
+    drawText(LF_B13, x, y, LUME_LINUX_OU("ATUALIZAÇÃO DO BARTOP", "ATUALIZA\xC3\x87\xC3\x83O DO LUME GAMES"), C_CYAN, -1, 2); y += 30;
+    SB t; t.clear(); t.s("Vers\xC3\xA3o "); t.s(updVer); t.s(fim);
     drawTextFit(LF_B46, x, y, t.b, C_TEXT, w); y += 70;
-    t.clear(); t.s("Voc\xC3\xAA est\xC3\xA1 na "); t.s(LUME_VERSION_STR); t.s(". A nova j\xC3\xA1 foi baixada e conferida (assinatura do Lume e SHA-256).");
+    t.clear(); t.s("Voc\xC3\xAA est\xC3\xA1 na "); t.s(LUME_LINUX_OU(bartopVer, LUME_VERSION_STR)); t.s(". A nova j\xC3\xA1 foi baixada e conferida (assinatura do Lume e SHA-256).");
+#ifdef LUME_LINUX
+    if (updReinicia) { t.clear(); t.s("Reinicie o Bartop para usar a versão nova. Ele liga duas vezes seguidas e abre o Lume sozinho."); }
+#endif
     y += wrapText(LF_R20, x, y, t.b, C_SOFT, w, 31, 2, true) * 31 + 18;
     if (updNotes[0]) {
         drawText(LF_B13, x, y, "O QUE MUDOU", C_MUTED, -1, 2); y += 26;
         y += wrapText(LF_R17, x, y, updNotes, C_TEXT, w, 27, 4, true) * 27 + 10;
     }
-    const char* l1 = "Instalar agora"; const char* l2 = "Depois";
-    int by = my + mh - 56 - 62, b1w = textW(LF_B20, l1) + 90, b2w = textW(LF_B20, l2) + 90, b2x = x + b1w + 18;
-    if (updBtn == 0) glowRound(x, by, b1w, 62, 31, 22, rgba(38, 228, 245, 110));
-    fillRoundH(x, by, b1w, 62, 31, updBtn == 0 ? C_CYAN : rgba(60, 70, 120), updBtn == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
-    iconCross(x + 34, by + 31, 13, updBtn == 0 ? C_INK : C_SOFT);
-    drawText(LF_B20, x + 60, textYCenter(LF_B20, by, 62), l1, updBtn == 0 ? C_INK : C_TEXT);
-    fillRound(b2x, by, b2w, 62, 31, updBtn == 1 ? rgba(255, 255, 255, 40) : rgba(255, 255, 255, 12));
-    strokeRound(b2x, by, b2w, 62, 31, updBtn == 1 ? 2.5f : 1.5f, updBtn == 1 ? C_CYAN : rgba(255, 255, 255, 70));
-    iconCircle(b2x + 32, by + 31, 12, rgba(255, 96, 128));
-    drawText(LF_B20, b2x + 56, textYCenter(LF_B20, by, 62), l2, C_TEXT);
-    drawTextFit(LF_R15, x, by + 82, "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.", C_MUTED, w);
+    int by = my + mh - 56 - 62; drawDoisBotoes(x, by, l1, l2, updBtn);
+    drawTextFit(LF_R15, x, by + 82, pe, C_MUTED, w);
 }
+
+// ---- Comunidade: dados vindos do app (lume_comunidade.cpp)
+void lume_comm_ui_begin(int estado, const char* aviso) { commEst = estado; scpy(commAviso, sizeof commAviso, aviso); nCommSalas = 0; nCommMsgs = 0; nCommRegras = 0; }
+void lume_comm_ui_rule(const char* t) { if (nCommRegras < COMM_REGRAS) scpy(commRegras[nCommRegras++], 300, t); }
+void lume_comm_ui_room(const char* nome, const char* tema, int aqui, int total) {
+    if (nCommSalas >= COMM_SALAS) return; CommSala& s = commSalas[nCommSalas++];
+    scpy(s.nome, sizeof s.nome, nome); scpy(s.tema, sizeof s.tema, tema); s.aqui = aqui; s.total = total;
+}
+void lume_comm_ui_msg(const char* nick, const char* texto, const char* quando, int minha) {
+    if (nCommMsgs >= COMM_MSGS) return; CommMsg& m = commMsgs[nCommMsgs++];
+    scpy(m.nick, sizeof m.nick, nick); scpy(m.texto, sizeof m.texto, texto); scpy(m.quando, sizeof m.quando, quando); m.minha = minha;
+}
+void lume_comm_ui_end(void) { if (commAberta >= nCommSalas) commAberta = -1; if (tab == TAB_COMM) dirty = true; }
+int lume_comm_ui_visible(void) { return tab == TAB_COMM; }
+int lume_comm_ui_room_open(void) { return commAberta; }
+const char* lume_comm_ui_text(void) { return commEnviar; }
 
 uint32_t* lume_render(void) {
     clipReset();
@@ -3584,8 +3867,8 @@ uint32_t* lume_render(void) {
     mcpy(FB, sideInBg ? BG_SIDE : BG, (size_t)SW * SH * 4);
     if (syncMode == 1 || syncMode == 3) { drawSync(); if (toastMs > 0) drawToast(); dirty = false; bgDirty = false; bgLastMs = nowMs; return FB; }
     drawTopBar();
-    if (isGridTab(tab)) drawGames(); else if (tab == TAB_HOME) drawHome(); else if (tab == TAB_DOWNLOADS) drawDownloads(); else drawSettings();
-    if (kbOn && railTab(tab)) drawKeyboard();
+    if (isGridTab(tab)) drawGames(); else if (tab == TAB_HOME) drawHome(); else if (tab == TAB_DOWNLOADS) drawDownloads(); else if (tab == TAB_COMM) drawCommunity(); else drawSettings();
+    if (kbOn && (railTab(tab) || tab == TAB_COMM)) drawKeyboard();
     drawFooter();
     if (modal && nVis) drawModal();
     if (actMenu) drawActionMenu();
@@ -3593,6 +3876,9 @@ uint32_t* lume_render(void) {
     if (avOn) drawAvatarPicker();
     if (acctOn && !pairOn) drawAccount();
     if (pairOn) drawPair();
+#ifdef LUME_LINUX
+    if (remOn) drawRemote();
+#endif
     if (toastMs > 0) drawToast();
     dirty = false; bgDirty = false; bgLastMs = nowMs;
     return FB;

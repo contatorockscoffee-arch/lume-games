@@ -1,0 +1,29 @@
+#!/bin/sh
+# Agente de Bluetooth do Lume: aceita sozinho os pedidos do sistema (o controle de PS3 plugado no USB
+# grava o endereço do PC e pede autorização; controles de PS4/PS5/8BitDo pedem confirmação ao parear).
+# O bluetoothctl pergunta "yes/no" na entrada; este laço responde "yes" a cada segundo.
+PIDFILE=/var/run/lume-bluetooth.pid
+
+agente() {
+    sleep 2   # espera o bluetoothd (S40bluetoothd)
+    while true; do
+        { echo "power on"; echo "agent NoInputNoOutput"; echo "default-agent"; echo "pairable on"
+          while true; do sleep 1; echo yes; done; } | bluetoothctl > /dev/null 2>&1
+        sleep 5   # bluetoothctl caiu (ex.: bluetoothd reiniciou): volta
+    done
+}
+
+case "${1:-}" in
+    start)
+        command -v bluetoothctl > /dev/null || exit 0
+        agente &
+        echo $! > "$PIDFILE"
+        ;;
+    stop)
+        [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"; killall bluetoothctl 2>/dev/null
+        ;;
+    restart) "$0" stop; "$0" start ;;
+    *) echo "uso: $0 {start|stop|restart}"; exit 1 ;;
+esac
+exit 0

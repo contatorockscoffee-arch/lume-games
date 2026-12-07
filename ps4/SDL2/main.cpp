@@ -35,17 +35,25 @@
 #include <orbis/ImeDialog.h>
 #include <orbis/CommonDialog.h>
 #include <orbis/SystemService.h>
+#ifdef LUME_LINUX
+#include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
+#include "lume_linux_queda.h"  // queda: o log mostra onde
+#include "lume_remoto.h"       // acesso remoto pelo Lume do computador
+#endif
 
 #include "lume_core.h"
 #include "lume_png.h"
 #include "lume_https.h"
 #include "lume_retro.h"
 #include "lume_cloud.h"
+#include "lume_comunidade.h"
 #include "lume_unzip.h"
 #include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
 #include "lume_compactados.h" // 2.5.0: nome do arquivo e formato (testados no PC)
+#include "lume_rom_fonte.h"
 #include "lume_update.h"
 #include "lume_capas.h"
+#include "lume_capas_rede.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
 #include "lume_oficial.h"    // 2.4.9: catálogo oficial publicado pelo dono no desktop
 #include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
@@ -65,8 +73,14 @@ std::stringstream debugLogStream;
 #define LEGACY_COVER_DIR "/data/lume/covers"
 #define LEGACY_SYNC_MARK "/data/lume/covers-ok-catalog-1.3"
 #define VERSION   LUME_VERSION_STR
+#ifdef LUME_LINUX   // Bartop: versão e canal próprios (linux/VERSAO, releases "bartop-v*")
+#define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/bartop"
+#define UPDATE_CONTENT_ID "LUME-BARTOP"
+#define ATUALIZA_DIR "/data/atualizacao"
+#else
 #define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/latest"
 #define UPDATE_CONTENT_ID "IV0000-LUME00003_00-LUMERETRO0000000"
+#endif
 #define CATALOGO_OFICIAL_URL "https://lume-api-production-1838468f.up.railway.app/catalog/ps4/"
 #define CATALOGO_OFICIAL_MARCA DATA_DIR "/oficial-estado.json"   // {"versao":N}: o PS4 usa só o catálogo oficial
 
@@ -75,7 +89,11 @@ extern "C" void  lume_free(void* p) { free(p); }
 
 struct Feed { const char* name; const char* url; int kind; };
 static const Feed FEEDS[] = {
-#if !LUME_CLEAN_BUILD
+#if defined(LUME_LINUX)
+    // Bartop: só o que roda num PC. A lista de ROMs é a mesma do Lume Desktop (desktop/app/archive-roms.json no main):
+    // atualizou lá, o Bartop baixa na abertura seguinte; sem internet, usa a cópia salva ou a que vem na imagem.
+    {"archive-roms.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json", LUME_FEED_ROMS},
+#elif !LUME_CLEAN_BUILD
     {"archive-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/archive-feed.json", LUME_FEED_GAMES},
     {"torrent-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/torrent-feed.json", LUME_FEED_GAMES},
     {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
@@ -168,6 +186,9 @@ static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = 
     int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
     sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
+#ifdef LUME_LINUX
+    sceHttpSetAutoRedirect(tpl, 1);   // capas e pacote de capas em endereço que encaminha para outro (no PS4 já é o padrão)
+#endif
     sceHttpSetConnectTimeOut(tpl, 15 * 1000 * 1000);
     sceHttpSetResolveTimeOut(tpl, 15 * 1000 * 1000);
     int conn = -1, req = -1; uint8_t* buf = nullptr; int len = 0, cap = 0; bool ok = false;
@@ -1216,6 +1237,7 @@ static int downloadTorrent(const char* src, Dl* d, char* why, int whyLen, char* 
     if (result == 0 || result == 2) lume_torrent_pause();   // libera as threads do backend
     SDL_UnlockMutex(torrentMtx);
     if (result != 0) return result;
+    if (rootOut && !archOut) { snprintf(rootOut, rootLen, "%s/%s", saveDir, st.name); return 0; }   // ROM: quem chamou guarda os arquivos
 
     // Concluído: localizar o PKG, validar o cabeçalho e movê-lo para a pasta de PKGs.
     char root[600]; snprintf(root, sizeof root, "%s/%s", saveDir, st.name);
@@ -1477,12 +1499,49 @@ static void updateSetNote(const char* note) {
     SDL_UnlockMutex(dlMtx);
 }
 
+#ifdef LUME_LINUX
+static char bartopVersao[32] = "0.0.0";
+static int downloadRom(const char* url, const char* path, Dl* d, char* why, int whyLen, const char* extraHeaders, int* statusOut);
+// Primeira linha de um arquivo pequeno (versões em /etc/lume-versao e /data/atualizacao); só números e pontos.
+static bool leVersao(const char* arq, char* out, int n) {
+    int len = 0; char* t = readFile(arq, &len); int k = 0;
+    while (t && k < len && k < n - 1 && ((t[k] >= '0' && t[k] <= '9') || t[k] == '.')) { out[k] = t[k]; k++; }
+    out[k] = 0; free(t); return k > 0;
+}
+#endif
+static const char* updateVersaoAtual() {
+#ifdef LUME_LINUX
+    return bartopVersao;
+#else
+    return VERSION;
+#endif
+}
+// O arquivo baixado é mesmo do Lume? (o SHA-256 assinado é conferido à parte)
+static bool updateArquivoOk(const char* path) {
+#ifdef LUME_LINUX
+    return fileExists(path);
+#else
+    char cid[40] = ""; uint64_t size = 0;
+    return readPkgHeader(path, cid, &size) && !strcmp(cid, UPDATE_CONTENT_ID);
+#endif
+}
+static int updateBaixar(const char* url, const char* path, Dl* d, char* why, int whyLen) {
+#ifdef LUME_LINUX
+    return downloadRom(url, path, d, why, whyLen, nullptr, nullptr);
+#else
+    return downloadPkgTls(url, path, d, why, whyLen);
+#endif
+}
+
 static void updateRun() {
     if (!updateManual) SDL_Delay(2500); // deixa a primeira tela e a rede aparecerem antes da consulta
     updateState.checking = 1; updateSetNote("Procurando atualização…");
     if (!httpInit()) { updateState.failed = 1; updateState.checking = 0; updateSetNote("Não foi possível consultar o canal de atualizações"); return; }
-    int len = 0; uint8_t* raw = nullptr;
-    for (int tries = 0; tries < 3 && !raw; tries++) { if (tries) SDL_Delay(3000); raw = httpGet(UPDATE_MANIFEST_URL, &len, 64 * 1024); if (!raw) len = 0; }
+    int len = 0; uint8_t* raw = nullptr; const char* canal = UPDATE_MANIFEST_URL;
+#ifdef LUME_LINUX
+    if (getenv("LUME_CANAL")) canal = getenv("LUME_CANAL");   // testes; a assinatura continua obrigatória
+#endif
+    for (int tries = 0; tries < 3 && !raw; tries++) { if (tries) SDL_Delay(3000); raw = httpGet(canal, &len, 64 * 1024); if (!raw) len = 0; }
     if (!raw || len <= 0) { free(raw); updateState.checking = 0; updateState.failed = 1; updateSetNote("Servidor de atualizações indisponível agora"); return; }
     char version[32] = "", url[700] = "", cid[64] = "", sha[65] = "", sig[160] = "", notes[620] = "";
     bool hasVersion = updateJsonString((const char*)raw, "version", version, sizeof version);
@@ -1493,7 +1552,7 @@ static void updateRun() {
     updateJsonString((const char*)raw, "notes", notes, sizeof notes);
     long long expectedSize = updateJsonNumber((const char*)raw, "size");
     free(raw); updateState.checking = 0;
-    if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, VERSION) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
+    if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, updateVersaoAtual()) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
     if (strncmp(url, "https://", 8) != 0) { updateState.failed = 1; updateSetNote("A atualização não usa HTTPS"); return; }
     if (strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.failed = 1; updateSetNote("O PKG publicado não pertence ao Lume Games"); return; }
     // Só aceita o que foi publicado com a chave do Lume (o PC de quem publica). Um servidor ou rede
@@ -1507,12 +1566,21 @@ static void updateRun() {
     SDL_UnlockMutex(dlMtx);
     // O PKG fica na pasta que o Package Installer do GoldHEN lista (plano B se a instalação pelo app
     // falhar). O download vai para .part e só ganha o nome final depois do cabeçalho conferido.
+#ifdef LUME_LINUX
+    char v[32];
+    if (leVersao(ATUALIZA_DIR "/pronto", v, sizeof v) && !strcmp(v, version)) { updateState.ready = updateState.prompted = updateState.installed = 1; updateSetNote("Instalada: reinicie o Bartop"); return; }
+    if (leVersao(ATUALIZA_DIR "/voltou", v, sizeof v) && !strcmp(v, version) && !updateManual) updateState.prompted = 1;   // já falhou aqui: só se a pessoa pedir
+    for (const char* p = version; *p; p++) if ((*p < '0' || *p > '9') && *p != '.') { updateState.failed = 1; updateSetNote("Versão publicada inválida"); return; }
+    mkdir(ATUALIZA_DIR, 0755);
+    snprintf(updateState.path, sizeof updateState.path, ATUALIZA_DIR "/lume-bartop-%s.tar.xz", version);
+#else
     snprintf(updateState.path, sizeof updateState.path, "%s/Lume-Games-PS4-update-%s.pkg", pkgDir, version);
+#endif
     for (int attempt = 0; ; attempt++) {
         if (fileExists(updateState.path)) {
-            char got[65] = ""; long long gotSize = 0; char gotCid[40] = ""; uint64_t headerSize = 0;
+            char got[65] = ""; long long gotSize = 0;
             updateSetNote("Conferindo a atualização…");
-            bool valid = sha256File(updateState.path, got, &gotSize) && readPkgHeader(updateState.path, gotCid, &headerSize) && !strcmp(gotCid, UPDATE_CONTENT_ID) && gotSize == expectedSize && !strcasecmp(got, sha);
+            bool valid = sha256File(updateState.path, got, &gotSize) && updateArquivoOk(updateState.path) && gotSize == expectedSize && !strcasecmp(got, sha);
             if (valid) { updateState.size = gotSize; updateState.isPatch = pkgContentType(updateState.path) == 0x1E; updateState.ready = 1; updateSetNote("Atualização baixada e conferida"); return; }
             remove(updateState.path);
             if (attempt >= 2) { updateState.failed = 1; updateSetNote("A atualização baixada não passou na conferência (SHA-256)"); return; }
@@ -1521,9 +1589,9 @@ static void updateRun() {
         snprintf(updateDl.file, sizeof updateDl.file, "Lume-Games-PS4-update-%s.pkg", version); snprintf(updateDl.url, sizeof updateDl.url, "%s", url);
         updateDl.total = expectedSize;
         char why[220] = ""; updateState.downloading = 1; updateSetNote("Baixando a atualização…");
-        int result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why);
+        int result = updateBaixar(url, updateState.path, &updateDl, why, sizeof why);
         // queda de rede (3): o .part fica e a próxima tentativa continua de onde parou (Range)
-        for (int k = 0; result == 3 && k < 20; k++) { SDL_Delay(2000u * (uint32_t)(k < 7 ? k + 1 : 7)); why[0] = 0; result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why); }
+        for (int k = 0; result == 3 && k < 20; k++) { SDL_Delay(2000u * (uint32_t)(k < 7 ? k + 1 : 7)); why[0] = 0; result = updateBaixar(url, updateState.path, &updateDl, why, sizeof why); }
         updateState.downloading = 0;
         if (result != 0) { updateState.failed = 1; updateSetNote(why[0] ? why : "Falha ao baixar a atualização"); return; }
         updateState.isPatch = pkgContentType(updateState.path) == 0x1E;
@@ -1544,6 +1612,52 @@ static bool startUpdateThread(bool manual = false) {
     return updateThread != nullptr;
 }
 
+#ifdef LUME_LINUX
+// Bartop: abre o sistema novo numa pasta separada (nada em uso muda) e pede para reiniciar. Quem troca o sistema é o
+// lume-atualizacao, no começo do boot; se o Lume novo não ficar aberto, ele volta sozinho para o anterior.
+static void presentRaw();
+static volatile int instalaFim = 0;   // 1 deu certo, -1 falhou
+static int instalaMain(void*) {
+    char cmd[420]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-atualizacao preparar '%s' %s >> /data/lume-atualizacao.log 2>&1", updateState.path, updateState.version);
+    instalaFim = system(cmd) == 0 ? 1 : -1; return 0;
+}
+static void updateInstall() {
+    if (updateState.installed) {   // "Reiniciar agora"
+        printf("[lume] atualizacao: reiniciando para instalar\n");
+        lume_draw_loading("Reiniciando o Bartop", "A versão nova entra agora. Não desligue."); presentRaw();
+        if (system("(sleep 1; reboot) > /dev/null 2>&1 &") != 0) printf("[lume] reboot falhou\n");
+        lume_linux_sair();
+    }
+    if (!updateState.ready) { lume_toast("A atualização ainda não foi baixada"); return; }
+    if (updateState.installing) { lume_toast("A atualização já está sendo instalada"); return; }
+    instalaFim = 0; updateState.installing = 1; updateSetNote("Instalando a atualização…");
+    SDL_Thread* t = SDL_CreateThread(instalaMain, "lume-instala", nullptr);
+    if (!t) { updateState.installing = 0; lume_toast("Não consegui começar a instalação"); return; }
+    SDL_DetachThread(t);
+    lume_toast("Instalando. Pode continuar usando o Lume; ele avisa quando terminar.");
+}
+static void updatePollInstall() {
+    if (updateState.installing && instalaFim) {
+        updateState.installing = 0;
+        if (instalaFim > 0) { updateState.installed = 1; updateSetNote("Instalada: reinicie o Bartop"); lume_update_restart_prompt(updateState.version); }
+        else { updateState.ready = 0; updateState.failed = 1; updateState.notified = 1; updateSetNote("Não consegui instalar a atualização"); lume_toast("Não consegui instalar a atualização. O Bartop continua como estava."); }
+    }
+    // o Lume ficou 20 s de pé depois de uma atualização: ela vale, e o sistema anterior sai do disco
+    static bool visto = false; static uint32_t consulta = 0; uint32_t agora = SDL_GetTicks();
+    if (!visto && agora > 20000) {
+        visto = true; char v[32], m[200];
+        if (leVersao(ATUALIZA_DIR "/conferir", v, sizeof v)) {
+            if (system("/usr/bin/lume-atualizacao confirmar >> /data/lume-atualizacao.log 2>&1 &") != 0) printf("[lume] confirmar a atualizacao falhou\n");
+            snprintf(m, sizeof m, "Bartop atualizado para a versão %s", v); lume_toast(m); printf("[lume] atualizacao %s confirmada\n", v);
+        } else if (leVersao(ATUALIZA_DIR "/voltou", v, sizeof v) && !fileExists(ATUALIZA_DIR "/voltou.visto")) {
+            writeFileAtomic(ATUALIZA_DIR "/voltou.visto", v, (int)strlen(v));
+            snprintf(m, sizeof m, "A versão %s não abriu direito. O Bartop voltou para a anterior.", v); lume_toast(m);
+        }
+    }
+    // fica ligado por dias: procura de novo a cada 6 horas
+    if (agora - consulta > 6u * 3600u * 1000u) { consulta = agora; if (updateState.done && !updateState.ready && !updateState.installing) startUpdateThread(); }
+}
+#else
 static bool updateViaAiu = false, updateSawBusy = false; static uint32_t updateSince = 0;
 // Instala o PKG da atualização já baixado e conferido (a pessoa confirmou em "Instalar agora").
 static void updateInstall() {
@@ -1623,9 +1737,15 @@ static void updatePollInstall() {
     if (pr.length > 0) updateState.installPct = (int)(pr.transferred * 100 / pr.length);
 }
 
+#endif
+
 // Texto da linha "Atualizações do Lume" em Configurações.
 static void updateRowText(char* out, int n) {
     UpdateState& u = updateState;
+#ifdef LUME_LINUX
+    if (u.installed) { snprintf(out, n, "%s instalada: Cruz reinicia", u.version); return; }
+    if (u.installing) { snprintf(out, n, "Instalando %s…", u.version); return; }
+#endif
     if (u.installed) snprintf(out, n, "Instalada: feche e abra o Lume");
     else if (u.installing) snprintf(out, n, "Instalando %s: %d%%", u.version, u.installPct);
     else if (u.ready) snprintf(out, n, "%s pronta: Cruz instala", u.version);
@@ -1635,7 +1755,7 @@ static void updateRowText(char* out, int n) {
     }
     else if (u.checking || (!u.done && !u.failed && !u.current)) snprintf(out, n, "Procurando…");
     else if (u.failed) snprintf(out, n, "Não deu certo: Cruz tenta de novo");
-    else if (u.current) snprintf(out, n, "Em dia (%s)", VERSION);
+    else if (u.current) snprintf(out, n, "Em dia (%s)", updateVersaoAtual());
     else snprintf(out, n, "Cruz procura agora");
 }
 
@@ -1809,38 +1929,68 @@ static int romAcceptsCb(const char* name, void* u) { return lume_retro_sys_accep
 static bool extIs(const char* p, const char* e) { const char* d = strrchr(p, '.'); return d && !strcasecmp(d + 1, e); }
 // Depois de baixar: extrai o .zip quando precisa (ou sempre / nunca, pela configuração). Atualiza d->file
 // com o arquivo principal (o que a biblioteca mostra) e escreve o resultado em note.
-static void romFinish(Dl* d, int sys, char* note, int noteLen) {
+// false = baixou, mas o emulador não vai abrir (note diz por quê).
+struct RomExtrai { Dl* d; int sys; };
+static int romAceita7z(const char* name, void* u) { return lume_retro_sys_accepts(((RomExtrai*)u)->sys, name); }
+static void romProgresso7z(long long done, long long total, const char*, void* u) {
+    Dl* d = ((RomExtrai*)u)->d;
+    SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Extraindo o .7z (%d%%)", total > 0 ? (int)(done * 100 / total) : 0); d->changed = true; SDL_UnlockMutex(dlMtx);
+}
+static bool romFinish(Dl* d, int sys, char* note, int noteLen) {
     char path[400]; snprintf(path, sizeof path, "%s", d->file);
     int policy = lume_setting("zip_rom"); // 0 só quando precisar, 1 sempre, 2 nunca
-    bool zip = extIs(path, "zip"), arcade = lume_retro_sys_is_arcade(sys) != 0;
-    if (zip && !arcade && policy != 2 && (policy == 1 || !lume_retro_sys_accepts(sys, path))) {
-        SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o .zip\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
-        char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - 4] = 0; // pasta com o nome do .zip
+    int destino = lume_rom_destino(path, lume_retro_sys_accepts(sys, path), lume_retro_sys_is_arcade(sys), policy);
+    if (destino == LUME_ROM_ZIP || destino == LUME_ROM_7Z) {
+        const char* tipo = destino == LUME_ROM_7Z ? ".7z" : ".zip";
+        SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o %s\xE2\x80\xA6", tipo); d->changed = true; SDL_UnlockMutex(dlMtx);
+        char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - strlen(tipo)] = 0; // pasta com o nome do .zip/.7z
         char mainF[700] = "", why[300] = "";
-        int n = lume_unzip_all(path, dir, romAcceptsCb, &sys, mainF, sizeof mainF, why, sizeof why, &d->cancel);
+        int n;
+        if (destino == LUME_ROM_7Z) {
+            RomExtrai u = {d, sys}; LumeExtrair op; memset(&op, 0, sizeof op);
+            op.accepts = romAceita7z; op.progress = romProgresso7z; op.user = &u; op.cancel = &d->cancel;
+            n = lume_7z_all(path, dir, &op, mainF, sizeof mainF, why, sizeof why);
+        } else n = lume_unzip_all(path, dir, romAcceptsCb, &sys, mainF, sizeof mainF, why, sizeof why, &d->cancel);
         if (n > 0) {
             remove(path);
             SDL_LockMutex(dlMtx); snprintf(d->file, sizeof d->file, "%s", mainF[0] ? mainF : dir); SDL_UnlockMutex(dlMtx);
             if (mainF[0]) snprintf(note, noteLen, "Pronto: %s", mainF);
             else snprintf(note, noteLen, "Extraído em %s, mas nenhum arquivo que este emulador abre", dir);
             printf("[lume] rom: %d arquivos extraidos em %s\n", n, dir);
+            return mainF[0] != 0;
         } else {
             // Falha na extração não pode destruir um parcial existente dentro
             // da pasta de destino; preserve qualquer .part para retomada.
             removeTreeKeepParts(dir);
-            snprintf(note, noteLen, "Baixado, mas não extraiu: %s. O .zip ficou em %s", why, path);
+            snprintf(note, noteLen, "Baixado, mas não extraiu: %s. O %s ficou em %s", why, tipo, path);
         }
-        return;
+        return false;
     }
-    if (extIs(path, "7z") && !lume_retro_sys_accepts(sys, path)) { snprintf(note, noteLen, "Baixado em %s. Este emulador não abre .7z: extraia no PC.", path); return; }
+    if (destino == LUME_ROM_NAO_ABRE) {
+        const char* e = strrchr(path, '.'); if (!e || strchr(e, '/')) e = "sem extensão";
+        snprintf(note, noteLen, "Baixado, mas este emulador não abre arquivo %s. Ficou em %s", e, path); return false;
+    }
     snprintf(note, noteLen, "Pronto: %s", path);
+    return true;
 }
 
-static int romWorker(void*) {
+// ROM com link de torrent: baixa e leva os arquivos para a pasta do console (d->file passa a ser o que abre o jogo).
+static int downloadRomTorrent(const char* src, const char* dir, int sys, Dl* d, char* why, int whyLen) {
+    char root[600] = "", jogo[sizeof d->file] = "";
+    int r = downloadTorrent(src, d, why, whyLen, nullptr, 0, root, sizeof root);
+    if (r != 0) return r;
+    if (const char* e = lume_rom_guardar(root, dir, romAcceptsCb, &sys, jogo, sizeof jogo)) { snprintf(why, whyLen, "Torrent baixado, mas %s (ficou em %s)", e, root); return 2; }
+    SDL_LockMutex(dlMtx); snprintf(d->file, sizeof d->file, "%s", jogo); d->changed = true; SDL_UnlockMutex(dlMtx);
+    return 0;
+}
+
+// Duas threads: uma para links comuns e outra para torrents (um torrent sem ninguém enviando não segura os outros).
+static const char* romUrl(const Dl& d) { return d.url[0] ? d.url : lume_game_pkg_url(d.game); }
+static int romWorker(void* soTorrent) {
     for (;;) {
         Dl* next = nullptr;
         SDL_LockMutex(dlMtx);
-        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i])) next = &dls[i];
+        for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i]) && (lume_rom_fonte(romUrl(dls[i])) == LUME_FONTE_TORRENT) == (soTorrent != nullptr)) next = &dls[i];
         if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; memset(&next->sw, 0, sizeof next->sw); snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
         SDL_UnlockMutex(dlMtx);
         if (!next) { SDL_Delay(400); continue; }
@@ -1851,9 +2001,13 @@ static int romWorker(void*) {
         char part[420]; snprintf(part, sizeof part, "%s.part", path);
         int result = 3; char why[300] = "";
         if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] rom ja estava no PS4: %s\n", path); }
+        else if (lume_rom_fonte(romUrl(*next)) == LUME_FONTE_INVALIDA) { snprintf(why, sizeof why, "O Lume não sabe baixar o link deste item"); result = 2; }
         else if (!httpInit()) snprintf(why, sizeof why, "A rede do PS4 não iniciou (veja o log)");
-        else {
-            const char* listed = next->url[0] ? next->url : lume_game_pkg_url(game);
+        else if (soTorrent) {
+            if (fileSize(part) == 0) remove(part);   // sobra de quando o torrent era tratado como link comum
+            result = downloadRomTorrent(romUrl(*next), dir, sys, next, why, sizeof why);
+        } else {
+            const char* listed = romUrl(*next);
             char relayUrl[1600] = "", relayHeaders[1400] = "";
             bool relay = lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             const char* source = relay ? relayUrl : listed;
@@ -1882,7 +2036,7 @@ static int romWorker(void*) {
             }
         }
         char note[300] = "";
-        if (result == 0 && !next->cancel) romFinish(next, sys, note, sizeof note);
+        if (result == 0 && !next->cancel && !romFinish(next, sys, note, sizeof note)) { result = 2; snprintf(why, sizeof why, "%s", note); }
         if (result == 1 || next->cancel) remove(part);   // 2.4.2: cancelar apaga o parcial
         SDL_LockMutex(dlMtx);
         if (result == 1 || next->cancel) next->removed = true;
@@ -2308,22 +2462,43 @@ static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
 }
 // ---- 2.4.1: pacote de capas embutido (assets/misc/capas.pak, gerado pelo modo dono do Lume desktop).
 // Formato LCP1 em lume_capas.h. As capas do pacote já vêm em 120x160, então entram como pôster, sem reduzir.
+#ifdef LUME_LINUX   // Bartop: baixado por capasBaixar; o novo só entra ao abrir, porque o índice na memória é o do antigo
+#define CAPAS_PAK    DATA_DIR "/capas.pak"
+#define CAPAS_NOVO   DATA_DIR "/capas-novo.pak"
+#define CAPAS_DONO   DATA_DIR "/capas-dono.pak"
+#define CAPAS_MARCA  DATA_DIR "/capas-versao.txt"
+#define CAPAS_API    "https://api.github.com/repos/contatorockscoffee-arch/lume-games/releases/tags/capas"
+#define CAPAS_URL    "https://github.com/contatorockscoffee-arch/lume-games/releases/download/capas/capas.pak"
+#else
 #define CAPAS_PAK ASSETS "misc/capas.pak"
-static uint8_t* capasTab = nullptr; static uint32_t capasCount = 0;
-static void loadCapasIndex() {
-    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return;
+#endif
+static LumeCapaFalhas capaFalhas;   // protegido por mtx
+static LumeCapasPacote capasPacs[] = {
+#ifdef LUME_LINUX
+    {CAPAS_DONO, nullptr, 0},
+#endif
+    {CAPAS_PAK, nullptr, 0},
+};
+static const int CAPAS_N = (int)(sizeof capasPacs / sizeof *capasPacs);
+static void loadCapasPacote(LumeCapasPacote& p) {
+    FILE* f = fopen(p.arquivo, "rb"); if (!f) return;
     uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
     if (n > 0) {
-        capasTab = (uint8_t*)malloc((size_t)n * 16);
-        if (capasTab && fread(capasTab, 16, (size_t)n, f) == (size_t)n) capasCount = (uint32_t)n; else { free(capasTab); capasTab = nullptr; }
+        p.tab = (uint8_t*)malloc((size_t)n * 16);
+        if (p.tab && fread(p.tab, 16, (size_t)n, f) == (size_t)n) p.n = (uint32_t)n; else { free(p.tab); p.tab = nullptr; }
     }
     fclose(f);
-    printf("[lume] pacote de capas: %u capas\n", capasCount);
+    printf("[lume] pacote de capas %s: %s\n", p.arquivo, p.tab ? "aberto" : "invalido");
 }
-static bool capasLookup(uint64_t h, uint32_t* off, uint32_t* size) { return h && capasTab && lume_capas_find(capasTab, capasCount, h, off, size); }
+static void loadCapasIndex() {
+#ifdef LUME_LINUX
+    if (fileExists(CAPAS_NOVO)) rename(CAPAS_NOVO, CAPAS_PAK);
+#endif
+    for (int i = 0; i < CAPAS_N; i++) loadCapasPacote(capasPacs[i]);
+}
 // Chaves do item: até duas pelo título e pelo nome do arquivo; a terceira é o endereço da capa no catálogo. Roda no laço principal.
 static int capasKeys(int g, uint64_t out[3]) {
-    out[0] = out[1] = 0; out[2] = lume_capas_hash_url(lume_cover_url(g)); if (!capasTab) return 0;
+    out[0] = out[1] = 0; out[2] = lume_capas_hash_url(lume_cover_url(g));
     char key[256]; int n = 0;
     if (lume_game_is_rom(g) || lume_game_is_romdl(g)) {
         const char* con = lume_sys_folder(lume_game_sys(g)); if (!con || !*con) return 0;
@@ -2343,13 +2518,13 @@ static int capasKeys(int g, uint64_t out[3]) {
     }
     return n;
 }
-static bool capasHas(int g) { uint64_t k[3]; capasKeys(g, k); uint32_t o, s; return capasLookup(k[0], &o, &s) || capasLookup(k[1], &o, &s) || capasLookup(k[2], &o, &s); }
-static bool capasHasUrl(const char* url) { uint32_t o, s; return capasLookup(lume_capas_hash_url(url), &o, &s); }
+static bool capasHas(int g) { uint64_t k[3]; capasKeys(g, k); uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
+static bool capasHasUrl(const char* url) { uint64_t k[3] = {0, 0, lume_capas_hash_url(url)}; uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
 static bool capasRead(const DecReq& r, DecRes& res) {
     uint32_t off = 0, size = 0;
-    if (!capasLookup(r.bk[0], &off, &size) && !capasLookup(r.bk[1], &off, &size) && !capasLookup(r.bk[2], &off, &size)) return false;
+    int p = lume_capas_escolhe(capasPacs, CAPAS_N, r.bk, &off, &size); if (p < 0) return false;
     if (size < 16 || size > (4u << 20)) return false;
-    FILE* f = fopen(CAPAS_PAK, "rb"); if (!f) return false;
+    FILE* f = fopen(capasPacs[p].arquivo, "rb"); if (!f) return false;
     uint8_t* blob = (uint8_t*)malloc(size); bool ok = blob && fseek(f, (long)off, SEEK_SET) == 0 && fread(blob, 1, size, f) == size;
     fclose(f);
     int w = 0, h = 0; uint8_t* px = ok ? lume_png_decode(blob, (int)size, &w, &h) : nullptr; free(blob);
@@ -2365,9 +2540,9 @@ static bool capasRead(const DecReq& r, DecRes& res) {
 }
 static void decodeOne(const DecReq& r, DecRes& res) {
     memset(&res, 0, sizeof res); res.game = r.game; memcpy(res.key, r.key, sizeof res.key);
+    if (capasRead(r, res)) return;   // o pacote vence o download, e também a miniatura guardada antes de ele chegar
     res.poster = readMini(r.key, &res.w, &res.h);
     if (res.poster) return;
-    if (capasRead(r, res)) return;   // o pacote vence o download: a capa já vem com o app
     char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", r.key);
     int len = 0; char* data = readFile(path, &len);
     if (!data) { res.missing = true; return; }
@@ -2478,8 +2653,16 @@ static void pumpCovers(int maxApply) {
         if (r.missing) {
             if (g < DEC_CAP) decMissAt[g] = SDL_GetTicks() | 1;
             const char* url = lume_cover_url(g);
-            if (r.estragada && url && url[0]) capaNaoAnota(url);   // baixou inteira e não abre: antes baixava de novo toda vez que aparecia
-            if (url && url[0]) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
+            auto falhouAgora = [](const char* u) { SDL_LockMutex(mtx); bool f = lume_capa_espera(&capaFalhas, urlHash(u), SDL_GetTicks()) != 0; SDL_UnlockMutex(mtx); return f || (u[0] && capaNaoExiste(u)); };
+            bool estragada = r.estragada;   // baixou inteira e não abre: antes baixava de novo toda vez que aparecia
+            if (estragada && url && url[0] && !capaNaoExiste(url)) { capaNaoAnota(url); estragada = false; }
+            bool espera = url && falhouAgora(url);
+#ifdef LUME_LINUX
+            // Loja: sem capa na lista, ou a da lista não abriu, procura pelo nome
+            char achada[700];
+            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; if (estragada && url[0]) capaNaoAnota(url); espera = falhouAgora(url); }
+#endif
+            if (url && url[0] && !espera) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
             continue;
         }
         if (lume_game_has_cover(g) || !lume_cover_wanted(g)) { freeDecRes(r); continue; } // saiu da tela enquanto lia
@@ -2554,6 +2737,64 @@ static bool looksLikeImage(const uint8_t* d, int n) {
     return false;
 }
 
+// Baixa as listas oficiais da versão `servidor` e grava a marca. true = chegaram todas.
+// capas: já põe na fila as capas dos itens novos.
+static bool oficialBaixar(int servidor, bool capas) {
+    int ok = 0;
+    for (int i = 0; i < LUME_OFICIAL_N; i++) {
+        char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
+        int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
+        if (!json || json[0] != '{') { free(json); continue; }
+        char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
+        char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
+        int oldLen = 0; char* old = readFile(path, &oldLen);
+        if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
+        free(old);
+        if (capas) lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
+        free(json); ok++;
+    }
+    // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
+    if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); }
+    printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
+    return ok == LUME_OFICIAL_N;
+}
+static int oficialGuardada() {   // versão da marca (0 = nenhuma)
+    int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
+    int v = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); return v < 0 ? 0 : v;
+}
+#ifdef LUME_LINUX
+// Bartop: fica sempre ligado, então pergunta ao servidor a cada 5 minutos se o dono publicou algo no desktop.
+static int oficialNaTela = 0;                 // versão que esta abertura carregou
+static volatile int capasNovas = 0;           // pacote de capas novo no disco: reabre, como na lista nova
+static bool capasBaixar() {
+    int len = 0; char* api = (char*)httpGet(CAPAS_API, &len, 1024 * 1024); if (!api) return false;
+    api = (char*)realloc(api, (size_t)len + 1); if (!api) return false;
+    api[len] = 0; char novo[100]; bool achou = lume_capas_digest(api, novo, sizeof novo); free(api);
+    if (!achou) return false;
+    int ml = 0; char* tem = readFile(CAPAS_MARCA, &ml);
+    bool igual = tem && ml == (int)strlen(novo) && !memcmp(tem, novo, (size_t)ml) && (fileExists(CAPAS_PAK) || fileExists(CAPAS_NOVO)); free(tem);
+    if (igual) return true;
+    uint8_t* pak = httpGet(CAPAS_URL, &len, 512 * 1024 * 1024);
+    bool ok = lume_capas_inteiro(pak, len) && writeFileAtomic(CAPAS_NOVO, pak, len) && writeFileAtomic(CAPAS_MARCA, novo, (int)strlen(novo));
+    free(pak); printf("[lume] pacote de capas novo: %s\n", ok ? "baixado" : "falhou");
+    if (ok) capasNovas = 1;
+    return ok;
+}
+static int oficialVigia(void*) {
+    uint32_t capasEm = 0; bool capasOk = false;   // ao abrir (repete até conseguir) e depois a cada 6 horas
+    for (;;) {
+        while (coverPaused) SDL_Delay(1000);
+        if ((!capasOk || SDL_GetTicks() - capasEm > 6u * 3600u * 1000u) && httpInit()) { capasOk = capasBaixar(); capasEm = SDL_GetTicks(); }
+        SDL_Delay(5 * 60 * 1000);
+        while (coverPaused) SDL_Delay(1000);   // jogo aberto: a rede e o processador ficam para o emulador
+        if (!httpInit()) continue;
+        int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
+        int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
+        if (servidor > 0 && servidor != oficialGuardada()) oficialBaixar(servidor, false);   // as capas vêm ao reabrir
+    }
+    return 0;
+}
+#endif
 static int workerMain(void*) {
     setStatus("Conectando à internet\xE2\x80\xA6");
     if (!httpInit()) { wNetFail = 1; setStatus("Sem conexão com a internet"); wFinished = 1; return 0; }
@@ -2565,30 +2806,14 @@ static int workerMain(void*) {
     // 2.4.9: catálogo oficial (publicado pelo dono no desktop). Vale na próxima abertura, como as outras listas.
     bool oficial = false;
     if (!coversOnly) {
-        int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
-        int guardada = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); if (guardada < 0) guardada = 0;
+        int guardada = oficialGuardada();
         int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
         int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
         int acao = lume_oficial_decide(servidor, guardada);
         if (acao == 2) { remove(CATALOGO_OFICIAL_MARCA); printf("[lume] catalogo oficial: nada publicado, listas de antes\n"); }
         if (acao == 1) {
             setStatus("Atualizando o catálogo do Lume\xE2\x80\xA6");
-            int ok = 0;
-            for (int i = 0; i < LUME_OFICIAL_N; i++) {
-                char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
-                int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
-                if (!json || json[0] != '{') { free(json); continue; }
-                char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
-                char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
-                int oldLen = 0; char* old = readFile(path, &oldLen);
-                if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
-                free(old);
-                lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
-                free(json); ok++;
-            }
-            // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
-            if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); oficial = true; feedsOk = 1; }
-            printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
+            if (oficialBaixar(servidor, true)) { oficial = true; feedsOk = 1; }
         }
         if (!oficial && guardada > 0 && acao != 2) oficial = true;   // sem resposta ou lista faltando: fica o oficial guardado
     }
@@ -2658,7 +2883,7 @@ static int workerMain(void*) {
         SDL_LockMutex(mtx);
         // jobs[i].game (não a cópia): o item pode ter saído do catálogo enquanto baixava (forgetCoverJobs)
         if (ok) { wDone++; if (i < nJobs && jobs[i].game >= 0 && nReady < 8192) readyQ[nReady++] = jobs[i].game; }
-        else { wDone++; wFailed++; }
+        else { wDone++; wFailed++; lume_capa_falhou(&capaFalhas, urlHash(j.url), SDL_GetTicks()); }
         if (!ok && feedsOk == 0 && wFailed >= 3 && wFailed == wDone) wNetFail = 1;
         SDL_UnlockMutex(mtx);
     }
@@ -2694,8 +2919,10 @@ static int padHandle = -1, curDir = -1;
 static uint32_t prevButtons = 0;
 static SDL_Joystick* sdlPad = nullptr; static bool sdlHasHat = false;
 
+static uint32_t ultimoToque = 0;   // último botão apertado ou solto
 static void setDirection(int dir) {
     if (dir == curDir) return;
+    ultimoToque = SDL_GetTicks();
     if (curDir >= 0) lume_button(DIRS[curDir], 0);
     if (dir >= 0) lume_button(DIRS[dir], 1);
     curDir = dir;
@@ -2722,7 +2949,7 @@ static void padPoll() {
         {ORBIS_PAD_BUTTON_TRIANGLE, LB_TRIANGLE}, {ORBIS_PAD_BUTTON_L1, LB_L1}, {ORBIS_PAD_BUTTON_R1, LB_R1}, {ORBIS_PAD_BUTTON_OPTIONS, LB_OPTIONS},
         {ORBIS_PAD_BUTTON_L2, LB_L2}, {ORBIS_PAD_BUTTON_R2, LB_R2}};
     for (unsigned i = 0; i < sizeof(MAP) / sizeof(MAP[0]); i++)
-        if ((b ^ prevButtons) & MAP[i].mask) lume_button(MAP[i].lb, (b & MAP[i].mask) ? 1 : 0);
+        if ((b ^ prevButtons) & MAP[i].mask) ultimoToque = SDL_GetTicks(), lume_button(MAP[i].lb, (b & MAP[i].mask) ? 1 : 0);
     prevButtons = b;
     // Uma direção por vez: o direcional manda; o analógico só vale com o direcional solto.
     int dir = -1;
@@ -2747,7 +2974,7 @@ static int sdlMapButton(int b) {
 static void sdlPadEvent(const SDL_Event& e) {
     if (e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) {
         int b = sdlMapButton(e.jbutton.button);
-        if (b >= 0) lume_button(b, e.type == SDL_JOYBUTTONDOWN);
+        if (b >= 0) ultimoToque = SDL_GetTicks(), lume_button(b, e.type == SDL_JOYBUTTONDOWN);
         else if (!sdlHasHat && e.jbutton.button >= 11 && e.jbutton.button <= 14) {
             // sem hat: usa os botões 11..14 como direcional, um por vez
             int dir = e.jbutton.button - 11;
@@ -2766,9 +2993,42 @@ static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw() {
     SDL_Surface* ws = SDL_GetWindowSurface(window);
+#ifdef LUME_LINUX
+    // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
+    if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
+    if (ws && ws->format->BytesPerPixel == 4 && ws->format->Rmask == 0x00FF0000) lume_remoto_quadro(ws->pixels, ws->w, ws->h, ws->pitch, ws->w, ws->h, 0, 0, ws->w, ws->h, 1);
+    else lume_remoto_quadro(frame->pixels, frame->w, frame->h, frame->pitch, frame->w, frame->h, 0, 0, frame->w, frame->h, 1);
+    // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
+    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
+#else
     if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
+#endif
 }
 static void present() { lume_render(); presentRaw(); }
+#ifdef LUME_LINUX
+// Configurações do Bartop: som (P2/HDMI), resolução e formato do menu. O que está em uso na tela e no som
+// (lido do settings.txt na abertura); -1 = nunca escolhido (= padrão 0).
+static int linuxAplicado[3] = {-1, -1, -1};
+// Chamado depois de gravar o settings.txt. Som: roda o lume-audio (se a saída não existe, volta a escolha).
+// Qualquer mudança reabre o Lume (o S95lume abre de novo em 3 s) para o som e a tela valerem.
+static void lume_linux_aplicar() {
+    lume_remoto_ligar(lume_setting("remoto"));
+    int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
+    int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
+    bool reabrir = res != resAntes || fmt != fmtAntes;
+    if (som != somAntes) {
+        char cmd[80]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-audio %s >> /data/lume.log 2>&1", som ? "hdmi" : "p2");
+        if (system(cmd) != 0) {
+            lume_setting_set("som", somAntes);   // grava de novo a escolha antiga no próximo quadro
+            lume_toast(som ? "Não achei som HDMI neste Bartop (a placa de vídeo precisa estar ligada na TV)" : "Não achei a saída P2 da placa-mãe");
+        } else reabrir = true;
+    }
+    if (!reabrir) return;
+    lume_draw_loading("Aplicando a configuração", "O Lume reabre em instantes");
+    presentRaw(); SDL_Delay(400);
+    lume_linux_sair();
+}
+#endif
 
 // Configurações > Conta Lume e nuvem de saves (row: 0 conta, 1 sincronizar, 2 copiar para o pendrive).
 #define ACCT_SKIP "/data/lume-retro/conta-nao-perguntar.txt"   // existe = não mostrar o convite ao abrir
@@ -2978,7 +3238,16 @@ int main(int, char**) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
+#ifdef LUME_LINUX
+    // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
+    { int len = 0; char* st = readFile(SETTINGS_FILE, &len);
+      int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
+      linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar; free(st);
+      window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
+    lume_queda_instalar();
+#else
     window = SDL_CreateWindow("Lume", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, FRAME_WIDTH, FRAME_HEIGHT, 0);
+#endif
     if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
     mtx = SDL_CreateMutex();
 
@@ -3030,6 +3299,9 @@ int main(int, char**) {
     lume_begin_catalog();
     int versaoOficial = 0;
     { int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml); if (marca) { versaoOficial = lume_oficial_versao(marca, ml); free(marca); } }
+#ifdef LUME_LINUX
+    oficialNaTela = versaoOficial > 0 ? versaoOficial : 0;
+#endif
     if (versaoOficial > 0) {
         for (int i = 0; i < LUME_OFICIAL_N; i++) {
             char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
@@ -3121,10 +3393,19 @@ int main(int, char**) {
     if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
 #if !LUME_CLEAN_BUILD
     if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
+    if (!SDL_CreateThread(romWorker, "lume-rom-bt", (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
 #endif
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
+#ifdef LUME_LINUX
+    leVersao("/etc/lume-versao", bartopVersao, sizeof bartopVersao); if (!bartopVersao[0]) snprintf(bartopVersao, sizeof bartopVersao, "0.0.0");
+    lume_bartop_version(bartopVersao); printf("[lume] Bartop %s\n", bartopVersao);
+#endif
     startUpdateThread();
+#ifdef LUME_LINUX
+    lume_remoto_iniciar("/data/lume-retro/remoto.txt", bartopVersao, LUME_REMOTO_PORTA); lume_remoto_ligar(lume_setting("remoto"));
+    if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
+#endif
     uint32_t lastSave = SDL_GetTicks();
 
     uint32_t last = SDL_GetTicks();
@@ -3145,6 +3426,10 @@ int main(int, char**) {
     for (;;) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+#ifdef LUME_LINUX
+            // killall lume (SIGTERM, ex.: S95lume stop): fecha de verdade, senão o S95lume abre um segundo Lume
+            if (lume_linux_pedido_fechar(&e)) { printf("[lume] pedido para fechar (SIGTERM)\n"); lume_linux_sair(); }
+#endif
             if (e.type == SDL_JOYDEVICEADDED && padHandle < 0 && !sdlPad) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
             if (padHandle < 0) sdlPadEvent(e);
         }
@@ -3180,10 +3465,24 @@ int main(int, char**) {
         }
         lume_sync_state(mode, done, total, failed, status);
 
+#ifdef LUME_LINUX
+        // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
+        if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
+        {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
+            char t[120], cod[8]; int tem = lume_remoto_pedido(t, sizeof t, cod); lume_remote_prompt(tem ? t : nullptr, tem ? cod : "");
+            if (lume_remoto_aviso(t, sizeof t)) lume_toast(t);
+        }
+#endif
         // pedidos da interface (baixar, cancelar, instalar, excluir PKG...) e estado dos downloads
         int game = -1, act;
         bool played = false;
         while ((act = lume_take_action(&game)) != LUME_ACT_NONE) {
+            if (act == LUME_ACT_COMM) {   // Comunidade (Bartop): a rede roda em lume_comunidade.cpp
+                if (game == 1) lume_comm_send(lume_comm_ui_room_open(), lume_comm_ui_text());
+                else if (game == 2) lume_comm_accept_rules();
+                lume_comm_refresh();
+                continue;
+            }
             if (act == LUME_ACT_PLAY && !lume_game_is_rom(game) && lume_game_is_romdl(game)) { // ROM baixada pela fila
                 int g2 = libGameForRomDl(game);
                 // biblioteca sob demanda: o console da ROM pode não estar carregado; carrega só ele
@@ -3221,6 +3520,10 @@ int main(int, char**) {
                 lume_toast("Conecte ou crie sua conta Lume para baixar");
             }
             else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
+#ifdef LUME_LINUX
+            else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
+            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
+#endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
                 if (updateState.installed) lume_toast("A versão nova já foi instalada. Feche o Lume e abra de novo.");
                 else if (updateState.ready && !updateState.installing) lume_update_prompt(updateState.version, updateState.notes);
@@ -3232,7 +3535,28 @@ int main(int, char**) {
             else if (act == LUME_ACT_PAIR_CANCEL) { lume_cloud_pair_cancel(); pairing = false; }
             else handleAction(act, game);
         }
-        if (played) last = SDL_GetTicks();
+        if (played) last = ultimoToque = SDL_GetTicks();
+#ifdef LUME_LINUX
+        {   // lista nova publicada pelo dono (baixada na abertura ou pelo oficialVigia): reabre com tudo parado
+            static uint32_t proxima = 0; uint32_t agora = SDL_GetTicks();
+            if (agora >= proxima) {
+                proxima = agora + 5000;
+                int ocupado = pairing || mode == 1 || lume_cloud_busy() || updateState.downloading || updateState.installing;
+                SDL_LockMutex(dlMtx);
+                for (int i = 0; i < nDl; i++) if (!dls[i].removed && (dls[i].state == LUME_DL_DOWNLOADING || dls[i].state == LUME_DL_QUEUED || dls[i].state == LUME_DL_INSTALLING)) ocupado = 1;
+                SDL_UnlockMutex(dlMtx);
+                int baixada = oficialGuardada();
+                // capas novas: mesma regra (parado e nada baixando), comparando 0 com 1
+                bool capas = lume_oficial_reabrir(0, capasNovas, agora - ultimoToque, ocupado) != 0;
+                if (capas || lume_oficial_reabrir(oficialNaTela, baixada, agora - ultimoToque, ocupado)) {
+                    printf("[lume] catalogo oficial v%d -> v%d%s: reabrindo\n", oficialNaTela, baixada, capas ? ", capas novas" : "");
+                    lume_draw_loading(capas ? "Capas novas" : "Lista de jogos nova", "O Lume reabre em instantes");
+                    presentRaw(); SDL_Delay(400);
+                    lume_linux_sair();
+                }
+            }
+        }
+#endif
         // Rolagem/filtro pode revelar capas que ainda não estavam na janela
         // inicial. Agenda essas capas e reinicia apenas a thread de sincronização
         // (sem reconstruir o catálogo nem bloquear a interface).
@@ -3299,16 +3623,24 @@ int main(int, char**) {
             char m[260]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", updateState.note); SDL_UnlockMutex(dlMtx);
             lume_toast(m[0] ? m : "Não foi possível procurar a atualização agora");
         } else if (updateState.current && !updateState.notified && updateManual) {
-            updateState.notified = 1; lume_toast("Você já está na versão mais recente do Lume Games");
+            updateState.notified = 1; lume_toast("Você já está na versão mais recente do Lume");
         }
         updatePollInstall();
         { char row[120]; updateRowText(row, sizeof row); lume_update_info(row); }
         if (dlDirty && SDL_GetTicks() - lastSave > 1000) { dlDirty = 0; saveHistory(); lastSave = SDL_GetTicks(); }
-        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n); }
+        if (lume_settings_dirty()) { char st[1024]; int n = lume_settings_dump(st, sizeof st); writeFileAtomic(SETTINGS_FILE, st, n);
+#ifdef LUME_LINUX
+            lume_linux_aplicar();
+#endif
+         }
 
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
+#ifdef LUME_LINUX
+        if (lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro()) present();   // foto pela rede ou computador que conectou, com a tela parada
+#else
         if (lume_tick(dt)) present();
+#endif
         else SDL_Delay(8);
     }
     return 0;
