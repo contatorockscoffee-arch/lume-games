@@ -499,9 +499,9 @@ static Setting SETTINGS[] = {
     {"hud", "Contador na tela durante o jogo", "Mostra no canto os quadros por segundo do jogo e da TV e, se quiser, a temperatura da CPU e do chip do PS4. Também muda pelo menu de pausa.", CH_HUD, 3, 0},
 #ifdef LUME_LINUX
     {"som", "Saída de som", "P2 é a saída verde da placa-mãe (caixas de som ou receiver). HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
-    {"tela_res", "Resolução da tela", "Automática usa a que o monitor pede e muda sozinha quando você troca de monitor. Se o monitor não aceitar a escolhida, fica na automática. O Lume reabre para trocar.", CH_RES, 9, 0},
-    {"tela_formato", "Formato do menu na tela", "Em tela 4:3 (projetor, monitor antigo) o menu fica com faixas pretas; Esticar ocupa a tela toda. O jogo segue a opção Tamanho da imagem. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
-    {"remoto", "Acesso remoto pelo computador", "No Lume do computador: Conectar Bartop. Cada computador novo precisa ser autorizado aqui na TV. Desligar também esquece os autorizados.", CH_LIGA, 2, 1},
+    {"tela_res", "Resolução da tela", "Automática acompanha o monitor. Se ele não aceitar a escolhida, volta à automática. O Lume reabre.", CH_RES, 9, 0},
+    {"tela_formato", "Formato do menu na tela", "Em tela 4:3 o menu fica com faixas pretas; Esticar ocupa a tela toda. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
+    {"remoto", "Acesso remoto pelo computador", "No computador, abra Conectar Bartop e autorize aqui na TV. Desligar esquece os autorizados.", CH_LIGA, 2, 1},
 #endif
 };
 static const int NSET = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
