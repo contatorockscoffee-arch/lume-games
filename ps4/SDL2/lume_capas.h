@@ -10,6 +10,7 @@
 //   ps4/<TITLE_ID em maiúsculas>
 //   serial/<SERIAL em maiúsculas>
 //   hb/<slug>
+//   url/<hash do endereço da capa no catálogo>   (lume_capas_hash_url)
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -17,6 +18,9 @@
 extern "C" {
 #endif
 uint64_t lume_capas_hash(const char* key);
+// Capa pelo endereço que está no catálogo: hash da chave url/<FNV-1a 64 do endereço, 16 hex> (K.url no desktop). A capa enviada
+// ao servidor vale de /catalog/capa/ em diante, para não depender do endereço do servidor. 0 = sem endereço.
+uint64_t lume_capas_hash_url(const char* url);
 // Nome normalizado (igual ao loose() de tools/buscar-capas.mjs): sem (tags) nem [tags], sem acento, minúsculas,
 // "&" vira "and", a palavra "the" some, algarismos romanos ii..x viram 2..10, e só sobram a-z e 0-9.
 // Devolve o tamanho escrito (0 se não sobrar nada).

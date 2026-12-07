@@ -46,3 +46,6 @@ sincronizadas, e a versão foi publicada assim, sem teste e direto no `main`. A 
 - O resultado fica na release **`capas`** (nunca apague): `capas-desktop.tar`, `capas.pak` e `banco-capas.tar`
   (banco do dono; a rodada seguinte só busca o que falta). Os workflows do desktop e do PS4 baixam dali antes de compilar.
 - O relatório dos itens sem capa encontrada (`sem-capa.txt`) fica no Artifacts da execução. Não leia nem conte (regra 6).
+- 2.9.10: a capa que já está no catálogo também entra no pacote, com a chave `url/<hash do endereço>`. PC, PS4 e Bartop procuram pelo
+  nome e depois pelo endereço. O que ainda não está no pacote é baixado **uma vez** e fica guardado (`desktop/capas-guardadas.js`;
+  `covers/` no PS4 e no Bartop). Na tela do desktop, capa da internet sempre passa por `capaLocal()`, nunca direto no `src`.

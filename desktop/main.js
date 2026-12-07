@@ -22,6 +22,7 @@ const {registerAdminCatalogo}=require('./admin-catalogo-main');
 const {createLojaInfo}=require('./loja-info');
 const {createOwnerCovers}=require('./owner-covers');
 const {createCapasPacote}=require('./capas-pacote');
+const {createCapasGuardadas,tipoDe,ESQUEMA:ESQUEMA_CAPA}=require('./capas-guardadas');
 const {createCatalogValidator}=require('./catalog-validator');
 let ownerRef=null,packRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
@@ -98,6 +99,13 @@ function createWindow({show=true}={}){
   mainWindow.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
 }
 
+// imagem que o nativeImage não abre (webp, avif, gif): a página desenha e devolve em PNG
+async function converterImagem(buf){
+  const tipo=tipoDe(buf);if(!tipo||!mainWindow||mainWindow.isDestroyed())return null;
+  const b64=await mainWindow.webContents.executeJavaScript('(async()=>{try{const i=new Image();i.src='+JSON.stringify('data:'+tipo+';base64,'+buf.toString('base64'))+';await i.decode();const c=document.createElement("canvas");c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext("2d").drawImage(i,0,0);return c.toDataURL("image/png").split(",")[1]}catch{return ""}})()',true).catch(()=>'');
+  return b64?Buffer.from(b64,'base64'):null;
+}
+
 async function runCapasCi(owner){
   const saida=process.env.LUME_CAPAS_SAIDA||path.join(app.getPath('userData'),'capas-ci');
   const log=m=>console.log('[capas-ci] '+m);
@@ -131,10 +139,12 @@ async function runCapasCi(owner){
 
 app.whenReady().then(()=>{
   // 2.8.0: modo dono (owner.json em userData) e pacote de capas (extraResources\capas).
-  const owner=ownerRef=createOwnerCovers({app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
+  const owner=ownerRef=createOwnerCovers({converter:converterImagem,app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
   // electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]  (sem abrir janela)
   if(process.argv.includes('--exportar-capas')){owner.exportCli(process.argv).then(code=>app.exit(code));return}
   const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
+  const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup});
+  session.defaultSession.protocol.handle(ESQUEMA_CAPA,capas.responde);
   // Saves na nuvem (conta Lume): sincroniza ao abrir o app, ao fechar um jogo e no botão "Sincronizar agora".
   let cloud=null;
   const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,

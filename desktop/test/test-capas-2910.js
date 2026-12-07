@@ -1,0 +1,83 @@
+// 2.9.10: capa baixada uma vez fica (capas-guardadas.js) e a capa do catálogo entra no pacote dos três apps
+// (owner-covers.js, capasDoCatalogo). Endereços, nomes e imagens inventados; nada vai para a internet.
+const assert=require('assert');
+const fs=require('fs');
+const os=require('os');
+const path=require('path');
+const {pathToFileURL}=require('url');
+const K=require('../app/capas-chave.js');
+const {createCapasGuardadas}=require('../capas-guardadas');
+const {createOwnerCovers}=require('../owner-covers');
+
+const T=fs.mkdtempSync(path.join(os.tmpdir(),'lume-capas-'));
+const png=t=>Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.from(t)]);
+const webp=t=>Buffer.concat([Buffer.from('RIFF0000WEBP'),Buffer.from(t)]);
+const A='https://exemplo.test/a.png',SUMIU='https://exemplo.test/sumiu.png',CAIU='https://exemplo.test/caiu.png',HTML='https://exemplo.test/pagina',W='https://exemplo.test/w.webp',SO='https://exemplo.test/so-no-catalogo.png';
+let pedidos=[],internet=true;
+const site={[A]:png('capa A'),[HTML]:Buffer.from('<html>'),[W]:webp('capa W'),[SO]:png('capa só do catálogo')};
+async function rede(u){
+  pedidos.push(u);
+  if(!internet||u===CAIU&&!site[CAIU])throw new Error('sem internet');
+  return site[u]?new Response(site[u]):new Response('',{status:404});
+}
+
+(async()=>{
+  // ---------- chave pelo endereço
+  assert.match(K.url(A),/^url\/[0-9a-f]{16}$/);
+  assert.notStrictEqual(K.url(A),K.url(SO));
+  assert.strictEqual(K.url('https://um.test/catalog/capa/ab.png'),K.url('https://outro.test/catalog/capa/ab.png'),'capa enviada ao servidor não depende do endereço dele');
+  assert.strictEqual(K.url('data:image/png;base64,AA'),'');assert.strictEqual(K.url(''),'');
+
+  // ---------- PC: baixa uma vez e fica
+  let hora=Date.now(),doPacote={};
+  const abre=()=>createCapasGuardadas({pasta:()=>path.join(T,'capas'),fetchImpl:rede,pacote:k=>doPacote[k]||'',agora:()=>hora});
+  let app=abre();
+  const [x,y]=await Promise.all([app.pega(A),app.pega(A)]);
+  assert.ok(x.equals(site[A])&&y.equals(site[A]));assert.deepStrictEqual(pedidos,[A],'dois cards com a mesma capa: um download');
+  for(let i=0;i<3;i++){app=abre();assert.ok((await app.pega(A)).equals(site[A]))}
+  assert.deepStrictEqual(pedidos,[A],'reabrir o app não baixa de novo');
+  internet=false;hora+=400*864e5;app=abre();assert.ok((await app.pega(A)).equals(site[A]),'um ano depois e sem internet, a capa continua');
+  internet=true;hora=Date.now();
+
+  // a que não existe (ou não é imagem) só é pedida de novo depois de 7 dias, mesmo reabrindo
+  pedidos=[];for(const u of [SUMIU,HTML])for(let i=0;i<3;i++){app=abre();assert.strictEqual(await app.pega(u),null)}
+  assert.deepStrictEqual(pedidos,[SUMIU,HTML]);
+  hora+=8*864e5;site[SUMIU]=png('voltou');assert.ok(await abre().pega(SUMIU));
+  hora=Date.now();assert.ok(await abre().pega(SUMIU),'depois que voltou, fica guardada');
+  // internet caiu: não marca como inexistente; tenta de novo em 10 minutos
+  pedidos=[];app=abre();assert.strictEqual(await app.pega(CAIU),null);assert.strictEqual(await app.pega(CAIU),null);assert.strictEqual(pedidos.length,1);
+  site[CAIU]=png('chegou');hora+=11*60*1000;assert.ok(await app.pega(CAIU));
+  // o pacote do app vem antes da internet
+  pedidos=[];const f=path.join(T,'pacote.jpg');fs.writeFileSync(f,png('do pacote'));doPacote={[K.url(SO)]:pathToFileURL(f).href};
+  assert.ok((await abre().pega(SO)).equals(png('do pacote')));assert.deepStrictEqual(pedidos,[]);
+  // resposta para a tela
+  const r=await app.responde({url:'lume-capa://c/?u='+encodeURIComponent(A)});assert.strictEqual(r.headers.get('content-type'),'image/png');
+  assert.strictEqual((await app.responde({url:'lume-capa://c/?u='+encodeURIComponent('file:///c:/segredo.png')})).status,404);
+  assert.strictEqual((await app.responde({url:'lume-capa://c/'})).status,404);
+
+  // ---------- pacote: a capa do catálogo entra, achada pelo endereço
+  const img=b=>({isEmpty:()=>!b.subarray(0,4).equals(Buffer.from('89504e47','hex')),getSize:()=>({width:240,height:320}),crop(){return this},resize(){return this},toJPEG:q=>Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.from(q+':'),b])});
+  process.env.LUME_CAPAS_CI='1';process.env.LUME_OWNER_PASTA=path.join(T,'banco');
+  const dono=()=>createOwnerCovers({app:{getPath:()=>T,isPackaged:false},ipcMain:{handle(){}},nativeImage:{createFromBuffer:img},libraryRoot:()=>T,appRoot:T,fetchImpl:rede,converter:async b=>png('convertida '+b.length)});
+  let d=dono(),db=await d.load();
+  const id=await d.storeImage(png('achada pelo nome'));
+  db.itens['rom/snes/zeta']={id,estado:'auto',origem:'libretro',fonte:'x'};
+  db.itens['rom/snes/beta']={estado:'gerada',origem:'gerada'};
+  db.itens['rom/snes/minha']={estado:'gerada',origem:'gerada',manual:true};
+  const lista=[{url:A,chave:'rom/snes/zeta'},{url:SO,chave:'rom/snes/beta',nome:'Beta Teste'},{url:W,chave:'rom/snes/minha'},{url:SO},{url:'https://exemplo.test/nada.png'},{url:''}];
+  pedidos=[];let res=await d.capasDoCatalogo(lista);
+  assert.deepStrictEqual({...res},{total:4,guardadas:3,falhas:1,canceled:false});
+  assert.ok(!pedidos.includes(A),'item que já tem imagem no banco não baixa outra');
+  assert.strictEqual(db.itens[K.url(A)].id,id);
+  assert.strictEqual(db.itens['rom/snes/beta'].id,db.itens[K.url(SO)].id,'o item sem capa passa a usar a do catálogo');
+  assert.ok(db.itens[K.url(W)].id,'webp é convertida');assert.ok(!db.itens['rom/snes/minha'].id,'a escolha manual não muda');
+  d=dono();pedidos=[];await d.capasDoCatalogo(lista);assert.deepStrictEqual(pedidos,['https://exemplo.test/nada.png'],'a rodada seguinte só tenta o que falta');
+
+  const pak=path.join(T,'capas.pak');await d.exportar({alvo:'ps4',saida:pak});
+  const b=fs.readFileSync(pak),n=b.readUInt32LE(4),hs=[];for(let i=0;i<n;i++)hs.push(b.readBigUInt64LE(16+i*16));
+  for(const u of [A,SO,W])assert.ok(hs.includes(K.fnv1a64(K.url(u))),'PS4 e Bartop acham pelo endereço');
+  await d.exportar({alvo:'desktop',saida:path.join(T,'desk')});
+  const idx=JSON.parse(fs.readFileSync(path.join(T,'desk','indice.json'),'utf8'));
+  assert.ok(idx.capas[K.url(SO)]);assert.ok(!JSON.stringify(idx).includes('exemplo.test'),'o pacote não leva os endereços do catálogo');
+  fs.rmSync(T,{recursive:true,force:true});console.log('test-capas-2910: ok');process.exit(0);
+})().catch(e=>{console.error(e);process.exit(1)});
