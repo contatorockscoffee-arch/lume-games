@@ -73,6 +73,7 @@
       "app/lume-catalogs/**/*",
       "torrent-engine.js",
       "remote-play.js",
+      "bartop.js",
       "loja-covers.js",
       "loja-info.js",
       "owner-covers.js",

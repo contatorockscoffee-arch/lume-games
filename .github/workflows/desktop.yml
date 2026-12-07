@@ -70,6 +70,7 @@ jobs:
           node test/test-retomada-287.js
           node test/test-archive-login-2910.js
           node test/test-ps4-compactado-2910.js
+          node test/test-bartop-2910.js
           node test/test-capas-2910.js
           node test/test-scan.js
           node test/test-agrupamento-codigo.js
