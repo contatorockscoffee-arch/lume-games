@@ -97,7 +97,7 @@
     for(const [id,re] of CONSOLES)if(re.test(s))return id;
     return consolePs4({console:s})||s.replace(/\s+/g,'').slice(0,20);
   }
-  // 2.9.10: jogo de PS4/PS5 compactado nunca é ROM: vai para Compactados, mesmo que a planilha tenha dito ROMs.
+  // 2.9.10: jogo de PS4/PS5 nunca é ROM: vai para Compactados (ou Loja PKG, se for .pkg), mesmo que a planilha tenha dito ROMs.
   // Mesma regra de cloud/catalogo.js (test-ps4-compactado-2910.js compara as duas).
   const SEM_CONSOLE = /^(?:unknown|naoidentificado|multi|variossistemas)?$/;
   const OUTRO_USO = /ps ?[123x](?![a-z0-9])|psp|playstation ?[123](?!\d)|roms?(?![a-z])|emula|retro|classic/i;
@@ -116,10 +116,13 @@
   }
   function corrigirPs4(it) {
     if (!it || it.loja !== 'roms') return it;
-    const COMP = /^(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})$/, NOME = /\.(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})(?:\.\d{3})?$/i;
-    if (!COMP.test(String(it.formato || '').toLowerCase()) && !NOME.test(it.arquivo || '') && !NOME.test(nomeDoLink(it.link))) return it;
     const cons = consolePs4(it);
-    return cons ? { ...it, loja: 'compactados', console: cons } : it;
+    if (!cons) return it;
+    const nomes = ['x.' + String(it.formato || ''), String(it.arquivo || ''), nomeDoLink(it.link)], tem = re => nomes.some(n => re.test(n));
+    if (tem(/\.pkg$/i)) return { ...it, loja: 'pkg', console: cons };
+    // torrent costuma vir sem extensão no nome: só fica em ROMs quem não tem PS4 no console e é imagem de disco ou cartucho
+    if (SEM_CONSOLE.test(String(it.console || '')) && tem(/\.(?:iso|bin|cue|chd|img|cso|pbp|nes|sfc|smc|gba?|gbc|n64|z64|nds|md|gen|sms)$/i)) return it;
+    return { ...it, loja: 'compactados', console: cons };
   }
   const COMPACTADO=/^(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})$/;
   // pkg: PKG de PS4/PS2 (instala no PS4) · compactados: PS4 que vem compactado · roms: o resto (emulador).

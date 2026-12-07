@@ -18,7 +18,7 @@ const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const erro = (status, message) => Object.assign(new Error(message), { status });
 const texto = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
-// Jogo de PS4/PS5 compactado nunca é ROM: vai para Compactados, mesmo que a planilha tenha dito ROMs.
+// Jogo de PS4/PS5 nunca é ROM: vai para Compactados (ou Loja PKG, se for .pkg), mesmo que a planilha tenha dito ROMs.
 // Mesma regra de desktop/app/admin-catalogo.js (test-ps4-compactado-2910.js compara as duas).
 function nomeDoLink(link) {
   const s = String(link || ''), dn = s.match(/[?&]dn=([^&]+)/i);
@@ -42,10 +42,13 @@ export function consolePs4({ console: cons, codigo, nome, arquivo, link }) {
 }
 export function corrigirPs4(it) {
   if (!it || it.loja !== 'roms') return it;
-  const COMP = /^(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})$/, NOME = /\.(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})(?:\.\d{3})?$/i;
-  if (!COMP.test(String(it.formato || '').toLowerCase()) && !NOME.test(it.arquivo || '') && !NOME.test(nomeDoLink(it.link))) return it;
   const cons = consolePs4(it);
-  return cons ? { ...it, loja: 'compactados', console: cons } : it;
+  if (!cons) return it;
+  const nomes = ['x.' + String(it.formato || ''), String(it.arquivo || ''), nomeDoLink(it.link)], tem = re => nomes.some(n => re.test(n));
+  if (tem(/\.pkg$/i)) return { ...it, loja: 'pkg', console: cons };
+  // torrent costuma vir sem extensão no nome: só fica em ROMs quem não tem PS4 no console e é imagem de disco ou cartucho
+  if (SEM_CONSOLE.test(String(it.console || '')) && tem(/\.(?:iso|bin|cue|chd|img|cso|pbp|nes|sfc|smc|gba?|gbc|n64|z64|nds|md|gen|sms)$/i)) return it;
+  return { ...it, loja: 'compactados', console: cons };
 }
 
 // Um item do catálogo. Recusa (com o número da linha) o que não dá para mostrar ou baixar.
@@ -117,7 +120,7 @@ export function criarCatalogo({ pasta }) {
     dados.itens = dados.itens.map(corrigirPs4);   // o que foi publicado antes desta regra
     // Público: sem o id da conta que publicou.
     const corpo = Buffer.from(JSON.stringify({ versao: dados.versao, atualizado: dados.atualizado, itens: dados.itens }));
-    cache = { dados, corpo, gzip: zlib.gzipSync(corpo), etag: `"cat-${dados.versao}-2"` };
+    cache = { dados, corpo, gzip: zlib.gzipSync(corpo), etag: `"cat-${dados.versao}-3"` };
     return cache;
   }
   async function historico() {
