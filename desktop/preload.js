@@ -145,6 +145,7 @@ contextBridge.exposeInMainWorld('desktop',{
   ownerStatus:()=>ipcRenderer.invoke('owner-status'),
   ownerState:keys=>ipcRenderer.invoke('owner-state',keys),
   ownerAuto:(items,opts)=>ipcRenderer.invoke('owner-auto',items,opts||{}),
+  ownerCapasCatalogo:lista=>ipcRenderer.invoke('owner-capas-catalogo',lista),
   ownerAutoCancel:()=>ipcRenderer.invoke('owner-auto-cancel'),
   ownerCandidates:q=>ipcRenderer.invoke('owner-candidates',q),
   ownerPick:(key,item,source)=>ipcRenderer.invoke('owner-pick',key,item,source),

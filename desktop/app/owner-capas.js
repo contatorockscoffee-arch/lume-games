@@ -40,6 +40,17 @@
     states={};const keys=all.map(i=>i.chave);
     for(let i=0;i<keys.length;i+=4000){try{Object.assign(states,await window.desktop.ownerState(keys.slice(i,i+4000))||{})}catch{}}
   }
+  // 2.9.10: endereço da capa de cada item do catálogo, com a chave do item quando a Loja tem o card dele
+  function capasDoCatalogo(){
+    const out=[],O=window.lumeCatalogoOficial;
+    for(const item of state.items){
+      const d=window.lumeLoja?.describe(item);if(!/^https:/i.test(item.cover||''))continue;
+      out.push({url:item.cover,chave:d?.specKey||'',nome:d?.name,console:d?.consoleId,tipo:d?.tipoKey});
+    }
+    // versões juntadas num card só: o PS4 e o Bartop recebem cada uma com a própria capa
+    for(const it of O?.ultimo?.itens||[]){const url=O.capaCompleta(it.capa);if(/^https:/i.test(url))out.push({url})}
+    return out;
+  }
   const payload=it=>({chave:it.chave,nome:it.nome,console:it.console,tipo:it.tipo==='hb'?'hb':it.tipo,serial:it.serial,names:it.names});
 
   // ---------------------------------------------------------------- lista
@@ -86,6 +97,7 @@
     if(!list.length){toast('Nenhum item sem capa.');return}
     progress={running:true,done:0,total:list.length};paint();
     await window.desktop.ownerAuto(list,{});
+    await window.desktop.ownerCapasCatalogo(capasDoCatalogo());
     progress={running:false};await loadStates();window.lumeLoja?.reloadPack();paint();
   }
   async function exportar(alvo){
@@ -224,7 +236,8 @@
     const lista=all.map(payload);
     if(!lista.length)return {ok:false,erro:'nenhum item da Loja (as fontes não carregaram)'};
     const r=await window.desktop.ownerAuto(lista,{force:Boolean(refazerGeradas)});
-    return {ok:true,itens:lista.length,...r};
+    const catalogo=r.canceled?null:await window.desktop.ownerCapasCatalogo(capasDoCatalogo());
+    return {ok:true,itens:lista.length,...r,catalogo};
   };
   (function markOwnerOnly(){
     const intro=$$('#settingsDialog p.dialog-intro').find(p=>/^As capas vêm da/.test(p.textContent.trim()));

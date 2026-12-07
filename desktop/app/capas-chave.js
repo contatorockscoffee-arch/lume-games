@@ -4,6 +4,7 @@
 //   PS4/PKG:             ps4/<TITLE_ID>                         ex.: ps4/CUSA12345
 //   PS1/PS2 com serial:  serial/<SERIAL>                        maiúsculas, só A-Z0-9 (SLUS-00001 -> SLUS00001)
 //   homebrew/emulador:   hb/<slug>                              minúsculas, a-z0-9 e "-"
+//   capa do catálogo:    url/<FNV-1a 64 do endereço, 16 hex>    2.9.10; capa enviada ao servidor vale de /catalog/capa/ em diante
 // Nome normalizado: 1) tira todo grupo (...) e [...]; 2) tira acentos; 3) minúsculas; 4) "&" vira " and ";
 //   5) separa em palavras a-z0-9; 6) a palavra "the" some; 7) palavra inteira ii..x vira 2..10; 8) junta tudo sem separador.
 //   (igual ao loose() de tools/buscar-capas.mjs e ao lume_capas_norm do PS4)
@@ -46,5 +47,6 @@
     return h;
   }
   const hashHex=key=>fnv1a64(key).toString(16).padStart(16,'0');
-  return {normName,stripExt,alnum,slug,rom,ps4,serial,hb,PLATFORM_TO_CONSOLE,consoleOf,keyFor,fnv1a64,hashHex};
+  const url=u=>{const s=String(u||''),i=s.indexOf('/catalog/capa/');return i>=0?'url/'+hashHex(s.slice(i)):/^https?:\/\//.test(s)?'url/'+hashHex(s):''};
+  return {url,normName,stripExt,alnum,slug,rom,ps4,serial,hb,PLATFORM_TO_CONSOLE,consoleOf,keyFor,fnv1a64,hashHex};
 });
