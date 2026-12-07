@@ -205,7 +205,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends nasm libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri libgbm1 imagemagick
           P="$PWD/linux/buildroot/external/package/lume-core-mupen64plus-next"; mkdir "$RUNNER_TEMP/f"
-          gcc -O2 -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          gcc -O2 -rdynamic -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
           cd "$RUNNER_TEMP"; git clone -q https://github.com/libretro/mupen64plus-libretro-nx n64
           git -C n64 checkout -q "$(sed -n 's/^LUME_CORE_MUPEN64PLUS_NEXT_VERSION = //p' "$P/lume-core-mupen64plus-next.mk")"
           compila() { make -C n64 platform=unix ARCH=x86_64 WITH_DYNAREC=x86_64 FORCE_GLES3=1 -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }; strip -s -o "f/$1.so" n64/mupen64plus_next_libretro.so; }

@@ -65,14 +65,16 @@ static void guardaOpcoes(const struct retro_variable* v) {
     }
 }
 static retro_time_t usec(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (retro_time_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
-// LUME_SUJA: imagem criada pelo emulador sem conteúdo começa rosa
-static void sujaTexImage2D(unsigned alvo, int nivel, int interno, int w, int h, int borda, unsigned fmt, unsigned tipo, const void* d) {
-    uint8_t* rosa = !d && fmt == LGL_GL_RGBA && tipo == LGL_GL_UNSIGNED_BYTE && w > 0 && h > 0 ? (uint8_t*)malloc((size_t)w * h * 4) : NULL;
-    for (size_t i = 0; rosa && i < (size_t)w * h * 4; i++) rosa[i] = i % 4 == 1 ? 0 : 255;
-    lgl.texImage2D(alvo, nivel, interno, w, h, borda, fmt, tipo, rosa ? rosa : d);
+// LUME_SUJA: a imagem que o emulador cria começa rosa. O de N64 chama glTexStorage2D direto da biblioteca; compilado
+// com -rdynamic, o medidor passa na frente dela.
+void glTexStorage2D(unsigned alvo, int niveis, unsigned interno, int w, int h) {
+    ((void (*)(unsigned, int, unsigned, int, int))lume_gl_proc("glTexStorage2D"))(alvo, niveis, interno, w, h);
+    uint8_t* rosa = getenv("LUME_SUJA") && interno == 0x8058 /* GL_RGBA8 */ && w > 0 && h > 0 ? (uint8_t*)malloc((size_t)w * h * 4) : NULL;
+    if (!rosa) return;
+    for (size_t i = 0; i < (size_t)w * h * 4; i++) rosa[i] = i % 4 == 1 ? 0 : 255;
+    ((void (*)(unsigned, int, int, int, int, int, unsigned, unsigned, const void*))lume_gl_proc("glTexSubImage2D"))(alvo, 0, 0, 0, w, h, LGL_GL_RGBA, LGL_GL_UNSIGNED_BYTE, rosa);
     free(rosa);
 }
-static retro_proc_address_t RETRO_CALLCONV sujaProc(const char* nome) { return !strcmp(nome, "glTexImage2D") ? (retro_proc_address_t)sujaTexImage2D : lume_gl_proc_core(nome); }
 static bool env(unsigned cmd, void* data) {
     switch (cmd) {
         case RETRO_ENVIRONMENT_SET_VARIABLES: guardaOpcoes((const struct retro_variable*)data); return true;
@@ -91,10 +93,7 @@ static bool env(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = jogMudou; jogMudou = false; return true;
-        case RETRO_ENVIRONMENT_SET_HW_RENDER:
-            if (!lume_gl_aceitar((struct retro_hw_render_callback*)data)) return false;
-            if (getenv("LUME_SUJA")) ((struct retro_hw_render_callback*)data)->get_proc_address = sujaProc;
-            return true;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar((struct retro_hw_render_callback*)data) != 0;
         default: return false;
     }
 }
