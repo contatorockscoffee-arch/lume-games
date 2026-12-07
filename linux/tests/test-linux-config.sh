@@ -432,6 +432,9 @@ grep -q 'case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar(' "$REPO/p
 grep -q '"n64|v64|z64|zip", K_MUPEN' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q '{"Mupen64Plus-Next", "mupen64plus_next", "mupen64plus_next"}' "$REPO/ps4/SDL2/lume_retro.cpp" \
     && tem "BR2_PACKAGE_LUME_CORE_MUPEN64PLUS_NEXT=y" && grep -q 'FORCE_GLES3=1' "$EXT/package/lume-core-mupen64plus-next/lume-core-mupen64plus-next.mk" \
     && ok "Nintendo 64 (Mupen64Plus-Next em OpenGL ES 3) na imagem" || falha "Nintendo 64 fora do Lume ou da imagem"
+grep -q '{"ps2", .*K_PLAY, .*EXPERIMENTAL' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q '{"Play!", "play", "play"}' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && tem "BR2_PACKAGE_LUME_CORE_PLAY=y" && grep -q 'USE_GLES=ON' "$EXT/package/lume-core-play/lume-core-play.mk" \
+    && ok "PlayStation 2 (Play!, experimental) na imagem" || falha "PlayStation 2 fora do Lume ou da imagem"
 if command -v cc >/dev/null 2>&1 && [ "${LUME_TESTE_GL:-0}" = 1 ]; then
     if cc -I "$REPO/linux/app/compat" -I "$REPO/ps4/vendor/cores/include" -o "$T/gl" "$REPO/linux/tests/gl/teste-gl.c" -ldl -lpthread; then
         O=$(LIBGL_ALWAYS_SOFTWARE=1 "$T/gl" 2>&1 | grep -v '^\[gl\]' | tr '\n' ' ')

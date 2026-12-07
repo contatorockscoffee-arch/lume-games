@@ -1,0 +1,526 @@
+Play! dentro do Lume: não trava o menu, dois controles, som inteiro e saves na pasta certa
+
+- retro_run devolve o controle a cada quadro do PS2 (no máximo 100 ms). Antes esperava o jogo trocar a tela
+  mostrada: quem desenha sempre na mesma ficava preso, e nem o menu do Lume abria.
+- Jogo que não abre mostra um aviso em vez de derrubar o Lume; reiniciar e sair param o PS2 antes. Se ele não
+  parar em 5 s, o Lume fecha e o sistema o abre de novo.
+- Som: guarda todos os blocos do quadro (o segundo apagava o primeiro). Dois controles. Jogos europeus a 50 Hz.
+- Memory card em <saves do console>/vfs/mc0. Sem "salvar estado": o PS2 roda em outra thread e o estado sairia
+  pela metade.
+- O tratador de SIGSEGV devolve o do Lume (o registro de quedas) ao sair.
+- Resolução até 2x: a área de desenho para 8x ocupava uns 150 MB da placa.
+
+diff --git a/Source/ee/EeExecutor.cpp b/Source/ee/EeExecutor.cpp
+index c8c72f94..a123ea4d 100644
+--- a/Source/ee/EeExecutor.cpp
++++ b/Source/ee/EeExecutor.cpp
+@@ -7,6 +7,7 @@
+ 
+ #if defined(__unix__) || defined(__ANDROID__) || defined(__APPLE__)
+ #include <sys/mman.h>
++#include <signal.h>
+ #endif
+ 
+ #if defined(__APPLE__)
+@@ -37,6 +38,9 @@
+ #endif
+ 
+ static CEeExecutor* g_eeExecutor = nullptr;
++#if defined(__unix__)
++static struct sigaction g_previousSigAction;
++#endif
+ 
+ CEeExecutor::CEeExecutor(CMIPS& context, uint8* ram)
+     : CGenericMipsExecutor(context, 0x20000000, BLOCK_CATEGORY_PS2_EE)
+@@ -78,7 +82,7 @@ void CEeExecutor::AddExceptionHandler()
+ 	sigAction.sa_sigaction = &HandleException;
+ 	sigAction.sa_flags = SA_SIGINFO;
+ 	sigemptyset(&sigAction.sa_mask);
+-	int result = sigaction(SIGSEGV, &sigAction, nullptr);
++	int result = sigaction(SIGSEGV, &sigAction, &g_previousSigAction);
+ 	assert(result >= 0);
+ #elif defined(__APPLE__) && !TARGET_OS_TV
+ 	if(!m_running)
+@@ -100,6 +104,9 @@ void CEeExecutor::RemoveExceptionHandler()
+ 
+ #if defined(_WIN32)
+ 	RemoveVectoredExceptionHandler(m_handler);
++#elif defined(__unix__)
++	//Lume: the core is unloaded after the game, its handler cannot stay installed
++	sigaction(SIGSEGV, &g_previousSigAction, nullptr);
+ #elif defined(__APPLE__) && !TARGET_OS_TV
+ 	m_running = false;
+ 	m_handlerThread.join();
+@@ -304,7 +311,8 @@ void CEeExecutor::HandleExceptionInternal(int sigId, siginfo_t* sigInfo, void* b
+ 	{
+ 		return;
+ 	}
+-	signal(SIGSEGV, SIG_DFL);
++	//Lume: not ours, give it back to the frontend (it logs the crash)
++	sigaction(SIGSEGV, &g_previousSigAction, nullptr);
+ }
+ 
+ #elif defined(__APPLE__) && !TARGET_OS_TV
+diff --git a/Source/gs/GSHandler.cpp b/Source/gs/GSHandler.cpp
+index 57e58ba9..c0388600 100644
+--- a/Source/gs/GSHandler.cpp
++++ b/Source/gs/GSHandler.cpp
+@@ -8,6 +8,7 @@
+ #include "../FrameDump.h"
+ #include "../ee/INTC.h"
+ #include "GSHandler.h"
++#include <chrono>
+ #include "GsPixelFormats.h"
+ #include "string_format.h"
+ #include "ThreadUtils.h"
+@@ -567,10 +568,15 @@ void CGSHandler::Flip(uint32 flags)
+ 	bool force = (flags & FLIP_FLAG_FORCE) != 0;
+ 	SendGSCall(
+ 	    [this, displayInfo = GetCurrentDisplayInfo(), force]() {
+-		    if(force || m_regsDirty)
++		    //Lume: libretro runs one vblank per retro_run. A game that draws always on the same buffer never
++		    //touches the display registers: show what it has drawn after a few vblanks.
++		    bool staleDisplay = !m_gsThreaded && (++m_vblanksWithoutFlip >= 4);
++		    if(force || m_regsDirty || staleDisplay)
+ 		    {
++			    m_vblanksWithoutFlip = 0;
+ 			    FlipImpl(displayInfo);
+ 		    }
++		    if(!m_gsThreaded) m_flipped = true;
+ 		    m_regsDirty = false;
+ 	    },
+ 	    waitForCompletion, waitForCompletion);
+@@ -2202,9 +2208,11 @@ void CGSHandler::ProcessSingleFrame()
+ {
+ 	assert(!m_gsThreaded);
+ 	assert(!m_flipped);
+-	while(!m_flipped)
++	//Lume: never block the frontend (its menu and exit run between frames)
++	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
++	while(!m_flipped && (std::chrono::steady_clock::now() < deadline))
+ 	{
+-		m_mailBox.WaitForCall();
++		m_mailBox.WaitForCall(10);
+ 		while(m_mailBox.IsPending() && !m_flipped)
+ 		{
+ 			m_mailBox.ReceiveCall();
+diff --git a/Source/gs/GSHandler.h b/Source/gs/GSHandler.h
+index 66bfe59a..f54ea9f6 100644
+--- a/Source/gs/GSHandler.h
++++ b/Source/gs/GSHandler.h
+@@ -1136,6 +1136,7 @@ protected:
+ 	CINTC* m_intc = nullptr;
+ 	bool m_gsThreaded = true;
+ 	bool m_flipped = false;
++	uint32 m_vblanksWithoutFlip = 0;
+ 
+ private:
+ 	CMailBox m_mailBox;
+diff --git a/Source/ui_libretro/PH_Libretro_Input.cpp b/Source/ui_libretro/PH_Libretro_Input.cpp
+index 3f9a1eab..9ef5d548 100644
+--- a/Source/ui_libretro/PH_Libretro_Input.cpp
++++ b/Source/ui_libretro/PH_Libretro_Input.cpp
+@@ -11,36 +11,30 @@ void CPH_Libretro_Input::UpdateInputState()
+ 	std::lock_guard<std::mutex> lock(m_input_mutex);
+ 	g_input_poll_cb();
+ 
+-	if(libretro_supports_bitmasks)
++	for(unsigned int pad = 0; pad < MAX_PADS; pad++)
+ 	{
+-		m_btns_state = g_input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+-	}
+-	else
+-	{
+-		m_btns_state = 0;
+-		for(unsigned int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
++		if(libretro_supports_bitmasks)
+ 		{
+-			if(g_input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
+-				m_btns_state |= (1 << i);
++			m_btns_state[pad] = static_cast<uint16>(g_input_state_cb(pad, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK));
+ 		}
+-	}
+-
+-	for(unsigned int i = 0; i <= PS2::CControllerInfo::ANALOG_RIGHT_Y + 1; i++)
+-	{
+-		auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
+-		if(PS2::CControllerInfo::IsAxis(currentButtonId))
++		else
+ 		{
+-			int index;
+-			if(i < 2)
+-				index = RETRO_DEVICE_INDEX_ANALOG_LEFT;
+-			else
+-				index = RETRO_DEVICE_INDEX_ANALOG_RIGHT;
++			m_btns_state[pad] = 0;
++			for(unsigned int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
++			{
++				if(g_input_state_cb(pad, RETRO_DEVICE_JOYPAD, 0, i))
++					m_btns_state[pad] |= (1 << i);
++			}
++		}
+ 
+-			float value = g_input_state_cb(0, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
+-			uint8 val = static_cast<int8>((value / 0xFF) + 0.5) + 0x7F;
++		for(unsigned int i = 0; i <= PS2::CControllerInfo::ANALOG_RIGHT_Y; i++)
++		{
++			int index = (i < 2) ? RETRO_DEVICE_INDEX_ANALOG_LEFT : RETRO_DEVICE_INDEX_ANALOG_RIGHT;
++			int value = g_input_state_cb(pad, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[i]);
++			int val = (value + 0x8000) >> 8;
+ 			if(val > 0x7F - 5 && val < 0x7F + 5)
+ 				val = 0x7F;
+-			m_axis_btn_state[currentButtonId] = val;
++			m_axis_btn_state[pad][i] = static_cast<uint8>(val);
+ 		}
+ 	}
+ }
+@@ -50,17 +44,20 @@ void CPH_Libretro_Input::Update(uint8* ram)
+ 	std::lock_guard<std::mutex> lock(m_input_mutex);
+ 	for(auto* interface : m_interfaces)
+ 	{
+-		for(unsigned int i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
++		for(unsigned int pad = 0; pad < MAX_PADS; pad++)
+ 		{
+-			auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
+-			if(PS2::CControllerInfo::IsAxis(currentButtonId))
+-			{
+-				interface->SetAxisState(0, currentButtonId, m_axis_btn_state[currentButtonId], ram);
+-			}
+-			else
++			for(unsigned int i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
+ 			{
+-				uint32 val = m_btns_state & (1 << g_ds2_to_retro_btn_map[currentButtonId]);
+-				interface->SetButtonState(0, currentButtonId, val != 0, ram);
++				auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
++				if(PS2::CControllerInfo::IsAxis(currentButtonId))
++				{
++					interface->SetAxisState(pad, currentButtonId, m_axis_btn_state[pad][i], ram);
++				}
++				else
++				{
++					uint32 val = m_btns_state[pad] & (1 << g_ds2_to_retro_btn_map[currentButtonId]);
++					interface->SetButtonState(pad, currentButtonId, val != 0, ram);
++				}
+ 			}
+ 		}
+ 	}
+diff --git a/Source/ui_libretro/PH_Libretro_Input.h b/Source/ui_libretro/PH_Libretro_Input.h
+index 5e1e3bd8..58d926d5 100644
+--- a/Source/ui_libretro/PH_Libretro_Input.h
++++ b/Source/ui_libretro/PH_Libretro_Input.h
+@@ -18,7 +18,9 @@ public:
+ 	void UpdateInputState();
+ 
+ private:
+-	int16 m_btns_state = 0;
+-	uint8 m_axis_btn_state[4] = {0x7F};
++	//Lume: two controllers
++	enum { MAX_PADS = 2 };
++	uint32 m_btns_state[MAX_PADS] = {};
++	uint8 m_axis_btn_state[MAX_PADS][4] = {{0x7F, 0x7F, 0x7F, 0x7F}, {0x7F, 0x7F, 0x7F, 0x7F}};
+ 	std::mutex m_input_mutex;
+ };
+diff --git a/Source/ui_libretro/SH_LibreAudio.cpp b/Source/ui_libretro/SH_LibreAudio.cpp
+index 42067f71..3713d1f2 100644
+--- a/Source/ui_libretro/SH_LibreAudio.cpp
++++ b/Source/ui_libretro/SH_LibreAudio.cpp
+@@ -14,17 +14,18 @@ CSoundHandler* CSH_LibreAudio::HandlerFactory()
+ void CSH_LibreAudio::Write(int16* buffer, unsigned int sampleCount, unsigned int sampleRate)
+ {
+ 	std::lock_guard<std::mutex> lock(m_buffer_lock);
+-	m_buffer.resize(sampleCount * sizeof(int16));
+-	memcpy(m_buffer.data(), buffer, sampleCount * sizeof(int16));
++	//Lume: keep every block of the frame (the previous one was overwritten), up to half a second
++	if(m_buffer.size() > 44100) m_buffer.clear();
++	m_buffer.insert(m_buffer.end(), buffer, buffer + sampleCount);
+ }
+ 
+ void CSH_LibreAudio::ProcessBuffer()
+ {
++	std::lock_guard<std::mutex> lock(m_buffer_lock);
+ 	if(!m_buffer.empty())
+ 	{
+-		std::lock_guard<std::mutex> lock(m_buffer_lock);
+ 		if(g_set_audio_sample_batch_cb)
+-			g_set_audio_sample_batch_cb(m_buffer.data(), m_buffer.size() / (2 * sizeof(int16)));
++			g_set_audio_sample_batch_cb(m_buffer.data(), m_buffer.size() / 2);
+ 		m_buffer.clear();
+ 	}
+ }
+diff --git a/Source/ui_libretro/main_libretro.cpp b/Source/ui_libretro/main_libretro.cpp
+index 8a07c26f..8c233e66 100644
+--- a/Source/ui_libretro/main_libretro.cpp
++++ b/Source/ui_libretro/main_libretro.cpp
+@@ -15,8 +15,11 @@
+ #include "MemStream.h"
+ 
+ #include "filesystem_def.h"
+-#include "DefaultAppConfig.h"
++#include "AppConfig.h"
+ 
++#include <chrono>
++#include <thread>
++#include <unistd.h>
+ #include <vector>
+ #include <cstdlib>
+ 
+@@ -37,13 +40,51 @@ struct retro_hw_render_callback g_hw_render
+ {
+ };
+ 
++//Lume: memory cards and settings live in the frontend's save folder of this console
++fs::path CAppConfig::GetBasePath() const
++{
++	static const auto basePath =
++	    []() {
++		    const char* dir = nullptr;
++		    fs::path result = (g_environ_cb && g_environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir) ? fs::path(dir) : fs::path("/tmp");
++		    Framework::PathUtils::EnsurePathExists(result);
++		    return result;
++	    }();
++	return basePath;
++}
++
++static bool g_bootFailed = false;
++static uint32 g_frameRate = 60;
++
++//Lume: stops the PS2 while answering its video calls. If it does not stop, the only safe way out is
++//to close the process (the frontend is reopened by the system); memory cards are already on disk.
++static void PauseVirtualMachine()
++{
++	if(m_virtualMachine->GetStatus() == CVirtualMachine::PAUSED) return;
++	m_virtualMachine->PauseAsync();
++	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
++	while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
++	{
++		if(auto gs = m_virtualMachine->GetGSHandler())
++			gs->ProcessSingleFrame();
++		else
++			std::this_thread::sleep_for(std::chrono::milliseconds(1));
++		if(std::chrono::steady_clock::now() > deadline)
++		{
++			printf("[ps2] o emulador nao parou: fechando\n");
++			fflush(stdout);
++			_exit(3);
++		}
++	}
++}
++
+ int g_res_factor = 1;
+ CGSHandler::PRESENTATION_MODE g_presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_FIT;
+ bool g_forceBilinearTextures = false;
+ 
+ static std::vector<struct retro_variable> m_vars =
+     {
+-        {"play_res_multi", "Resolution Multiplier; 1x|2x|4x|8x"},
++        {"play_res_multi", "Resolution Multiplier; 1x|2x"},
+         {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
+         {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
+         {NULL, NULL},
+@@ -184,12 +225,12 @@ void retro_get_system_av_info(struct retro_system_av_info* info)
+ 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+ 
+ 	*info = {};
+-	info->timing.fps = 60.0;
++	info->timing.fps = g_frameRate;
+ 	info->timing.sample_rate = 44100;
+ 	info->geometry.base_width = 640;
+ 	info->geometry.base_height = 448;
+-	info->geometry.max_width = 640 * 8;
+-	info->geometry.max_height = 448 * 8;
++	info->geometry.max_width = 1920;
++	info->geometry.max_height = 1152;
+ 	info->geometry.aspect_ratio = 4.0 / 3.0;
+ }
+ 
+@@ -239,66 +280,21 @@ unsigned retro_get_region(void)
+ 	return RETRO_REGION_NTSC;
+ }
+ 
++//Lume: no save states. The PS2 runs on its own thread and would be saved halfway through a frame;
++//games save on the memory card.
+ size_t retro_serialize_size(void)
+ {
+-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+-
+-	return 40 * 1024 * 1024;
++	return 0;
+ }
+ 
+ bool retro_serialize(void* data, size_t size)
+ {
+-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+-
+-	try
+-	{
+-		Framework::CMemStream stateStream;
+-		Framework::CZipArchiveWriter archive;
+-
+-		m_virtualMachine->m_ee->SaveState(archive);
+-		m_virtualMachine->m_iop->SaveState(archive);
+-		m_virtualMachine->m_ee->m_gs->SaveState(archive);
+-
+-		archive.Write(stateStream);
+-		stateStream.Seek(0, Framework::STREAM_SEEK_DIRECTION::STREAM_SEEK_SET);
+-		stateStream.Read(data, size);
+-	}
+-	catch(...)
+-	{
+-		return false;
+-	}
+-
+-	return true;
++	return false;
+ }
+ 
+ bool retro_unserialize(const void* data, size_t size)
+ {
+-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+-
+-	try
+-	{
+-		Framework::CPtrStream stateStream(data, size);
+-		Framework::CZipArchiveReader archive(stateStream);
+-
+-		try
+-		{
+-			m_virtualMachine->m_ee->LoadState(archive);
+-			m_virtualMachine->m_iop->LoadState(archive);
+-			m_virtualMachine->m_ee->m_gs->LoadState(archive);
+-		}
+-		catch(...)
+-		{
+-			//Any error that occurs in the previous block is critical
+-			throw;
+-		}
+-	}
+-	catch(...)
+-	{
+-		return false;
+-	}
+-
+-	m_virtualMachine->OnMachineStateChange();
+-	return true;
++	return false;
+ }
+ 
+ void* retro_get_memory_data(unsigned id)
+@@ -428,22 +424,41 @@ void retro_run()
+ 	{
+ 		if(m_virtualMachine)
+ 		{
+-			// m_virtualMachine->Pause();
+-			m_virtualMachine->Reset();
+-			if(m_bootCommand.type == BootType::CD)
++			PauseVirtualMachine();
++			first_run = true;
++			g_bootFailed = false;
++			try
+ 			{
+-				m_virtualMachine->m_ee->m_os->BootFromCDROM();
++				m_virtualMachine->Reset();
++				if(m_bootCommand.type == BootType::CD)
++				{
++					m_virtualMachine->m_ee->m_os->BootFromCDROM();
++				}
++				else
++				{
++					m_virtualMachine->m_ee->m_os->BootFromFile(m_bootCommand.path);
++				}
++				m_virtualMachine->Resume();
+ 			}
+-			else
++			catch(const std::exception& exception)
+ 			{
+-				m_virtualMachine->m_ee->m_os->BootFromFile(m_bootCommand.path);
++				printf("[ps2] nao abriu: %s\n", exception.what());
++				g_bootFailed = true;
+ 			}
+-			m_virtualMachine->Resume();
+-			first_run = true;
+ 			CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
+ 		}
+ 	}
+ 
++	if(g_bootFailed)
++	{
++		static unsigned int frame = 0;
++		retro_message message = {"O emulador de PS2 n\xC3\xA3o conseguiu abrir este jogo", 180};
++		if((frame++ % 120) == 0) g_environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
++		g_input_poll_cb();
++		std::this_thread::sleep_for(std::chrono::milliseconds(16));
++		return;
++	}
++
+ 	if(m_virtualMachine)
+ 	{
+ 		auto pad = m_virtualMachine->GetPadHandler();
+@@ -454,7 +469,18 @@ void retro_run()
+ 			static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->ProcessBuffer();
+ 
+ 		if(m_virtualMachine->GetGSHandler())
+-			m_virtualMachine->GetGSHandler()->ProcessSingleFrame();
++		{
++			auto gs = m_virtualMachine->GetGSHandler();
++			gs->ProcessSingleFrame();
++			//European games run at 50 Hz
++			if(gs->GetCrtFrameRate() != g_frameRate)
++			{
++				g_frameRate = gs->GetCrtFrameRate();
++				retro_system_av_info info;
++				retro_get_system_av_info(&info);
++				g_environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &info);
++			}
++		}
+ 	}
+ }
+ 
+@@ -462,16 +488,7 @@ void retro_reset(void)
+ {
+ 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+ 
+-	if(m_virtualMachine)
+-	{
+-		if(!m_virtualMachine->GetGSHandler())
+-			SetupVideoHandler();
+-		// m_virtualMachine->Pause();
+-		m_virtualMachine->Reset();
+-		m_virtualMachine->m_ee->m_os->BootFromCDROM();
+-		m_virtualMachine->Resume();
+-		CLog::GetInstance().Print(LOG_NAME, "%s\n", "Reset Game");
+-	}
++	//Lume: the next retro_run restarts the game, on the thread that owns the video context
+ 	first_run = false;
+ }
+ 
+@@ -574,18 +591,11 @@ void retro_deinit()
+ 
+ 	if(m_virtualMachine)
+ 	{
+-		m_virtualMachine->PauseAsync();
+-		auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler());
+-		if(gsHandler)
+-		{
+-			// Note: since we've forced GS into running on this/main/libretro thread
+-			// we need to clear its queue, to prevent it from locking up VM
+-			while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
+-			{
+-				std::this_thread::yield();
+-				gsHandler->Release();
+-			}
+-		}
++		// Note: since we've forced GS into running on this/main/libretro thread
++		// we need to clear its queue, to prevent it from locking up VM
++		PauseVirtualMachine();
++		if(auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler()))
++			gsHandler->Release();
+ 		m_virtualMachine->DestroyPadHandler();
+ 		m_virtualMachine->DestroyGSHandler();
+ 		m_virtualMachine->DestroySoundHandler();
+@@ -594,4 +604,6 @@ void retro_deinit()
+ 		m_virtualMachine = nullptr;
+ 	}
+ 	libretro_supports_bitmasks = false;
++	g_frameRate = 60;
++	g_bootFailed = false;
+ }

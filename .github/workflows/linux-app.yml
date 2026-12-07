@@ -4,7 +4,7 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
   push:
     branches: [linux-emuladores]
   workflow_dispatch:
@@ -145,3 +145,48 @@ jobs:
           make -C lutro -j"$(nproc)" platform=unix > l.txt 2>&1 || { tail -n 20 l.txt; exit 1; }
           git clone -q --depth 1 https://github.com/libretro/lutro-pong pong && (cd pong && zip -qr ../pong.lutro . -x '.git/*')
           ./lume-medir lutro/lutro_libretro.so "$PWD/pong.lutro" 3 | tee lutro.txt; grep -q '^resultado:' lutro.txt
+
+  # PlayStation 2 (Play! na versão e com o remendo da imagem, Mesa por software) e demonstrações do kit livre ps2sdk.
+  # A teapot desenha sempre na mesma tela e prendia o Lume; um arquivo que não é jogo não pode derrubar nada.
+  ps2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Demonstrações
+        run: |
+          cd "$RUNNER_TEMP"; git clone -q https://github.com/ps2dev/ps2sdk; git -C ps2sdk checkout -q 50896537637a35f7df44585803bbbc5026e65b23
+          docker run --rm -v "$PWD:/w" ghcr.io/ps2dev/ps2dev@sha256:191e871c226311ab22d50d2fb44f908d429e7c5f21b2c92e9c2b3c5479bc8a56 sh -c '
+            apk add -q make gmp mpfr4 mpc1 bash || true
+            for d in cube teapot vu1; do cd /w/ps2sdk/ee/draw/samples/$d; (make -f Makefile.sample || make) 2>&1 | tail -n 3; done'
+          mkdir f; for j in cube teapot vu1; do cp ps2sdk/ee/draw/samples/$j/$j.elf f/; done
+          head -c 4000000 /dev/zero > f/quebrado.iso
+      - name: Compilar o emulador
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libgles-dev libegl-dev libcurl4-openssl-dev libssl-dev zlib1g-dev libegl-mesa0 libgl1-mesa-dri libgbm1 imagemagick
+          P="$PWD/linux/buildroot/external/package/lume-core-play"
+          gcc -O2 -o "$RUNNER_TEMP/f/lume-medir" linux/tools/lume-medir.c -DLUME_LINUX -Ips4/SDL2 -Ips4/vendor/cores/include -ldl -lm
+          cd "$RUNNER_TEMP"; git clone -q https://github.com/jpd002/Play- play
+          git -C play checkout -q "$(sed -n 's/^LUME_CORE_PLAY_VERSION = //p' "$P/lume-core-play.mk")"; git -C play submodule -q update --init --recursive
+          for r in "$P"/*.patch; do patch -d play -p1 < "$r"; done
+          cmake -S play -B b -DCMAKE_BUILD_TYPE=Release $(sed -n 's/^LUME_CORE_PLAY_CONF_OPTS = //p' "$P/lume-core-play.mk") -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 > c.txt
+          cmake --build b --target play_libretro -j"$(nproc)" > m.txt 2>&1 || { grep -A5 'error' m.txt | head -n 40; exit 1; }
+          strip -s -o f/play_libretro.so b/Source/ui_libretro/play_libretro.so
+      - name: Abrem, com som inteiro e dois controles
+        run: |
+          cd "$RUNNER_TEMP"; E=0
+          for j in cube.elf vu1.elf teapot.elf quebrado.iso; do
+            s=0; LUME_JOGADORES=play:ps2:0 LUME_FOTO="$PWD/$j.ppm" timeout 60 stdbuf -oL f/lume-medir f/play_libretro.so "$PWD/f/$j" 10 > "f/$j.txt" 2>&1 < /dev/null || s=$?
+            echo "== $j (saída $s)"; cat "f/$j.txt"
+            [ "$s" = 0 ] && grep -q '^resultado:' "f/$j.txt" || { echo "ERRO: $j não terminou"; E=1; continue; }
+            if [ "$j" = quebrado.iso ]; then grep -q 'nao abriu' "f/$j.txt" || { echo "ERRO: sem aviso"; E=1; }; continue; fi
+            grep -q 'controles lidos: 1 2$' "f/$j.txt" || { echo "ERRO: controles"; E=1; }
+            # som: 44100 amostras por segundo do jogo
+            awk '/^resultado:/ { v = $2 / 60 } /^imagem:/ { for (i = 1; i < NF; i++) if ($i == "som:") s = $(i + 1) } END { r = s / (44100 * v); print "som: " r; exit !(r > 0.97 && r < 1.03) }' "f/$j.txt" || { echo "ERRO: som"; E=1; }
+            convert "$j.ppm" "f/$j.png" && [ "$(identify -format %k "f/$j.png")" -gt 3 ] || { echo "ERRO: $j sem imagem"; E=1; }
+          done
+          exit $E
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lume-ps2, path: '${{ runner.temp }}/f', retention-days: 14 }

@@ -94,7 +94,7 @@ struct CoreApi {
 enum { K_FCEUMM, K_SNES9X, K_GAMBATTE, K_MGBA, K_GENESIS, K_PCSX, K_STELLA, K_MAME,
        K_PCE, K_NGP, K_WSWAN, K_VB, K_HANDY, K_PROSYSTEM, K_ATARI800, K_FMSX, K_COLECO, K_VECX, K_INTV, K_O2EM, K_POKEMINI,
        K_FUSE, K_ZX81, K_CAP32, K_THEODORE, K_GW, K_NXENGINE, K_MRBOOM, K_PRBOOM, K_TYRQUAKE, K_LUTRO, K_FBNEO, K_NEOCD,
-       K_DESMUME, K_YABAUSE, K_PICODRIVE, K_VJAGUAR, K_VICE, K_PUAE, K_DOSBOX, K_PCFX, K_MUPEN, K_COUNT };   // estes 9: só no Linux (por enquanto)
+       K_DESMUME, K_YABAUSE, K_PICODRIVE, K_VJAGUAR, K_VICE, K_PUAE, K_DOSBOX, K_PCFX, K_MUPEN, K_PLAY, K_COUNT };   // estes 10: só no Linux (por enquanto)
 struct CoreMod { const char* name; const char* file; const char* prefix; bool tried, ok; char err[160]; int handle; };
 static CoreMod MODS[K_COUNT] = {
     {"FCEUmm", "fceumm", "fceumm"}, {"Snes9x 2010", "snes9x2010", "snes9x2010"}, {"Gambatte", "gambatte", "gambatte"},
@@ -112,6 +112,7 @@ static CoreMod MODS[K_COUNT] = {
     {"Virtual Jaguar", "virtualjaguar", "virtualjaguar"}, {"VICE x64sc", "vice_x64sc", "vice_x64sc"}, {"PUAE", "puae", "puae"},
     {"DOSBox Pure", "dosbox_pure", "dosbox_pure"}, {"Beetle PC-FX", "mednafen_pcfx", "pcfx"},
     {"Mupen64Plus-Next", "mupen64plus_next", "mupen64plus_next"},   // N64: desenha com a placa de vídeo (lume_linux_gl.h)
+    {"Play!", "play", "play"},   // PS2, experimental: placa de vídeo, sem a BIOS do console
 };
 static bool coreFileExists(int k) { char p[160]; snprintf(p, sizeof p, "/app0/sce_module/lume_%s.prx", MODS[k].file); struct stat st; return stat(p, &st) == 0; }
 static CoreApi CORES[K_COUNT];
@@ -215,6 +216,7 @@ static const SysDef SYSTEMS[] = {
     {"saturn", "segasaturn|sat", "cue|chd|iso|m3u", K_YABAUSE, "Sega_-_Saturn", SF_CUE, "Sega Saturn", "SEGA SATURN", "SAT", 0x8C96AA},
     {"nds", "ds|nintendods", "nds|zip", K_DESMUME, "Nintendo_-_Nintendo_DS", 0, "Nintendo DS", "NINTENDO DS", "DS", 0xC8CCD8},
     {"n64", "nintendo64|n64dd", "n64|v64|z64|zip", K_MUPEN, "Nintendo_-_Nintendo_64", 0, "Nintendo 64", "NINTENDO 64", "N64", 0x3CC878},
+    {"ps2", "playstation2", "iso|chd|cso|isz|cue|elf", K_PLAY, "Sony_-_PlayStation_2", SF_CUE, "PlayStation 2", "PLAYSTATION 2 (EXPERIMENTAL)", "PS2", 0x4A6EE0},
     {"pcfx", "pc-fx", "cue|chd|m3u", K_PCFX, "NEC_-_PC-FX", SF_CUE, "PC-FX", "NEC PC-FX", "PCFX", 0xD28CDC},
     {"jaguar", "atarijaguar|jag", "j64|jag|zip", K_VJAGUAR, "Atari_-_Jaguar", 0, "Atari Jaguar", "ATARI JAGUAR", "JAG", 0xE05050},
     {"c64", "commodore64|c64sc", "d64|t64|prg|crt|tap|g64|zip", K_VICE, "Commodore_-_64", 0, "Commodore 64", "COMMODORE 64", "C64", 0x8C8CFF},
@@ -242,7 +244,7 @@ static int sysOfFolder(const char* name) {
 static const struct { const char* folder; const char* sub; } SYSINFO[] = {
     {"nes", "Nintendo · 1983"}, {"snes", "Nintendo · 1990"}, {"gb", "Nintendo · 1989"}, {"gbc", "Nintendo · 1998"},
     {"gba", "Nintendo · 2001"}, {"megadrive", "Sega · 1988"}, {"mastersystem", "Sega · 1985"}, {"gamegear", "Sega · 1990"},
-    {"segacd", "Sega · 1991"}, {"sg1000", "Sega · 1983"}, {"ps1", "Sony · 1994"}, {"arcade", "Arcade · MAME"},
+    {"segacd", "Sega · 1991"}, {"sg1000", "Sega · 1983"}, {"ps1", "Sony · 1994"}, {"ps2", "Sony · 2000 · experimental"}, {"arcade", "Arcade · MAME"},
     {"fbneo", "Arcade · FBNeo"}, {"neocd", "SNK · 1994"}, {"pcengine", "NEC · 1987"}, {"pcenginecd", "NEC · 1988"},
     {"supergrafx", "NEC · 1989"}, {"ngp", "SNK · 1998"}, {"ngpc", "SNK · 1999"}, {"wonderswan", "Bandai · 1999"},
     {"wonderswancolor", "Bandai · 2000"}, {"virtualboy", "Nintendo · 1995"}, {"atarilynx", "Atari · 1989"},

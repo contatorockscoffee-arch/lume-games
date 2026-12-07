@@ -20,6 +20,7 @@ done
     echo 'source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-pcsx-rearmed/Config.in"'
     echo 'source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-snes9x2010/Config.in"'
     echo 'source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-mupen64plus-next/Config.in"'
+    echo 'source "$BR2_EXTERNAL_LUME_PATH/package/lume-core-play/Config.in"'
 } > "$EXT/Config.in"
 
 grep -v '^#' "$TSV" | grep -v '^$' | while IFS="$TAB" read -r arq repo commit sub pasta mk vars so lic; do
