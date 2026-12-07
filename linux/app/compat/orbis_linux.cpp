@@ -7,6 +7,7 @@
 #include "orbis/orbis_compat.h"
 #include "lume_linux_modulos.h"  // emuladores: abrir, achar funções e tirar da memória
 #include "lume_linux_remoto.h"   // lume-botao: controle pela rede para os testes
+#include "lume_remoto.h"          // acesso remoto: controle e som do Lume do computador
 #include "lume_direcional.h"      // posição dos direcionais
 
 #include <SDL2/SDL.h>
@@ -305,6 +306,11 @@ extern "C" int scePadReadState(int handle, OrbisPadData* d) {
             {SDL_SCANCODE_1, ORBIS_PAD_BUTTON_L2}, {SDL_SCANCODE_2, ORBIS_PAD_BUTTON_R2}, {SDL_SCANCODE_TAB, ORBIS_PAD_BUTTON_OPTIONS}, {SDL_SCANCODE_F1, ORBIS_PAD_BUTTON_TOUCH_PAD}};
         if (k) for (unsigned i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) if (k[KEYS[i].s]) d->buttons |= KEYS[i].m;
         d->buttons |= lume_linux_botoes_remotos(1);   // lume-botao (testes pela rede)
+        if (lume_remoto_ativo()) {   // quem está no computador joga junto, no controle 1
+            uint8_t r[4]; d->buttons |= lume_remoto_controle(r);
+            if (r[0] != 128 || r[1] != 128) { d->leftStick.x = r[0]; d->leftStick.y = r[1]; }
+            if (r[2] != 128 || r[3] != 128) { d->rightStick.x = r[2]; d->rightStick.y = r[3]; }
+        }
         if (d->buttons & ORBIS_PAD_BUTTON_L2) d->analogButtons.l2 = 255;
         if (d->buttons & ORBIS_PAD_BUTTON_R2) d->analogButtons.r2 = 255;
         d->connected = true;
@@ -322,7 +328,7 @@ extern "C" int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList*
 }
 
 // ================================================================ som (ALSA)
-static snd_pcm_t* pcm = nullptr; static uint32_t pcmFrames = 256;
+static snd_pcm_t* pcm = nullptr; static uint32_t pcmFrames = 256, pcmHz = 48000;
 extern "C" int sceAudioOutInit(void) { return 0; }
 extern "C" int sceAudioOutOpen(int, int, int, uint32_t len, uint32_t freq, uint32_t) {
     if (pcm) return 1;
@@ -331,11 +337,12 @@ extern "C" int sceAudioOutOpen(int, int, int, uint32_t len, uint32_t freq, uint3
     // ~4 blocos de fila no hardware (21 ms a 48 kHz): o ritmo continua vindo do sceAudioOutOutput, que bloqueia
     r = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, freq, 1, (unsigned)((uint64_t)len * 4 * 1000000 / freq));
     if (r < 0) { printf("[linux] som: %s\n", snd_strerror(r)); snd_pcm_close(pcm); pcm = nullptr; return ERR_FAIL; }
-    pcmFrames = len; return 1;
+    pcmFrames = len; pcmHz = freq; return 1;
 }
 extern "C" int sceAudioOutOutput(int handle, const void* buf) {
     if (handle != 1 || !pcm || !buf) return ERR_FAIL;
     const int16_t* p = (const int16_t*)buf; snd_pcm_uframes_t left = pcmFrames;
+    lume_remoto_som(p, (int)pcmFrames, pcmHz);
     while (left) {
         snd_pcm_sframes_t n = snd_pcm_writei(pcm, p, left);
         if (n < 0) { if (snd_pcm_recover(pcm, (int)n, 1) < 0) return ERR_FAIL; continue; }   // fila secou: recomeça

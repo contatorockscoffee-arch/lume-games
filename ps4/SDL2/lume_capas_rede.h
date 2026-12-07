@@ -31,11 +31,11 @@ static inline int lume_capas_inteiro(const uint8_t* p, long long len) {
 }
 
 // Pacotes em ordem de preferência: no Bartop, o banco de capas do desktop do dono (capas-dono.pak, copiado do PC) vem antes
-// do pacote da internet, como no desktop. Em cada um vale a chave do título e depois a do arquivo. Devolve o pacote, ou -1.
+// do pacote da internet, como no desktop. Em cada um vale a chave do título, a do arquivo e a do endereço da capa. Devolve o pacote, ou -1.
 typedef struct { const char* arquivo; uint8_t* tab; uint32_t n; } LumeCapasPacote;
-static inline int lume_capas_escolhe(const LumeCapasPacote* p, int np, const uint64_t chaves[2], uint32_t* off, uint32_t* tam) {
+static inline int lume_capas_escolhe(const LumeCapasPacote* p, int np, const uint64_t chaves[3], uint32_t* off, uint32_t* tam) {
     for (int i = 0; i < np; i++)
-        for (int k = 0; k < 2; k++)
+        for (int k = 0; k < 3; k++)
             if (p[i].tab && chaves[k] && lume_capas_find(p[i].tab, p[i].n, chaves[k], off, tam)) return i;
     return -1;
 }

@@ -357,6 +357,11 @@ body:before{content:"";position:fixed;inset:0;z-index:100;pointer-events:none;ba
 .rp-spacer{flex:1}
 .rp-stage{position:relative;min-height:240px;border:1px solid var(--border);border-radius:0 0 12px 12px;background:#000;display:grid;place-items:center;overflow:hidden}
 .rp-stage-msg{display:flex;align-items:center;gap:.6rem;color:#cfe3ff;font-weight:700}
+/* 2.9.10: Conectar Bartop (com a tela aberta, só ela e a barra) */
+body.bt-on .rp-heading,body.bt-on > footer{display:none}body.bt-on .rp-page{padding-top:1rem;padding-bottom:0}
+.bt-tela{display:block;outline:0}.bt-tela[hidden]{display:none}
+.bt-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2rem;background:rgba(0,0,0,.6)}.bt-msg[hidden]{display:none}
+.bt-codigo{font-size:4rem;letter-spacing:.12em;color:var(--cyan)}.bt-codigo[hidden]{display:none}
 .rp-legal{color:#7f8da6;font-size:.78rem;margin:.8rem 0 0}
 .rp-legal .link-button{font-size:.78rem}
 body.rp-full .topbar,body.rp-full > footer,body.rp-full .rp-heading,body.rp-full .rp-legal{display:none}

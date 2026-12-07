@@ -3,7 +3,7 @@ name: Servidor - testes (PR)
 # Dados inventados, servidor local em porta aleatória; não publica nada.
 on:
   pull_request:
-    paths: ['cloud/**', '.github/workflows/testes-cloud.yml']
+    paths: ['cloud/**', 'ps4/tools/release/**', '.github/workflows/testes-cloud.yml']
   push:
     branches: [main]
     paths: ['cloud/**']
@@ -25,3 +25,5 @@ jobs:
         run: node test-comunidade.mjs
       - name: Internet Archive fora do ar não derruba o servidor
         run: node test-archive-queda.mjs
+      - name: Versões do PS4 e do Bartop (assinatura e servidor)
+        run: node test-release.mjs

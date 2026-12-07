@@ -59,6 +59,8 @@ jobs:
           # o CMake (host-ninja) exige um caminho de arquivo em HOSTCC, não "gcc -std=gnu11": usa um wrapper
           printf '#!/bin/sh\nexec gcc -std=gnu11 "$@"\n' > "$RUNNER_TEMP/gcc-c11"
           chmod +x "$RUNNER_TEMP/gcc-c11"
+          # o CMake 4 do runner recusa pacotes que pedem CMake anterior a 3.5 (libjpeg-turbo 2.1.5, do acesso remoto)
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
           if ! make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" BR2_DL_DIR="$RUNNER_TEMP/br-dl" HOSTCC="$RUNNER_TEMP/gcc-c11" -j"$(nproc)" > "$log" 2>&1; then
             echo "=== linhas de erro"
             grep -nE 'make(\[[0-9]+\])?: \*\*\*|CMake Error|[^a-z]error:|No space|Killed' "$log" | head -n 40 || true

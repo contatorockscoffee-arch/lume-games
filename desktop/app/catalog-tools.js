@@ -318,11 +318,11 @@ async function refreshMetadata(manual=false){
   let updated=0,checked=0,resumed=false;
   // 2.3.0: o botão fica livre: clicar nele para esta busca automática e começa a "Sincronizar todas as capas".
   try{
-    if(manual)attempted.clear();
+    if(manual)attempted.clear();else await window.lumeLoja?.pronto?.();
     while(!metadataStop){
       const item=state.items.find(game=>game.type==='jogos'&&!game.catalogCover&&
         (!game.providerId||!game.cover||game.cover.startsWith('data:'))&&
-        (manual||!(game.coverCheckedUntil>Date.now()))&&
+        (manual||!(game.coverCheckedUntil>Date.now())&&!window.lumeLoja?.temCapa?.(game))&&   // 2.9.10: com capa, não pergunta de novo a cada abertura
         attempted.get(game.id)!==source);
       if(!item)break;
       status.textContent='Buscando capas e descrições… '+checked+' consultados.';

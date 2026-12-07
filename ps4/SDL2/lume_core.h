@@ -3,7 +3,7 @@
 // pré-visualização para PC (preview/, compilado em WebAssembly).
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
-#define LUME_VERSION_STR "2.5.0"
+#define LUME_VERSION_STR "2.5.1"
 // Build completa sobre a base de emulação 2.2.2 do Cláudio.
 // Mantém a tela/núcleo de emulação e reativa Loja, Games, ROMs e Downloads.
 #define LUME_CLEAN_BUILD 0
@@ -208,6 +208,8 @@ void        lume_update_prompt(const char* version, const char* notes);
 int         lume_update_prompt_open(void);
 #ifdef LUME_LINUX
 void        lume_bartop_version(const char* v);            // versão do Bartop (/etc/lume-versao), mostrada na interface
+// Computador pedindo acesso remoto: nome e código (o mesmo na tela dele). nome nulo = fecha. LUME_ACT_CLOUD 7 autoriza, 8 recusa.
+void        lume_remote_prompt(const char* nome, const char* codigo);
 void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
 #endif
 

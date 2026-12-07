@@ -4,7 +4,7 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
   push:
     branches: [linux-emuladores]
   workflow_dispatch:
@@ -21,14 +21,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
-            libasound2-dev libbearssl-dev libstb-dev xvfb x11-apps imagemagick \
+            libasound2-dev libbearssl-dev libstb-dev libjpeg-dev xvfb x11-apps imagemagick \
             libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1   # placa de vídeo (OpenGL ES) por software: teste do N64
 
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)
         run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
 
       - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
-        run: make -C linux/app -k -j"$(nproc)"   # -k: mostra todos os erros de uma vez
+        run: |
+          make -C linux/app -k -j"$(nproc)"   # -k: mostra todos os erros de uma vez
+          cp -L /usr/lib/x86_64-linux-gnu/libjpeg.so.8 linux/app/build/   # para provar este binário no Bartop antes da imagem
 
       - name: O binário não usa AVX
         # o Pentium G2030 não tem AVX: uma instrução dessas trava o Lume com "instrução ilegal"
@@ -74,7 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: lume-linux-x86_64
-          path: linux/app/build/lume
+          path: |
+            linux/app/build/lume
+            linux/app/build/libjpeg.so.8
           retention-days: 14
 
   # Doom parado na abertura: as demonstrações passam em sequência e a de 3 jogadores do Freedoom derrubava o Lume.

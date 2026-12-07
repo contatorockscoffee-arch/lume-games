@@ -1,6 +1,6 @@
 {
   "name": "lume-homebrew-desktop",
-  "version": "2.9.9",
+  "version": "2.9.10",
   "description": "Lume Homebrew: homebrew e emuladores para PS4 e emulação retrô dos seus próprios backups",
   "main": "main.js",
   "author": "Lume",
@@ -53,6 +53,7 @@
       "planilha.js",
       "varredura.js",
       "admin-catalogo-main.js",
+      "capas-guardadas.js",
       "retro.js",
       "retro-consoles.js",
       "retro-scan.js",
@@ -72,6 +73,7 @@
       "app/lume-catalogs/**/*",
       "torrent-engine.js",
       "remote-play.js",
+      "bartop.js",
       "loja-covers.js",
       "loja-info.js",
       "owner-covers.js",

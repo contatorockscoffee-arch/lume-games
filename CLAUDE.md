@@ -2,6 +2,7 @@
 
 1. **Este repositório (`main`) é a única fonte.** Não existe cópia local "oficial"; não compile nem publique a partir de outra pasta.
 2. **Lançar versão = só pelos workflows** `PS4 - gerar e publicar` e `Desktop - gerar e publicar` (Actions > Run workflow).
+   O Bartop sai pelo `Bartop - publicar`, que assina a imagem já testada (não compila de novo).
    Nunca rode `electron-builder`, `build.bat` ou scripts de publicação na mão para publicar. Para testar, rode o workflow com **publicar** desmarcado.
 3. **PS4 é sempre PKG completo.** Nada de patch.
 4. **Chave de assinatura:** só no segredo `LUME_SIGNING_KEY`. Nunca leia, copie, gere ou troque a chave; a pública está embutida nos apps.
@@ -45,3 +46,6 @@ sincronizadas, e a versão foi publicada assim, sem teste e direto no `main`. A 
 - O resultado fica na release **`capas`** (nunca apague): `capas-desktop.tar`, `capas.pak` e `banco-capas.tar`
   (banco do dono; a rodada seguinte só busca o que falta). Os workflows do desktop e do PS4 baixam dali antes de compilar.
 - O relatório dos itens sem capa encontrada (`sem-capa.txt`) fica no Artifacts da execução. Não leia nem conte (regra 6).
+- 2.9.10: a capa que já está no catálogo também entra no pacote, com a chave `url/<hash do endereço>`. PC, PS4 e Bartop procuram pelo
+  nome e depois pelo endereço. O que ainda não está no pacote é baixado **uma vez** e fica guardado (`desktop/capas-guardadas.js`;
+  `covers/` no PS4 e no Bartop). Na tela do desktop, capa da internet sempre passa por `capaLocal()`, nunca direto no `src`.

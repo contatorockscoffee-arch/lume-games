@@ -485,6 +485,22 @@ else
     echo "aviso: sem compilador C, teste do controle pela rede pulado"
 fi
 
+# --- acesso remoto: o programa do Bartop e o do computador (desktop/bartop.js) conversando de verdade ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/janela" "$REPO/linux/tests/remoto/teste-janela.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da janela Autorizar não compilou"
+    O=$("$T/janela"); [ "$O" = "8 7 8 0 1" ] && ok "acesso remoto: a TV só autoriza quem for escolhido de propósito" || falha "janela Autorizar: $O"
+fi
+if [ "${LUME_TESTE_GL:-}" = 1 ]; then   # linux-app.yml: tem BearSSL, libjpeg e node
+    mkdir -p "$T/acesso"
+    c++ -O1 -g -fsanitize=address,undefined -std=gnu++17 -w -I "$REPO/linux/app/compat" -o "$T/acesso/servidor" "$REPO/linux/tests/remoto/servidor.cpp" "$REPO/linux/app/compat/lume_remoto.cpp"         -lbearssl $(pkg-config --cflags --libs libjpeg) -lpthread || falha "acesso remoto não compilou"
+    node "$REPO/linux/tests/remoto/interop.js" "$T/acesso/servidor" "$T/acesso" && ok "acesso remoto: autorizar, imagem, som, controle, intruso e desligar" || falha "acesso remoto"
+fi
+# a ajuda das Configurações tem uma linha só na TV: acima de 115 letras ela aparece cortada
+L=$(LC_ALL=C.UTF-8 awk -F'", "' '/{"(som|tela_res|tela_formato|remoto)", "/ { split($3, p, "\""); n++; if (length(p[1]) > 115) ruim = ruim " " $1 } END { print n ruim }' "$REPO/ps4/SDL2/lume_core.cpp")
+[ "$L" = 4 ] && ok "Configurações do Bartop: ajuda cabe na linha" || falha "ajuda comprida demais nas Configurações: $L"
+grep -q 'lume_linux_foto_pedida() || lume_remoto_pede_quadro()' "$REPO/ps4/SDL2/main.cpp" && grep -A6 'static void fotoMenu()' "$REPO/ps4/SDL2/lume_retro.cpp" | grep -q 'lume_remoto_pede_quadro()'     && ok "acesso remoto: a imagem aparece ao conectar, mesmo com a tela parada" || falha "acesso remoto: tela parada não é enviada ao conectar"
+tem "BR2_PACKAGE_JPEG_TURBO=y" && ok "libjpeg-turbo na imagem" || falha "defconfig sem libjpeg-turbo"
+
 # --- placa de vídeo (OpenGL ES) para os emuladores que desenham com ela (N64) ---
 # Roda com LUME_TESTE_GL=1 (linux-app.yml, que instala o Mesa por software); sem isso, só as checagens do código.
 grep -q 'case RETRO_ENVIRONMENT_SET_HW_RENDER: return lume_gl_aceitar(' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'data = lume_gl_ler(&w, &h, &pitch);' "$REPO/ps4/SDL2/lume_retro.cpp" \
