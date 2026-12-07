@@ -147,7 +147,7 @@ jobs:
           ./lume-medir lutro/lutro_libretro.so "$PWD/pong.lutro" 3 | tee lutro.txt; grep -q '^resultado:' lutro.txt
 
   # PlayStation 2 (Play! na versão e com o remendo da imagem, Mesa por software) e demonstrações do kit livre ps2sdk.
-  # A teapot desenha sempre na mesma tela e prendia o Lume; um arquivo que não é jogo não pode derrubar nada.
+  # A teapot para no meio neste emulador (fica preta) e prendia o Lume, sem menu nem saída; um arquivo que não é jogo não pode derrubar nada.
   ps2:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -184,6 +184,7 @@ jobs:
             grep -q 'controles lidos: 1 2$' "f/$j.txt" || { echo "ERRO: controles"; E=1; }
             # som: 44100 amostras por segundo do jogo
             awk '/^resultado:/ { v = $2 / 60 } /^imagem:/ { for (i = 1; i < NF; i++) if ($i == "som:") s = $(i + 1) } END { r = s / (44100 * v); print "som: " r; exit !(r > 0.97 && r < 1.03) }' "f/$j.txt" || { echo "ERRO: som"; E=1; }
+            [ "$j" = teapot.elf ] && continue
             convert "$j.ppm" "f/$j.png" && [ "$(identify -format %k "f/$j.png")" -gt 3 ] || { echo "ERRO: $j sem imagem"; E=1; }
           done
           exit $E

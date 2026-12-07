@@ -1,7 +1,7 @@
 Play! dentro do Lume: não trava o menu, dois controles, som inteiro e saves na pasta certa
 
 - retro_run devolve o controle a cada quadro do PS2 (no máximo 100 ms). Antes esperava o jogo trocar a tela
-  mostrada: quem desenha sempre na mesma ficava preso, e nem o menu do Lume abria.
+  mostrada: se o jogo parasse no meio, o Lume ficava preso, sem menu nem saída.
 - Jogo que não abre mostra um aviso em vez de derrubar o Lume; reiniciar e sair param o PS2 antes. Se ele não
   parar em 5 s, o Lume fecha e o sistema o abre de novo.
 - Som: guarda todos os blocos do quadro (o segundo apagava o primeiro). Dois controles. Jogos europeus a 50 Hz.
