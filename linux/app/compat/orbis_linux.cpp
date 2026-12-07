@@ -246,6 +246,7 @@ extern "C" int sceHttpDeleteTemplate(int tpl) { delObj(tpls, tpl); return 0; }
 #define NCTL ORBIS_USER_SERVICE_MAX_LOGIN_USERS
 static SDL_GameController* ctl[NCTL];
 static uint32_t lastScan = 0;
+static SDL_threadID padThread = 0;   // thread principal (a que abriu os controles)
 static void scanControllers() {
     uint32_t now = SDL_GetTicks();
     if (lastScan && now - lastScan < 1000) return;
@@ -261,12 +262,16 @@ static void scanControllers() {
 }
 extern "C" int scePadInit(void) {
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) { printf("[linux] SDL controles: %s\n", SDL_GetError()); return ERR_FAIL; }
+    padThread = SDL_ThreadID();
     scanControllers(); return 0;
 }
 extern "C" int scePadOpen(int userId, int, int, const void*) { return (userId >= 1 && userId <= NCTL) ? userId : ERR_FAIL; }
 static uint8_t stickByte(Sint16 v) { return (uint8_t)((v + 32768) >> 8); }
 extern "C" int scePadReadState(int handle, OrbisPadData* d) {
     if (handle < 1 || handle > NCTL) return ERR_FAIL;
+    // O SDL só atualiza controle e teclado quando alguém recolhe os eventos, e só a thread principal pode. O menu de pausa
+    // lê o controle sem passar pelo laço da interface: sem isto ele abria e não obedecia mais a nenhum botão.
+    if (SDL_ThreadID() == padThread) SDL_PumpEvents();
     scanControllers();
     memset(d, 0, sizeof *d);
     d->leftStick.x = d->leftStick.y = d->rightStick.x = d->rightStick.y = 128;

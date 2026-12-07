@@ -1,0 +1,54 @@
+// ROMs com o mesmo nome e o mesmo console viram um card só, com as opções de download nos detalhes (como na Loja de PKG e
+// no desktop). Antes cada arquivo era um card, com o mesmo nome e a mesma capa. Jogos, consoles e links inventados.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "lume_core.h"
+void* lume_alloc(size_t n) { return calloc(1, n); }
+void lume_free(void* p) { free(p); }
+static void aperta(int b) { lume_tick(200); lume_button(b, 1); lume_button(b, 0); }
+// Número do arquivo (https://example.com/N.tsa) que o botão mandaria baixar ou jogar; 0 = nada.
+static int pedido(int botao, int* acao = nullptr) {
+    int g = -1, a, n = 0; while (lume_take_action(&g)) {}
+    aperta(botao);
+    while ((a = lume_take_action(&g)) != 0) if (a == LUME_ACT_DOWNLOAD || a == LUME_ACT_PLAY) { n = atoi(lume_game_pkg_url(g) + 20); if (acao) *acao = a; }
+    return n;
+}
+int main(void) {
+    lume_init(1920, 1080);
+    lume_register_system(0, "Console Teste A", "CONSOLE TESTE A", "TSTA", 0x3366ff, "Core Teste A", "testa");
+    lume_register_system(1, "Console Teste B", "CONSOLE TESTE B", "TSTB", 0xff6633, "Core Teste B", "testb");
+    const char* lista = R"J({"DATA":{
+        "https://example.com/1.tsa":{"name":"Alfa Teste, The (USA)","console":"testa"},
+        "https://example.com/2.tsa":{"name":"The Alfa Teste (Japan) [!].zip","console":"testa"},
+        "https://example.com/3.tsa":{"name":"Álfa - Teste (Europe) (Rev 1)","console":"testa"},
+        "https://example.com/4.tsa":{"name":"Alfa Teste 2","console":"testa"},
+        "https://example.com/5.tsa":{"name":"テスト一","console":"testa"},
+        "https://example.com/6.tsa":{"name":"テスト二","console":"testa"},
+        "https://example.com/7.tsa":{"name":"Beta Teste (Disc 1)","console":"testa"},
+        "https://example.com/8.tsa":{"name":"Beta Teste (Disc 2)","console":"testa"},
+        "https://example.com/9.tsb":{"name":"Alfa Teste","console":"testb"}}})J";
+    lume_begin_catalog(); lume_add_feed(lista, (int)strlen(lista), LUME_FEED_ROMS); lume_end_catalog();
+    lume_set_system_count(0, 0); lume_set_system_count(1, 0);
+    // anda pela grade do console A: quantos cards diferentes
+    int visto[10] = {0}, cards = 0;
+    for (int i = 0; i < 6; i++) {   // os cards cabem na primeira fileira
+        int n = pedido(LB_TRIANGLE);
+        if (n > 0 && n < 10 && !visto[n]) { visto[n] = 1; cards++; }
+        aperta(LB_RIGHT);
+    }
+    printf("cards=%d\n", cards);
+    for (int i = 0; i < 12; i++) aperta(LB_LEFT);
+    // volta ao começo, acha o card do Alfa e abre os detalhes
+    for (int i = 0; i < 12 && pedido(LB_TRIANGLE) > 3; i++) aperta(LB_RIGHT);
+    aperta(LB_CROSS);
+    printf("opcoes=%d", pedido(LB_TRIANGLE));
+    for (int i = 0; i < 3; i++) { aperta(LB_DOWN); printf(" %d", pedido(LB_TRIANGLE)); }
+    printf("\n");
+    aperta(LB_CIRCLE);
+    // a segunda opção foi baixada: o card passa a ser ela, e o botão joga em vez de baixar outra
+    lume_dl_set(lume_find_game_by_url("https://example.com/2.tsa"), LUME_DL_DONE, 1, 0, 0, 1, "");
+    int a = 0, n = pedido(LB_TRIANGLE, &a);
+    printf("baixada=%d%s\n", n, a == LUME_ACT_PLAY ? " joga" : " baixa");
+    return 0;
+}

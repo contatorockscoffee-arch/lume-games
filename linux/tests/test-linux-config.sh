@@ -202,6 +202,17 @@ if command -v c++ >/dev/null 2>&1; then
 else
     echo "aviso: sem compilador C++, teste da Loja pulado"
 fi
+# --- ROMs com o mesmo nome e console: um card com opções de download (núcleo de verdade) ---
+if command -v c++ >/dev/null 2>&1; then
+    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/grupos" \
+        "$REPO/linux/tests/loja/teste-grupos.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste dos grupos de ROMs não compilou"
+    O=$("$T/grupos" | tr '\n' ';')
+    [ "$O" = "cards=5;opcoes=1 2 3 1;baixada=2 joga;" ] && ok "ROMs iguais viram um card com opções" || falha "grupos de ROMs: $O"
+fi
+grep -qF 'if (SDL_ThreadID() == padThread) SDL_PumpEvents();' "$REPO/linux/app/compat/orbis_linux.cpp" \
+    && ok "menu de pausa obedece ao controle de verdade" || falha "menu de pausa não lê o controle de verdade"
+grep -B1 '^    startUpdateThread();' "$REPO/ps4/SDL2/main.cpp" | grep -q '#ifndef LUME_LINUX' \
+    && ok "Bartop não oferece a atualização do PS4" || falha "Bartop oferece o PKG do PS4"
 grep -qF 'g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar"' "$REPO/ps4/SDL2/lume_core.cpp" \
     && ok "Loja: o painel do jogo baixado diz Jogar" || falha "Loja: \"Pronto para jogar\" passa da borda do painel"
 

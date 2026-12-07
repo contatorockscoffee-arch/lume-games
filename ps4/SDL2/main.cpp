@@ -3277,7 +3277,9 @@ int main(int, char**) {
 #endif
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
+#ifndef LUME_LINUX   // Bartop: o canal online só tem o PKG do PS4
     startUpdateThread();
+#endif
 #ifdef LUME_LINUX
     if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
@@ -3391,6 +3393,9 @@ int main(int, char**) {
                 lume_toast("Conecte ou crie sua conta Lume para baixar");
             }
             else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
+#ifdef LUME_LINUX
+            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) lume_toast("O Bartop ainda não se atualiza sozinho pela internet");
+#endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
                 if (updateState.installed) lume_toast("A versão nova já foi instalada. Feche o Lume e abra de novo.");
                 else if (updateState.ready && !updateState.installing) lume_update_prompt(updateState.version, updateState.notes);

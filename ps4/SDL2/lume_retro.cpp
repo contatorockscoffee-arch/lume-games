@@ -1673,6 +1673,9 @@ static void fotoMenu() {}
 #endif
 static uint32_t menuButtons(uint32_t& prev, uint32_t& heldSince) {
     fotoMenu();
+#ifdef LUME_LINUX
+    if (lume_linux_fechar_pendente()) return ORBIS_PAD_BUTTON_CIRCLE;   // pediram para fechar o Lume: sai dos menus
+#endif
     pollPads(); uint32_t b = ps[0].raw;
     uint32_t down = prev == ~0u ? 0 : (b & ~prev);
     const uint32_t DIRS = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT;
