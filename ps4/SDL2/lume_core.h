@@ -44,6 +44,7 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_PROFILE,     // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
        LUME_ACT_WIFI,        // Bartop: 0 procurar redes, 1 conectar (lume_wifi_ui_id/senha), 2 esquecer, 3 fechou a janela
        LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
+       LUME_ACT_ENERGIA,     // Bartop: 0 reiniciar, 1 desligar (já confirmado na janela)
        LUME_ACT_COMM };      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista

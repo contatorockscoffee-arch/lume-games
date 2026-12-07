@@ -1,5 +1,9 @@
 largura=1440
 painel_na_tela=1
+energia_sem_ler=-1
+energia_bola=-1
+desligar=1
+reiniciar=0
 abriu=1 pedido=0
 procurando=-1
 curta=-1

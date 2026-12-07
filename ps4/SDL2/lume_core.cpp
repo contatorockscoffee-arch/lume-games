@@ -529,7 +529,7 @@ static char cloudVal[NCLOUD][160] = {"Não conectada", "Conecte a conta primeiro
 #endif
 // 2.4.0: a coluna da direita começa com "Seu perfil" (linha 0); as linhas da nuvem vêm depois (linha r = nuvem r - 1).
 #ifdef LUME_LINUX
-#define NROWR (NCLOUD + 3)   // Bartop: as duas últimas linhas são Controles sem fio e Wi-Fi
+#define NROWR (NCLOUD + 4)   // Bartop: as três últimas linhas são Controles sem fio, Wi-Fi e Reiniciar ou desligar
 #else
 #define NROWR (NCLOUD + 1)
 #endif
@@ -2076,7 +2076,7 @@ static void drawSettings() {
         y += passo;
     }
     if (zone == Z_LIST) {
-        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : setSel - NSET - 1 == NCLOUD ? "Cruz procura e conecta um controle de PS4, PS5 ou outro Bluetooth. Depois, basta apertar PS para ele conectar." : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
+        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : setSel - NSET - 1 == NCLOUD ? "Cruz procura e conecta um controle de PS4, PS5 ou outro Bluetooth. Depois, basta apertar PS para ele conectar." : setSel - NSET - 1 > NCLOUD + 1 ? "Cruz pergunta se é para reiniciar ou desligar o Bartop. Use antes de tirar da tomada, para não perder nada." : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
         if (estreita()) wrapText(LF_R15, M + 4, y + 2, aj, C_SOFT, w, 21, 2, true); else drawTextFit(LF_R15, M + 4, y + 2, aj, C_SOFT, w);
     }
     y += estreita() ? 52 : 28;
@@ -2119,7 +2119,7 @@ static void drawSettings() {
             hy += 64; continue;
         }
         int i = r - 1;
-        const char *rot = LUME_LINUX_OU(i > NCLOUD ? "Wi-Fi" : i == NCLOUD ? "Controles sem fio" : CLOUD_LABEL[i], CLOUD_LABEL[i]), *val = LUME_LINUX_OU(i > NCLOUD ? wifiLinha : i == NCLOUD ? ctlLinha : cloudVal[i], cloudVal[i]);
+        const char *rot = LUME_LINUX_OU(i > NCLOUD + 1 ? "Reiniciar ou desligar" : i > NCLOUD ? "Wi-Fi" : i == NCLOUD ? "Controles sem fio" : CLOUD_LABEL[i], CLOUD_LABEL[i]), *val = LUME_LINUX_OU(i > NCLOUD + 1 ? "Escolher" : i > NCLOUD ? wifiLinha : i == NCLOUD ? ctlLinha : cloudVal[i], cloudVal[i]);
         int lw = textW(LF_B17, rot);
         drawText(LF_B17, hx + 20, textYCenter(LF_B17, hy, 56), rot, C_TEXT);
         int maxV = cw - lw - 80; const char* v = ellipsize(LF_B15, val, -1, maxV - 32);
@@ -2131,7 +2131,10 @@ static void drawSettings() {
     hy += 30;
     drawText(LF_B13, hx, hy, "DURANTE O JOGO", C_MUTED, -1, 2); hy += 32;
     const char* help[7] = {"L3 + R3 (ou segurar o touchpad): menu", "Options = Start   \xE2\x80\xA2   Touchpad = Select", "No menu: salvar e carregar estado,", "trocar disco (PS1), imagem e", "opções do emulador.", "Pastas: os nomes do Batocera e do RetroBat", "(nes, snes, megadrive, psx, mame, fbneo...)"};
-    const int nh = LUME_LINUX_OU(5, 7);   // Bartop: as pastas já estão na coluna da esquerda
+#ifdef LUME_LINUX
+    help[2] = "No menu: salvar, carregar e trocar disco";
+#endif
+    const int nh = LUME_LINUX_OU(3, 7);   // Bartop: as pastas já estão na coluna da esquerda
     for (int i = 0; i < nh; i++) { if (i == 5) hy += 18; drawText(LF_R17, hx, hy, help[i], C_SOFT); hy += 30; }
 }
 
@@ -2566,10 +2569,37 @@ static void drawControles() {
     }
 }
 #endif
+#ifdef LUME_LINUX
+// ---------------------------------------------------------------- Reiniciar ou desligar. Começa em Cancelar: Cruz sem ler não desliga.
+static bool enOn = false; static int enSel = 2;
+static void enPress(int b) {
+    if (b == LB_UP) { if (enSel > 0) enSel--; }
+    else if (b == LB_DOWN) { if (enSel < 2) enSel++; }
+    else if (b == LB_CIRCLE || (b == LB_CROSS && enSel == 2)) enOn = false;
+    else if (b == LB_CROSS) { enOn = false; toast(enSel ? "Desligando o Bartop…" : "Reiniciando o Bartop…"); pushAction(LUME_ACT_ENERGIA, enSel); }
+}
+static void drawEnergia() {
+    const int mw = 860, mh = 520, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10, x = mx + 56, w = mw - 112; int y = my + 44;
+    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
+    glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
+    fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
+    strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+    drawText(LF_B30, x, y, "Reiniciar ou desligar o Bartop?", C_TEXT); y += 50;
+    drawTextFit(LF_R20, x, y, "Os downloads param agora e continuam quando ele ligar.", C_SOFT, w); y += 56;
+    static const char* const OP[3][2] = {{"Reiniciar", "Desliga e liga sozinho"}, {"Desligar", "Para ligar, use o botão do Bartop"}, {"Cancelar", ""}};
+    for (int i = 0; i < 3; i++, y += 90) {
+        bool foc = i == enSel;
+        if (foc) glowRound(x, y, w, 76, 16, 18, rgba(38, 228, 245, 80));
+        fillRound(x, y, w, 76, 16, foc ? rgba(38, 228, 245, 40) : rgba(255, 255, 255, 12)); strokeRound(x, y, w, 76, 16, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 40));
+        drawText(LF_B22, x + 28, textYCenter(LF_B22, y, 76), OP[i][0], C_TEXT); drawTextR(LF_R17, x + w - 28, textYCenter(LF_R17, y, 76), OP[i][1], C_SOFT);
+    }
+}
+#endif
 static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
 #ifdef LUME_LINUX
     if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+    else if (enOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Cancelar"); }
     else if (ctlOn) { if (!ctlOcupado) hint(x, cy, 0, "Procurar de novo"); if (!ctlOcupado && ctlSel < nCtl && !ctls[ctlSel].ligado) hint(x, cy, 3, "Esquecer"); hint(x, cy, 1, "Fechar"); }
     else if (wifiOn && wifiTeclado) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 3, "Maiúsculas"); hint(x, cy, 6, "Conectar"); hint(x, cy, 1, "Voltar"); }
     else if (wifiOn) { if (nWifi) hint(x, cy, 0, "Conectar"); hint(x, cy, 2, "Procurar de novo"); if (nWifi && wifiSel < nWifi && wifiRedes[wifiSel].salva) hint(x, cy, 3, "Esquecer"); hint(x, cy, 1, "Fechar"); }
@@ -2719,6 +2749,7 @@ static void press(int b) {
 #ifdef LUME_LINUX
     if (wifiOn) { wifiPress(b); return; }
     if (ctlOn) { ctlPress(b); return; }
+    if (enOn) { enPress(b); return; }
     if (acctOn && !pairOn && b == LB_TRIANGLE) { wifiAbrir(); return; }   // sem internet não dá para entrar na conta: o Wi-Fi abre daqui
 #endif
     if (pairOn) { if (b == LB_CIRCLE) { pairOn = false; pushAction(LUME_ACT_PAIR_CANCEL, 0); } return; }
@@ -2795,6 +2826,7 @@ static void press(int b) {
 #ifdef LUME_LINUX
         else if (right && row == NCLOUD + 1) { if (b == LB_CROSS) ctlAbrir(); }
         else if (right && row == NCLOUD + 2) { if (b == LB_CROSS) wifiAbrir(); }
+        else if (right && row == NCLOUD + 3) { if (b == LB_CROSS) { enOn = true; enSel = 2; } }
 #endif
         else if (right) { if (b == LB_CROSS) pushAction(LUME_ACT_CLOUD, cloudGameOf(row - 1)); }
         else if (b == LB_CROSS || b == LB_TRIANGLE) {
@@ -4095,6 +4127,7 @@ uint32_t* lume_render(void) {
 #ifdef LUME_LINUX
     if (wifiOn) { drawWifi(); drawFooter(); }
     if (ctlOn) { drawControles(); drawFooter(); }
+    if (enOn) { drawEnergia(); drawFooter(); }
     if (remOn) drawRemote();
 #endif
     if (toastMs > 0) drawToast();

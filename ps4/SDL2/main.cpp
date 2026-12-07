@@ -3532,6 +3532,10 @@ int main(int, char**) {
             else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
             else if (act == LUME_ACT_WIFI) lume_wifi_acao(game);
             else if (act == LUME_ACT_CONTROLES) lume_controles_acao(game);
+            else if (act == LUME_ACT_ENERGIA) {   // o init fecha o Lume (S95lume stop) e grava o disco
+                printf("[lume] pedido para %s\n", game == 1 ? "desligar" : "reiniciar");
+                if (system(game == 1 ? "(sleep 1; poweroff) > /dev/null 2>&1 &" : "(sleep 1; reboot) > /dev/null 2>&1 &") != 0) lume_toast("Não deu certo. Tente de novo.");
+            }
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
