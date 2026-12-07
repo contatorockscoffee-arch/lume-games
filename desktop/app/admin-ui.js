@@ -167,9 +167,9 @@
     catch(e){aviso('Sem conexão com o servidor: '+msgErro(e));publicado=publicado||{versao:0,itens:[]}}
     let guardado=null;try{guardado=await idb.get('rascunho')}catch{}
     if(forcarServidor||!guardado||!guardado.alterado){
-      rascunho={base:publicado.versao,alterado:false,itens:(publicado.itens||[]).map(it=>({...it,certeza:'alta'}))};
+      rascunho={base:publicado.versao,alterado:false,itens:(publicado.itens||[]).map(it=>({...A.corrigirPs4(it),certeza:'alta'}))};
       salvar();
-    }else rascunho=guardado;
+    }else rascunho={...guardado,itens:(guardado.itens||[]).map(A.corrigirPs4)};
     aviso(guardado&&guardado.alterado&&!forcarServidor?(guardado.base!==publicado.versao?'Rascunho guardado neste PC (o publicado mudou desde então: publicar vai pedir para recarregar).':'Rascunho guardado neste PC, ainda não publicado.'):'');
     selecionados.clear();pintar();
   }

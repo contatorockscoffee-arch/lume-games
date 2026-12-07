@@ -95,7 +95,31 @@
     const s=sem(texto);
     if(!s)return '';
     for(const [id,re] of CONSOLES)if(re.test(s))return id;
-    return s.replace(/\s+/g,'').slice(0,20);
+    return consolePs4({console:s})||s.replace(/\s+/g,'').slice(0,20);
+  }
+  // 2.9.10: jogo de PS4/PS5 compactado nunca é ROM: vai para Compactados, mesmo que a planilha tenha dito ROMs.
+  // Mesma regra de cloud/catalogo.js (test-ps4-compactado-2910.js compara as duas).
+  const SEM_CONSOLE = /^(?:unknown|naoidentificado|multi|variossistemas)?$/;
+  const OUTRO_USO = /ps ?[123x](?![a-z0-9])|psp|playstation ?[123](?!\d)|roms?(?![a-z])|emula|retro|classic/i;
+  // 'ps4', 'ps5' ou ''. Vale o console escrito (PS4, Sony PlayStation 4, PS4 (FPKG)…); sem console, o código do jogo ou "PS4" no nome.
+  function consolePs4({ console: cons, codigo, nome, arquivo, link }) {
+    const c = String(cons || '').normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (!SEM_CONSOLE.test(c)) {
+      const m = c.match(/^(?:sony)?(?:(?:ps|playstation)([45])|orbis)(.*)$/);
+      return m && !/ps[123xp]|playstation[123]|rom|emul|retro|classic/.test(m[2]) ? 'ps' + (m[1] || 4) : '';
+    }
+    const texto = [nome, arquivo, nomeDoLink(link)].join(' ').replace(/[_.+-]+/g, ' ');
+    const cod = (String(codigo || '') + ' ' + texto).match(/(?:^|[^a-z0-9])(?:(CUSA|PCAS|PLAS|PCJS|PLJS|PLJM)|PPSA) ?\d{5}(?!\d)/i);
+    if (cod) return cod[1] ? 'ps4' : 'ps5';
+    const m = texto.match(/(?:^|[^a-z0-9])(?:ps|playstation) ?([45])(?![a-z0-9])/i);
+    return m && !OUTRO_USO.test(texto) ? 'ps' + m[1] : '';
+  }
+  function corrigirPs4(it) {
+    if (!it || it.loja !== 'roms') return it;
+    const COMP = /^(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})$/, NOME = /\.(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})(?:\.\d{3})?$/i;
+    if (!COMP.test(String(it.formato || '').toLowerCase()) && !NOME.test(it.arquivo || '') && !NOME.test(nomeDoLink(it.link))) return it;
+    const cons = consolePs4(it);
+    return cons ? { ...it, loja: 'compactados', console: cons } : it;
   }
   const COMPACTADO=/^(?:zip|7z|rar|tar|r\d{2,3}|z\d{2})$/;
   // pkg: PKG de PS4/PS2 (instala no PS4) · compactados: PS4 que vem compactado · roms: o resto (emulador).
@@ -186,8 +210,8 @@
       const arquivo=val(linha,'arquivo')||vv.arquivo||nomeDoLink(link);
       const nome=val(linha,'nome')||vv.titulo||arquivo.replace(/\.[a-z0-9]{1,5}$/i,'')||'Sem nome';
       const formato=(val(linha,'formato')||vv.formato||extensao(arquivo)).toLowerCase().replace(/^\./,'');
-      const cons=consoleDe(val(linha,'console'))||(vv.codigo||codigoDe(arquivo+' '+nome)?(/^(?:CUSA|PCAS|PLAS|PCJS|PLJS|PLJM)/.test(vv.codigo||codigoDe(arquivo+' '+nome))?'ps4':''):'')||(formato==='pkg'?'ps4':'');
-      const loja=lojaDe({loja:val(linha,'loja'),console:cons,formato,arquivo});
+      const cons=consoleDe(val(linha,'console'))||consolePs4({codigo:val(linha,'codigo')||vv.codigo,nome,arquivo,link})||(vv.codigo||codigoDe(arquivo+' '+nome)?(/^(?:CUSA|PCAS|PLAS|PCJS|PLJS|PLJM)/.test(vv.codigo||codigoDe(arquivo+' '+nome))?'ps4':''):'')||(formato==='pkg'?'ps4':'');
+      const loja=corrigirPs4({loja:lojaDe({loja:val(linha,'loja'),console:cons,formato,arquivo}),console:cons,formato,arquivo,link}).loja;
       if(destino==='loja'&&loja==='roms'||destino==='roms'&&loja!=='roms'){resumo.foraDoDestino++;continue}
       const t=tipoDaLinha({tipo:val(linha,'tipo'),arquivo,nome,categoria:vv.categoria});
       const item={id,lojaDita:Boolean(val(linha,'loja')),nome:nome.slice(0,200),arquivo,link,fonte:fonteDo(link,val(linha,'fonte')),console:cons,loja,
@@ -229,7 +253,7 @@
         const it={id:'',nome:card.title||'',arquivo:file.name||nomeDoLink(link),link,fonte:fonteDo(link,card.archiveId?'archive':''),console:consoleOf(card),loja,
           tipo:KIND_TIPO[kind]||'jogo',codigo:String(card.serial||codigoDe(file.name)||'').toUpperCase(),versao:card.version||'',
           formato:extensao(file.name||nomeDoLink(link)),tamanho:Number(file.size)||0,capa:card.cover||''};
-        linhas.push({...linhaDoItem(it),Origem:origemDe(card)});
+        linhas.push({...linhaDoItem(corrigirPs4(it)),Origem:origemDe(card)});
       }
     }
     return linhas;
@@ -244,7 +268,7 @@
     const cards=[],porGrupo=new Map();
     const arquivoDe=it=>it.arquivo||nomeDoLink(it.link)||(it.nome+(it.formato?'.'+it.formato:''));
     const arquivoCard=it=>({name:arquivoDe(it),url:it.link,size:Number(it.tamanho)||0,format:String(it.formato||'').toUpperCase()});
-    for(const it of (catalogo&&catalogo.itens)||[]){
+    for(const it of ((catalogo&&catalogo.itens)||[]).map(corrigirPs4)){
       const g=it.grupo&&porGrupo.get(it.grupo);
       if(g){
         g.card.files.push(arquivoCard(it));g.card.totalSize+=Number(it.tamanho)||0;
@@ -281,7 +305,7 @@
   const paraServidor=it=>({id:it.id,nome:it.nome,arquivo:it.arquivo||'',loja:it.loja,tipo:it.tipo,fonte:it.fonte,link:it.link,console:it.console,
     codigo:it.codigo,versao:it.versao,formato:it.formato,tamanho:it.tamanho,capa:it.capa||'',...(it.grupo?{grupo:it.grupo,grupoNome:it.grupoNome||it.nome}:{})});
 
-  const api={COLUNAS,HINT,mapaColunas,lerTamanho,mostrarTamanho,nomeDoLink,extensao,fonteDo,idDoLink,consoleDe,lojaDe,tipoDito,codigoDe,versaoPkg,
+  const api={COLUNAS,HINT,mapaColunas,lerTamanho,mostrarTamanho,nomeDoLink,extensao,fonteDo,idDoLink,consoleDe,consolePs4,corrigirPs4,lojaDe,tipoDito,codigoDe,versaoPkg,
     tipoDaLinha,ajustarPorCodigo,importar,linhaDoItem,exportarCards,paraCards,diferenca,paraServidor,ORIGEM,TIPO_TEXTO,LOJA_TEXTO};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.lumeAdminCatalogo=api;

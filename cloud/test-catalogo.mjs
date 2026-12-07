@@ -129,6 +129,15 @@ try{
   const comp=await lista('compactados');
   step('PS4 emuladores separados; compactado só na lista compactados',Object.keys(emu.DATA).length===1&&!JSON.stringify([jogos,upd,dlc,ps2,roms,emu]).includes('Jogo Teste 6'),emu);
   step('PS4 compactados: .7z com nome do arquivo e código; .rar fica de fora (o PS4 não abre)',Object.keys(comp.DATA).length===1&&um(comp).name==='Jogo Teste 6'&&um(comp).file==='Jogo Teste 6.7z'&&um(comp).title_id==='CUSA99996',comp);
+  // compactado de PS4 gravado como ROM antes da regra: sai de ROMs sem publicar de novo, e a versão publicada não muda
+  const arqAtual=path.join(dir,'catalogo','atual.json'),antes=fs.readFileSync(arqAtual,'utf8'),cru=JSON.parse(antes);
+  const base0={...cru.itens[0],tipo:'jogo',loja:'roms',codigo:''};
+  cru.itens=[{...base0,id:'v1',nome:'Jogo Teste V1',console:'sonyplaystation4',formato:'7z',arquivo:'Jogo Teste V1.7z',link:'https://example.com/V1.7z'},
+    {...base0,id:'v2',nome:'Rom Teste V2',console:'snes',formato:'zip',arquivo:'Rom Teste V2.zip',link:'https://example.com/V2.zip'}];
+  fs.writeFileSync(arqAtual,JSON.stringify(cru));await startServer({LUME_ADMIN_IDS:donoId});
+  const nm=f=>Object.values(f.DATA).map(e=>e.name).join(),geral=(await call('GET','/catalog')).data;
+  step('já publicado como ROM: compactado de PS4 vai para compactados; ROM de SNES fica em ROMs',nm(await lista('compactados'))==='Jogo Teste V1'&&nm(await lista('roms'))==='Rom Teste V2'&&geral.versao===5&&geral.itens[0].loja==='compactados'&&geral.itens[0].console==='ps4',geral);
+  fs.writeFileSync(arqAtual,antes);await startServer({LUME_ADMIN_IDS:donoId});
   r=await call('GET','/catalog/ps4/nada.json');
   step('PS4: lista desconhecida 404',r.status===404,r.status);
   r=await call('PUT','/admin/catalog',{token:dono.token,body:{base:5,itens:[]}});
