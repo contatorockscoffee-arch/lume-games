@@ -92,6 +92,7 @@ function renderDesktopQueue(){
     const track=document.createElement('div');track.className='progress-track';const bar=document.createElement('div');bar.style.width=queuePercent(job)+'%';track.append(bar);card.append(track);
     const metrics=document.createElement('div');metrics.className='queue-metrics';const percent=document.createElement('strong');percent.textContent=job.total?progressLabel(queuePercent(job)):(job.status==='queued'?'Fila':'—');const bytes=document.createElement('span');bytes.textContent=[formatBytes(job.done),job.total?formatBytes(job.total):''].filter(Boolean).join(' / ');const speed=document.createElement('span');speed.textContent=job.speed?formatBytes(job.speed)+'/s':'';const eta=document.createElement('span');eta.textContent=job.total&&job.speed?formatEta((job.total-job.done)/job.speed):'';metrics.append(percent,bytes,speed,eta);card.append(metrics);
     const actions=document.createElement('div');actions.className='queue-actions';
+    if(job.archiveLogin&&job.status==='paused'){const entrar=document.createElement('button');entrar.className='primary-button';entrar.dataset.queueAction='archive-login';entrar.dataset.jobId=job.id;entrar.textContent='Entrar no Archive';actions.append(entrar)}
     if(job.status==='active'||job.status==='paused'){
       const pause=document.createElement('button');pause.className='ghost-button';pause.dataset.queueAction=job.status==='active'?'pause':'resume';pause.dataset.jobId=job.id;
       pause.disabled=Boolean(job.cancelRequested||job.pauseRequested);
@@ -127,16 +128,24 @@ function pumpDesktopQueue(){
 async function runDesktopJob(job){
   job.status='active';job.pauseRequested=false;job.cancelRequested=false;job.message='Baixando arquivo…';job.startedAt=Date.now();saveDesktopQueue();renderDesktopQueue();syncTransferCards();
   try{const result=await window.desktop.download(fileUrl(job.item,job.file),job.file.name,{jobId:job.id,directory:job.directory,titleId:job.item?.serial,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''});if(result.canceled){job.status='canceled';job.message='Cancelado.'}else{job.status='done';job.message='Arquivo salvo em '+result.path;recordLocalCopy(job.item,job.file,result);downloadHistory.unshift({...job,status:'done'});downloadHistory=downloadHistory.slice(0,30)}}
-  catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado. O arquivo parcial foi mantido.'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
+  catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado. O arquivo parcial foi mantido.'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else if(pedeLoginArchive(error)){job.status='paused';job.archiveLogin=true;job.message=metadataError(error);showToast('O Internet Archive pede login. Veja em Downloads.')}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
   finally{job.pauseRequested=false;job.cancelRequested=false}   // 2.9.4: o pedido terminou; não deixa o card travado
   saveDesktopQueue();saveDownloadHistory();renderDownloadHistory();renderDesktopQueue();syncTransferCards();pumpDesktopQueue();
+}
+const pedeLoginArchive=error=>/O Internet Archive pede login/.test(String(error?.message||''));   // frase de downloader.js
+// Entrou no Archive: os downloads que esperavam o login voltam para a fila.
+function retomarDepoisDoLogin(){
+  let mudou=false;
+  for(const job of desktopQueue)if(job.archiveLogin&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Aguardando vaga na fila…';mudou=true}
+  if(mudou){saveDesktopQueue();pumpDesktopQueue()}
 }
 async function queueAction(action,id){
   const job=desktopQueue.find(entry=>entry.id===id);if(!job)return;
   // 2.9.4: só espera um pedido em andamento se o download ainda está rodando; pausado/na fila sempre aceita Cancelar
   if(job.status==='active'&&(job.cancelRequested||(job.pauseRequested&&action!=='cancel')))return;
   if(action==='pause'&&job.status==='active'){job.pauseRequested=true;job.message='Pausando…';saveDesktopQueue();renderDesktopQueue();window.desktop.pauseDownload(job.id).catch(()=>{})}
-  if(action==='resume'&&job.status==='paused'){job.status='queued';job.message='Aguardando vaga na fila…';saveDesktopQueue();pumpDesktopQueue()}
+  if(action==='archive-login'){await entrarNoArchive();return}
+  if(action==='resume'&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Aguardando vaga na fila…';saveDesktopQueue();pumpDesktopQueue()}
   if(action==='cancel'){job.cancelRequested=true;if(job.status==='active'){job.message='Cancelando…';saveDesktopQueue();renderDesktopQueue();window.desktop.cancelDownload(job.id).catch(()=>{})}else{
     // 2.8.5: cancelar um item pausado/na fila também apaga o parcial dele.
     if(job.file?.name&&!/^magnet:\?/i.test(String(fileUrl(job.item,job.file)||'')))window.desktop.discardPartial?.({name:job.file.name,directory:job.directory,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''}).catch(()=>{});

@@ -31,6 +31,14 @@ class DownloadError extends Error{
 }
 
 function isArchiveHost(host){host=String(host||'').toLowerCase();return host==='archive.org'||host.endsWith('.archive.org')}
+// Conta do Internet Archive conectada = os dois cookies de login, ainda valendo. Antes qualquer cookie com "a" no nome
+// contava como login.
+function archiveLogado(cookies,agora=Date.now()/1000){
+  const vale=nome=>(cookies||[]).some(c=>c?.name===nome&&c.value&&c.value!=='deleted'&&(!c.expirationDate||c.expirationDate>agora));
+  return vale('logged-in-user')&&vale('logged-in-sig');
+}
+// A tela (downloads.js) reconhece esta frase para oferecer o botão "Entrar no Archive".
+const ARCHIVE_PEDE_LOGIN='O Internet Archive pede login para baixar este arquivo.';
 
 function pkgZoneUrl(titleId){
   const id=String(titleId||'').trim().toUpperCase();
@@ -86,7 +94,7 @@ function totalFromResponse(response,existing){
   return length?length+(response.status===206?existing:0):0;
 }
 
-function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DELAYS,stallMs=STALL_MS}){
+function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=async()=>false,retryDelays=RETRY_DELAYS,stallMs=STALL_MS}){
   // Uma tentativa: baixa (ou retoma) url para partial. Lança DownloadError com retryable=true em quedas.
   async function attempt({url,partial,infoFile,isPackage,checkHtml,progress,userSignal,slowWatch=createSlowWatch()}){
     const host0=new URL(url).hostname;
@@ -133,13 +141,20 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
         await response.body?.cancel().catch(()=>{});
         throw new DownloadError('O servidor '+host+' retomou em um offset diferente do parcial; o arquivo foi preservado.',{host});
       }
-      if(existing&&response.status!==206&&!fullResponseCanResume){
+      // resposta de erro (401, 404, 503…) segue para o tratamento abaixo, que diz o motivo e tenta de novo se for passageiro
+      if(existing&&response.ok&&response.status!==206&&!fullResponseCanResume){
         await response.body?.cancel().catch(()=>{});
         throw new DownloadError('O servidor '+host+' não confirmou a retomada e o parcial foi preservado.',{host});
       }
       if(!response.ok||!response.body){
         await response.body?.cancel().catch(()=>{});
         const status=response.status;
+        if(status===401&&isArchiveHost(host)){
+          const message=await archiveConectado()
+            ?'O Internet Archive não liberou este arquivo para a sua conta (HTTP 401). Ele pode ser restrito, ou a sessão venceu: entre de novo em Configurações ou use outra opção de download do jogo.'
+            :ARCHIVE_PEDE_LOGIN+' Entre na sua conta (é gratuita) e o download continua.';
+          throw new DownloadError(message,{host,status});
+        }
         const retryable=status>=500||status===408||status===429;
         const reason=status===401?'exige autorização (HTTP 401)'
           :status===403?'recusou o download (HTTP 403, provável proteção anti-robô)'
@@ -277,6 +292,11 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
       try{await run(fallback)}
       catch(fallbackError){
         if(signal?.aborted)throw fallbackError;
+        // falta de login no Archive: é isso que resolve; a falha do servidor alternativo só confundia
+        if(error.status===401&&isArchiveHost(primaryHost)){
+          send('transfer-progress',{jobId,operation,phase:'download',host:primaryHost,done:0,total:0,percent:null});
+          throw new Error(error.message);
+        }
         throw new Error('Servidor do feed: '+error.message+' Servidor alternativo (pkg-zone.com): '+fallbackError.message);
       }
     }
@@ -285,4 +305,4 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,retryDelays=RETRY_DE
   return {download,attempt};
 }
 
-module.exports={createDownloader,createSlowWatch,pkgZoneUrl,DownloadError,RETRY_DELAYS,STALL_MS,SPEED_SAMPLE_MS,SPEED_LOW_RATIO,SPEED_LOW_FOR_MS};
+module.exports={createDownloader,archiveLogado,ARCHIVE_PEDE_LOGIN,createSlowWatch,pkgZoneUrl,DownloadError,RETRY_DELAYS,STALL_MS,SPEED_SAMPLE_MS,SPEED_LOW_RATIO,SPEED_LOW_FOR_MS};

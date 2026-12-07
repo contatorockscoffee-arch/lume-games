@@ -14,7 +14,7 @@ const {registerFtpExplorer}=require('./ftp-explorer');
 const {registerFtpManager}=require('./ftp-manager');
 const {registerRemotePlay}=require('./remote-play');
 const {registerTorrentEngine}=require('./torrent-engine');
-const {createDownloader}=require('./downloader');
+const {createDownloader,archiveLogado}=require('./downloader');
 const {registerRetroScheme,createRetro}=require('./retro');
 const {createCloudSync}=require('./cloud-sync');
 const {createLojaCovers}=require('./loja-covers');
@@ -184,8 +184,9 @@ app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 function safeFileName(name){return path.basename(name).replace(/[<>:"/\\|?*\x00-\x1F]/g,'_')}
 // Downloads: lógica em downloader.js (tentativas automáticas, retomada pelo .part, fallback pkg-zone).
 const isArchiveHost=url=>{const host=new URL(url).hostname;return host==='archive.org'||host.endsWith('.archive.org')};
+const archiveConectado=async()=>archiveLogado(await archiveSession().cookies.get({domain:'archive.org'}));
 const downloader=createDownloader({
-  publicHttps,send,
+  publicHttps,send,archiveConectado,
   fetchFor:url=>isArchiveHost(url)?(input,init)=>archiveSession().fetch(input,init):fetch
 });
 // 2.8.5: "Cancelar" apaga o parcial (.part e .part.json). Quedas, falhas e "Pausar"
@@ -236,8 +237,7 @@ ipcMain.handle('archive-login',async()=>{
 });
 ipcMain.handle('archive-logout',async()=>{await archiveSession().clearStorageData({storages:['cookies']});return{ok:true}});
 ipcMain.handle('archive-auth-status',async()=>{
-  const cookies=await archiveSession().cookies.get({domain:'archive.org'});
-  return{authenticated:cookies.some(cookie=>/logged-in|cookie|a/.test(cookie.name))};
+  return{authenticated:await archiveConectado()};
 });
 
 let lastExtractedFolder;

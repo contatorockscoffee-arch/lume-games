@@ -95,10 +95,13 @@ $('#clearDownloadFolder').onclick=()=>{
 };
 $('#openSettings').onclick=()=>settingsDialog.showModal();
 async function refreshArchiveAuth(){try{const state=await window.desktop.archiveAuthStatus();$('#archiveAuthStatus').textContent=state.authenticated?'Sessão do Archive ativa neste computador.':'Sessão do Archive não detectada.'}catch{$('#archiveAuthStatus').textContent='Não foi possível verificar a sessão.'}}
-$('#archiveLogin').onclick=async()=>{
+async function entrarNoArchive(){
   await window.desktop.archiveLogin();
   await refreshArchiveAuth();
+  // fechou a janela sem entrar: nada a sincronizar nem a retomar
+  if(!(await window.desktop.archiveAuthStatus().catch(()=>null))?.authenticated)return false;
   document.dispatchEvent(new CustomEvent('lume-archive-login'));
+  retomarDepoisDoLogin();
   try{
     const result=await window.desktop.archiveSyncSession?.();
     if(result?.authenticated)$('#archiveAuthStatus').textContent='Sessão do Archive ativa e sincronizada com a conta Lume.';
@@ -107,9 +110,12 @@ $('#archiveLogin').onclick=async()=>{
     // o cloud-ui repetirá a sincronização assim que ela for conectada.
     if(error)$('#archiveAuthStatus').textContent='Sessão ativa neste PC; conecte a conta Lume para sincronizar com o PS4.';
   }
-};
+  return true;
+}
+$('#archiveLogin').onclick=entrarNoArchive;
 $('#archiveLogout').onclick=async()=>{await window.desktop.archiveLogout();refreshArchiveAuth()};
-settingsDialog.addEventListener('open',refreshArchiveAuth);
+settingsDialog.addEventListener('focusin',refreshArchiveAuth);   // Configurações é uma página: o evento 'open' nunca acontecia
+refreshArchiveAuth();
 settingsDialog.addEventListener('close',()=>{
   const previousKey=preferences.gamesKey;
   preferences.autoExtract=$('#autoExtract').checked;
