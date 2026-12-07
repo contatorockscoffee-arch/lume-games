@@ -1,0 +1,97 @@
+Bluetooth: dois controles ao mesmo tempo na RTL8822BE
+
+Com dois controles ligados, a placa responde à pergunta sobre a criptografia da
+segunda conexão com o número da primeira (medido no Bartop em 7/12/2026):
+  CMD 1408 0200              pergunta: conexão 2
+  EVT 0e 020814 00 0100 10   resposta: conexão 1
+O kernel liberava a primeira de novo e a segunda esperava até cair (40 s), sem
+nenhum botão. Usa o número que foi perguntado. O contexto traz a função inteira:
+linux/tests/bluetooth compila a de antes e a de depois a partir deste arquivo.
+
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -687,72 +687,84 @@
+ 
+ 	hci_dev_unlock(hdev);
+ 
+ 	return rp->status;
+ }
+ 
+ static u8 hci_cc_read_local_version(struct hci_dev *hdev, void *data,
+ 				    struct sk_buff *skb)
+ {
+ 	struct hci_rp_read_local_version *rp = data;
+ 
+ 	bt_dev_dbg(hdev, "status 0x%2.2x", rp->status);
+ 
+ 	if (rp->status)
+ 		return rp->status;
+ 
+ 	if (hci_dev_test_flag(hdev, HCI_SETUP) ||
+ 	    hci_dev_test_flag(hdev, HCI_CONFIG)) {
+ 		hdev->hci_ver = rp->hci_ver;
+ 		hdev->hci_rev = __le16_to_cpu(rp->hci_rev);
+ 		hdev->lmp_ver = rp->lmp_ver;
+ 		hdev->manufacturer = __le16_to_cpu(rp->manufacturer);
+ 		hdev->lmp_subver = __le16_to_cpu(rp->lmp_subver);
+ 	}
+ 
+ 	return rp->status;
+ }
+ 
+ static u8 hci_cc_read_enc_key_size(struct hci_dev *hdev, void *data,
+ 				   struct sk_buff *skb)
+ {
+ 	struct hci_rp_read_enc_key_size *rp = data;
++	struct hci_cp_read_enc_key_size *cp;
+ 	struct hci_conn *conn;
+ 	u16 handle;
+ 	u8 status = rp->status;
+ 
+ 	bt_dev_dbg(hdev, "status 0x%2.2x", status);
+ 
+ 	handle = le16_to_cpu(rp->handle);
+ 
++	/* RTL8822BE: with two links up, the reply carries the handle of the
++	 * first one. Use the handle that was asked about, or the second link
++	 * waits for its encryption until it times out.
++	 */
++	cp = hci_sent_cmd_data(hdev, HCI_OP_READ_ENC_KEY_SIZE);
++	if (cp && cp->handle != rp->handle) {
++		bt_dev_warn(hdev, "key size reply for handle %u, asked for %u",
++			    handle, le16_to_cpu(cp->handle));
++		handle = le16_to_cpu(cp->handle);
++	}
++
+ 	hci_dev_lock(hdev);
+ 
+ 	conn = hci_conn_hash_lookup_handle(hdev, handle);
+ 	if (!conn) {
+ 		status = 0xFF;
+ 		goto done;
+ 	}
+ 
+ 	/* While unexpected, the read_enc_key_size command may fail. The most
+ 	 * secure approach is to then assume the key size is 0 to force a
+ 	 * disconnection.
+ 	 */
+ 	if (status) {
+ 		bt_dev_err(hdev, "failed to read key size for handle %u",
+ 			   handle);
+ 		conn->enc_key_size = 0;
+ 	} else {
+ 		conn->enc_key_size = rp->key_size;
+ 		status = 0;
+ 	}
+ 
+ 	hci_encrypt_cfm(conn, 0);
+ 
+ done:
+ 	hci_dev_unlock(hdev);
+ 
+ 	return status;
+ }
+ 
+ static u8 hci_cc_read_local_commands(struct hci_dev *hdev, void *data,
+ 				     struct sk_buff *skb)
+ {

@@ -38,6 +38,7 @@ setcfg BR2_ROOTFS_OVERLAY "\"$LX/overlay\""
 setcfg BR2_ROOTFS_POST_BUILD_SCRIPT "\"$LX/post-build.sh\""
 setcfg BR2_ROOTFS_POST_SCRIPT_ARGS "\"-c $LX/genimage.cfg\""
 setcfg BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES "\"$LX/linux.fragment\""
+setcfg BR2_LINUX_KERNEL_PATCH "\"$LX/patches/linux/0001-bluetooth-dois-controles-rtl8822be.patch\""
 
 # Tira da base o firmware das placas Wi-Fi que o Bartop não tem (o da RTL8822BE entra no fim).
 for k in \

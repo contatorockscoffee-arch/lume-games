@@ -494,6 +494,22 @@ if command -v cc >/dev/null 2>&1; then
         && ok "controle principal: se o 1 sai, outro assume" || falha "controle principal: $O"
 fi
 
+# --- dois controles de Bluetooth: a placa responde com o número da conexão errada (a função de antes e a de depois saem do patch) ---
+if command -v cc >/dev/null 2>&1; then
+    PK="$REPO/linux/buildroot/patches/linux/0001-bluetooth-dois-controles-rtl8822be.patch"
+    for v in antes depois; do
+        if [ $v = antes ]; then tira='+'; poe='-'; else tira='-'; poe='+'; fi
+        awk -v tira="$tira" -v poe="$poe" '/^@@/ { c = 1; next } !c { next }
+            { k = substr($0, 1, 1); l = substr($0, 2) } k == tira { next }
+            l ~ /^static u8 hci_cc_read_enc_key_size/ { f = 1 } f { print l } f && l == "}" { exit }' "$PK" > "$T/chave-$v.h"
+        cc -Wall -DFUNCAO="\"$T/chave-$v.h\"" -o "$T/chave-$v" "$REPO/linux/tests/bluetooth/teste-chave.c" || falha "teste-chave ($v) não compilou"
+    done
+    A=$("$T/chave-antes"); O=$("$T/chave-depois")
+    [ "$A" = "1:16,0 2:0,16 1:16,0 1:0,0 1:16,0 0:0,0 " ] || falha "dois controles: o teste não repete o defeito: $A"
+    [ "$O" = "1:16,0 2:0,16 2:0,16 2:0,0 1:16,0 2:0,16 " ] && grep -q 'BR2_LINUX_KERNEL_PATCH.*patches/linux' "$REPO/linux/buildroot/prepare-defconfig.sh" \
+        && ok "dois controles de Bluetooth: a resposta errada da placa não trava o segundo" || falha "dois controles: $O"
+fi
+
 # --- projetor em VGA por adaptador: 800x600 sai com o sincronismo do padrão (senão ele corta a imagem) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -g -fsanitize=undefined -std=gnu++17 -fno-exceptions -o "$T/modo" "$REPO/linux/tests/tela/teste-modo.cpp" "$REPO/linux/app/compat/lume_modo.cpp" || falha "teste-modo não compilou"
