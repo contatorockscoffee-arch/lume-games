@@ -208,6 +208,8 @@ void        lume_update_prompt(const char* version, const char* notes);
 int         lume_update_prompt_open(void);
 #ifdef LUME_LINUX
 void        lume_bartop_version(const char* v);            // versão do Bartop (/etc/lume-versao), mostrada na interface
+// Computador pedindo acesso remoto: nome e código (o mesmo na tela dele). nome nulo = fecha. LUME_ACT_CLOUD 7 autoriza, 8 recusa.
+void        lume_remote_prompt(const char* nome, const char* codigo);
 void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
 #endif
 

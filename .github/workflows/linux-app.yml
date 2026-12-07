@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
-            libasound2-dev libbearssl-dev libstb-dev xvfb x11-apps imagemagick \
+            libasound2-dev libbearssl-dev libstb-dev libjpeg-dev xvfb x11-apps imagemagick \
             libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1   # placa de vídeo (OpenGL ES) por software: teste do N64
 
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)

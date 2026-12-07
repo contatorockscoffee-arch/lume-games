@@ -38,6 +38,7 @@
 #ifdef LUME_LINUX
 #include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
 #include "lume_linux_queda.h"  // queda: o log mostra onde
+#include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
 
 #include "lume_core.h"
@@ -2983,6 +2984,8 @@ static void presentRaw() {
 #ifdef LUME_LINUX
     // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
     if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
+    if (ws && ws->format->BytesPerPixel == 4 && ws->format->Rmask == 0x00FF0000) lume_remoto_quadro(ws->pixels, ws->w, ws->h, ws->pitch, ws->w, ws->h, 0, 0, ws->w, ws->h, 1);
+    else lume_remoto_quadro(frame->pixels, frame->w, frame->h, frame->pitch, frame->w, frame->h, 0, 0, frame->w, frame->h, 1);
     // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
     if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
 #else
@@ -2997,6 +3000,7 @@ static int linuxAplicado[3] = {-1, -1, -1};
 // Chamado depois de gravar o settings.txt. Som: roda o lume-audio (se a saída não existe, volta a escolha).
 // Qualquer mudança reabre o Lume (o S95lume abre de novo em 3 s) para o som e a tela valerem.
 static void lume_linux_aplicar() {
+    lume_remoto_ligar(lume_setting("remoto"));
     int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
     int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
     bool reabrir = res != resAntes || fmt != fmtAntes;
@@ -3387,6 +3391,7 @@ int main(int, char**) {
 #endif
     startUpdateThread();
 #ifdef LUME_LINUX
+    lume_remoto_iniciar("/data/lume-retro/remoto.txt", bartopVersao, LUME_REMOTO_PORTA); lume_remoto_ligar(lume_setting("remoto"));
     if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
     uint32_t lastSave = SDL_GetTicks();
@@ -3451,6 +3456,10 @@ int main(int, char**) {
 #ifdef LUME_LINUX
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
+        {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
+            char t[120], cod[8]; int tem = lume_remoto_pedido(t, sizeof t, cod); lume_remote_prompt(tem ? t : nullptr, tem ? cod : "");
+            if (lume_remoto_aviso(t, sizeof t)) lume_toast(t);
+        }
 #endif
         // pedidos da interface (baixar, cancelar, instalar, excluir PKG...) e estado dos downloads
         int game = -1, act;
@@ -3500,6 +3509,7 @@ int main(int, char**) {
             }
             else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
 #ifdef LUME_LINUX
+            else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
@@ -3615,7 +3625,7 @@ int main(int, char**) {
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
 #ifdef LUME_LINUX
-        if (lume_tick(dt) || lume_linux_foto_pedida()) present();   // foto pela rede com a tela parada
+        if (lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro()) present();   // foto pela rede ou computador que conectou, com a tela parada
 #else
         if (lume_tick(dt)) present();
 #endif

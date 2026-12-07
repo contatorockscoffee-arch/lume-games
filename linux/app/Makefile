@@ -4,7 +4,7 @@
 #   make app0 DEST=dir   -> dir/ no formato do /app0 do PS4 (lume, assets/, sce_module/ para os cores)
 #
 # Processador do Bartop (Pentium G2030): x86-64-v2 (SSE4.2), SEM AVX. Nunca use -march=ivybridge (liga AVX).
-# Dependências: SDL2, libcurl, ALSA, stb (stb_image), BearSSL 0.6 (a mesma versão de ps4/vendor/bearssl).
+# Dependências: SDL2, libcurl, ALSA, libjpeg-turbo (acesso remoto), stb (stb_image), BearSSL 0.6 (a mesma versão de ps4/vendor/bearssl).
 
 ROOT   := $(abspath $(CURDIR)/../..)
 PS4    := $(ROOT)/ps4
@@ -17,6 +17,7 @@ SDL_CFLAGS := $(shell $(PKG_CONFIG) --cflags sdl2)
 SDL_LIBS   := $(shell $(PKG_CONFIG) --libs sdl2)
 CURL_LIBS  := $(shell $(PKG_CONFIG) --libs libcurl)
 ALSA_LIBS  := $(shell $(PKG_CONFIG) --libs alsa)
+JPEG_LIBS  := $(shell $(PKG_CONFIG) --libs libjpeg)
 
 # compat/ vem antes: <orbis/...> resolve para os nossos cabeçalhos.
 COMMON   := -O2 $(ARCH) -fno-math-errno -DLUME_LINUX -I$(CURDIR)/compat -I$(SRC) -I$(PS4)/vendor/cores/include $(SDL_CFLAGS) -w
@@ -24,17 +25,17 @@ CFLAGS   += $(COMMON)
 CXXFLAGS += $(COMMON) -std=gnu++17 -fno-exceptions
 TORRENT_FLAGS := -I$(PS4)/torrent/include -fexceptions
 # -lm fixo (--no-as-needed): cores como o PUAE usam funções da libm sem ligar a ela, contando com o programa
-LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) -lbearssl -lpthread -ldl -Wl,--no-as-needed -lm
+LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) $(JPEG_LIBS) -lbearssl -lpthread -ldl -Wl,--no-as-needed -lm
 
 APP_C    := $(wildcard $(SRC)/*.c)
 APP_CXX  := $(wildcard $(SRC)/*.cpp)
 TORRENT  := $(filter-out %/shim.cpp,$(wildcard $(PS4)/torrent/src/*.cpp))
-COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
+COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp $(wildcard $(CURDIR)/compat/*.h)
 
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o
 
 all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar
 
@@ -81,6 +82,10 @@ clean:
 	rm -rf $(OUT)
 
 .PHONY: all app0 clean
+
+$(OUT)/obj/compat/lume_remoto.o: $(CURDIR)/compat/lume_remoto.cpp $(CURDIR)/compat/lume_remoto.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(OUT)/obj/compat/stb_image_impl.o: $(CURDIR)/compat/stb_image_impl.cpp
 	@mkdir -p $(dir $@)

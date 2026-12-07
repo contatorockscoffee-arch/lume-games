@@ -9,7 +9,7 @@ LUME_VERSION = local
 LUME_SITE = $(BR2_EXTERNAL_LUME_PATH)/../../..
 LUME_SITE_METHOD = local
 LUME_LICENSE = Proprietario
-LUME_DEPENDENCIES = sdl2 libcurl alsa-lib bearssl stb
+LUME_DEPENDENCIES = sdl2 libcurl alsa-lib bearssl stb jpeg
 
 # Só copia o que a compilação usa (o repositório tem também o desktop, a nuvem e os catálogos)
 LUME_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude=desktop --exclude=cloud --exclude=catalogs --exclude=build-output --exclude=node_modules

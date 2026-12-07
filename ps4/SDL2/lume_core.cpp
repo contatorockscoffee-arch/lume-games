@@ -481,6 +481,12 @@ static const char* const CH_HUD[] = {"Desligado", "FPS", "FPS e temperatura"};
 static const char* const CH_SOM[] = {"P2 (placa-mãe)", "HDMI (TV)"};
 static const char* const CH_RES[] = {"Automática", "1920x1080", "1600x900", "1366x768", "1360x768", "1280x1024", "1280x720", "1024x768", "800x600"};
 static const char* const CH_FORMATO[] = {"Manter 16:9 (faixas pretas)", "Esticar na tela toda"};
+static const char* const CH_LIGA[] = {"Desligado", "Ligado"};
+#endif
+#ifdef LUME_LINUX
+#define LUME_LINUX_OU(linux, ps4) linux
+#else
+#define LUME_LINUX_OU(linux, ps4) ps4
 #endif
 struct Setting { const char* key; const char* label; const char* help; const char* const* ch; int n; int value; };
 static Setting SETTINGS[] = {
@@ -495,6 +501,7 @@ static Setting SETTINGS[] = {
     {"som", "Saída de som", "P2 é a saída verde da placa-mãe (caixas de som ou receiver). HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
     {"tela_res", "Resolução da tela", "Automática usa a que o monitor pede e muda sozinha quando você troca de monitor. Se o monitor não aceitar a escolhida, fica na automática. O Lume reabre para trocar.", CH_RES, 9, 0},
     {"tela_formato", "Formato do menu na tela", "Em tela 4:3 (projetor, monitor antigo) o menu fica com faixas pretas; Esticar ocupa a tela toda. O jogo segue a opção Tamanho da imagem. O Lume reabre para trocar.", CH_FORMATO, 2, 0},
+    {"remoto", "Acesso remoto pelo computador", "No Lume do computador: Conectar Bartop. Cada computador novo precisa ser autorizado aqui na TV. Desligar também esquece os autorizados.", CH_LIGA, 2, 1},
 #endif
 };
 static const int NSET = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
@@ -537,6 +544,7 @@ static bool acctOn = false; static int acctBtn = 0;
 static bool updOn = false; static int updBtn = 0; static char updVer[32] = "", updNotes[620] = "";
 #ifdef LUME_LINUX
 static bool updReinicia = false; static char bartopVer[32] = "0.0.0";
+static bool remOn = false; static int remBtn = 1; static char remNome[64] = "", remCod[8] = "";   // acesso remoto (lume_remote_prompt)
 #endif
 static int setIdx(const char* k) { for (int i = 0; i < NSET; i++) { const char *a = SETTINGS[i].key, *b = k; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; } return -1; }
 static int settingVal(const char* k) { int i = setIdx(k); return i < 0 ? 0 : SETTINGS[i].value; }
@@ -2039,6 +2047,7 @@ static void drawSettings() {
     drawText(LF_B46, M, 142, "Configurações", C_TEXT);
     // opções editáveis (Cruz muda o valor; esquerda/direita trocam de coluna)
     int w = 980, y = 222;
+    const int lh = LUME_LINUX_OU(52, 56), passo = LUME_LINUX_OU(58, 64);   // Bartop: 4 opções a mais
 #ifdef LUME_LINUX
     drawText(LF_B13, M, y, "JOGOS, TELA E SOM", C_MUTED, -1, 2); y += 26;
 #else
@@ -2046,15 +2055,15 @@ static void drawSettings() {
 #endif
     for (int i = 0; i < NSET; i++) {
         const Setting& S = SETTINGS[i]; bool foc = zone == Z_LIST && setSel == i;
-        if (foc) glowRound(M, y, w, 56, 14, 18, rgba(38, 228, 245, 80));
-        fillRoundV(M, y, w, 56, 14, rgba(24, 22, 60, 215), rgba(14, 13, 38, 225));
-        strokeRound(M, y, w, 56, 14, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 26));
-        drawText(LF_B17, M + 22, textYCenter(LF_B17, y, 56), S.label, C_TEXT);
+        if (foc) glowRound(M, y, w, lh, 14, 18, rgba(38, 228, 245, 80));
+        fillRoundV(M, y, w, lh, 14, rgba(24, 22, 60, 215), rgba(14, 13, 38, 225));
+        strokeRound(M, y, w, lh, 14, foc ? 3.f : 1.4f, foc ? C_CYAN : rgba(255, 255, 255, 26));
+        drawText(LF_B17, M + 22, textYCenter(LF_B17, y, lh), S.label, C_TEXT);
         const char* v = S.ch[S.value]; int vw = textW(LF_B17, v) + 70, vx = M + w - 24 - vw;
-        fillRound(vx, y + 10, vw, 36, 18, foc ? withA(C_CYAN, 50) : rgba(255, 255, 255, 14));
-        drawTextC(LF_B17, vx + vw / 2, textYCenter(LF_B17, y + 10, 36), v, foc ? C_TEXT : C_SOFT);
-        if (foc) iconCross(vx - 22, y + 28, 12, rgba(120, 170, 255));
-        y += 64;
+        fillRound(vx, y + (lh - 36) / 2, vw, 36, 18, foc ? withA(C_CYAN, 50) : rgba(255, 255, 255, 14));
+        drawTextC(LF_B17, vx + vw / 2, textYCenter(LF_B17, y + (lh - 36) / 2, 36), v, foc ? C_TEXT : C_SOFT);
+        if (foc) iconCross(vx - 22, y + lh / 2, 12, rgba(120, 170, 255));
+        y += passo;
     }
     if (zone == Z_LIST) drawTextFit(LF_R15, M + 4, y + 2, setSel < NSET ? SETTINGS[setSel].help : (setSel == NSET ? PROFILE_HELP : CLOUD_HELP[setSel - NSET - 1]), C_SOFT, w);
     y += 28;
@@ -2397,6 +2406,9 @@ static void drawFooter() {
     int x = M, cy = FOOT_Y + 32;
     if (pairOn) { hint(x, cy, 1, "Cancelar"); }
     else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
+#ifdef LUME_LINUX
+    else if (remOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Recusar"); }
+#endif
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
     else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
@@ -2527,6 +2539,13 @@ static void applyStoreChip(int i) {
 }
 static void press(int b) {
     dirty = true;
+#ifdef LUME_LINUX
+    if (remOn) {   // começa em Recusar: apertar Cruz sem ler não autoriza ninguém
+        if (b == LB_LEFT || b == LB_UP) remBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) remBtn = 1;
+        else if (b == LB_CROSS || b == LB_CIRCLE) { remOn = false; pushAction(LUME_ACT_CLOUD, b == LB_CROSS && remBtn == 0 ? 7 : 8); }
+        return;
+    }
+#endif
     if (syncMode == 1) { if (b == LB_CIRCLE) syncReq = 1; return; }
     if (syncMode == 3) { if (b == LB_CROSS) syncReq = 2; else if (b == LB_CIRCLE) syncReq = 1; return; }
     if (pairOn) { if (b == LB_CIRCLE) { pairOn = false; pushAction(LUME_ACT_PAIR_CANCEL, 0); } return; }
@@ -3577,6 +3596,11 @@ void lume_update_prompt(const char* version, const char* notes) {
 #endif
 }
 #ifdef LUME_LINUX
+void lume_remote_prompt(const char* nome, const char* codigo) {
+    if (!nome) { if (remOn) { remOn = false; dirty = true; } return; }
+    if (remOn && sameTxt(remCod, codigo)) return;
+    copyTxt(remNome, sizeof remNome, nome); copyTxt(remCod, sizeof remCod, codigo); remOn = true; remBtn = 1; dirty = true;
+}
 void lume_bartop_version(const char* v) { copyTxt(bartopVer, sizeof bartopVer, v); dirty = true; }
 void lume_update_restart_prompt(const char* version) { lume_update_prompt(version, ""); updReinicia = true; }
 #endif
@@ -3764,10 +3788,37 @@ static void drawAccount() {
 }
 
 // Atualização online: a versão nova já foi baixada e conferida; a pessoa confirma a instalação.
+static void drawJanela(int mw, int mh, int* mx, int* my) {
+    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
+    *mx = (SW - mw) / 2; *my = (SH - mh) / 2 - 10;
+    glowRound(*mx, *my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
+    fillRoundV(*mx, *my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
+    strokeRound(*mx, *my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+}
+static void drawDoisBotoes(int x, int by, const char* l1, const char* l2, int foco) {
+    int b1w = textW(LF_B20, l1) + 90, b2w = textW(LF_B20, l2) + 90, b2x = x + b1w + 18;
+    if (foco == 0) glowRound(x, by, b1w, 62, 31, 22, rgba(38, 228, 245, 110));
+    fillRoundH(x, by, b1w, 62, 31, foco == 0 ? C_CYAN : rgba(60, 70, 120), foco == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
+    iconCross(x + 34, by + 31, 13, foco == 0 ? C_INK : C_SOFT);
+    drawText(LF_B20, x + 60, textYCenter(LF_B20, by, 62), l1, foco == 0 ? C_INK : C_TEXT);
+    fillRound(b2x, by, b2w, 62, 31, foco == 1 ? rgba(255, 255, 255, 40) : rgba(255, 255, 255, 12));
+    strokeRound(b2x, by, b2w, 62, 31, foco == 1 ? 2.5f : 1.5f, foco == 1 ? C_CYAN : rgba(255, 255, 255, 70));
+    iconCircle(b2x + 32, by + 31, 12, rgba(255, 96, 128));
+    drawText(LF_B20, b2x + 56, textYCenter(LF_B20, by, 62), l2, C_TEXT);
+}
 #ifdef LUME_LINUX
-#define LUME_LINUX_OU(linux, ps4) linux
-#else
-#define LUME_LINUX_OU(linux, ps4) ps4
+static void drawRemote() {
+    int mw = 1120, mh = 560, mx, my; drawJanela(mw, mh, &mx, &my);
+    int x = mx + 64, w = mw - 128, y = my + 56, by = my + mh - 56 - 62;
+    drawText(LF_B13, x, y, "ACESSO REMOTO", C_CYAN, -1, 2); y += 30;
+    drawTextFit(LF_B46, x, y, "Autorizar este computador?", C_TEXT, w); y += 70;
+    SB t; t.clear(); t.s(remNome); t.s(" quer ver e controlar este Bartop. Só autorize se for você e se o código for igual ao da tela do computador:");
+    y += wrapText(LF_R20, x, y, t.b, C_SOFT, w, 31, 3, true) * 31 + 24;
+    t.clear(); for (int i = 0; remCod[i]; i++) { char c[2] = {remCod[i], 0}; if (i == 3) t.s("  "); t.s(c); }
+    drawText(LF_B46, x, y, t.b, C_CYAN, -1, 8);
+    drawDoisBotoes(x, by, "Autorizar", "Recusar", remBtn);
+    drawTextFit(LF_R15, x, by + 82, "Depois de autorizado, ele conecta sozinho. Para esquecer: Configurações > Acesso remoto.", C_MUTED, w);
+}
 #endif
 static void drawUpdate() {
     const char *l1 = "Instalar agora", *l2 = "Depois", *fim = " pronta para instalar", *pe = LUME_LINUX_OU("Seus jogos, saves e configurações ficam. Depois de instalar, o Lume pede para reiniciar.",
@@ -3775,11 +3826,7 @@ static void drawUpdate() {
 #ifdef LUME_LINUX
     if (updReinicia) { l1 = "Reiniciar agora"; fim = " instalada"; pe = "Se escolher Depois, ela entra na próxima vez que o Bartop ligar."; }
 #endif
-    fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
-    int mw = 1120, mh = 560, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10;
-    glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
-    fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
-    strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
+    int mw = 1120, mh = 560, mx, my; drawJanela(mw, mh, &mx, &my);
     int x = mx + 64, w = mw - 128, y = my + 56;
     drawText(LF_B13, x, y, LUME_LINUX_OU("ATUALIZAÇÃO DO BARTOP", "ATUALIZA\xC3\x87\xC3\x83O DO LUME GAMES"), C_CYAN, -1, 2); y += 30;
     SB t; t.clear(); t.s("Vers\xC3\xA3o "); t.s(updVer); t.s(fim);
@@ -3793,15 +3840,7 @@ static void drawUpdate() {
         drawText(LF_B13, x, y, "O QUE MUDOU", C_MUTED, -1, 2); y += 26;
         y += wrapText(LF_R17, x, y, updNotes, C_TEXT, w, 27, 4, true) * 27 + 10;
     }
-    int by = my + mh - 56 - 62, b1w = textW(LF_B20, l1) + 90, b2w = textW(LF_B20, l2) + 90, b2x = x + b1w + 18;
-    if (updBtn == 0) glowRound(x, by, b1w, 62, 31, 22, rgba(38, 228, 245, 110));
-    fillRoundH(x, by, b1w, 62, 31, updBtn == 0 ? C_CYAN : rgba(60, 70, 120), updBtn == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
-    iconCross(x + 34, by + 31, 13, updBtn == 0 ? C_INK : C_SOFT);
-    drawText(LF_B20, x + 60, textYCenter(LF_B20, by, 62), l1, updBtn == 0 ? C_INK : C_TEXT);
-    fillRound(b2x, by, b2w, 62, 31, updBtn == 1 ? rgba(255, 255, 255, 40) : rgba(255, 255, 255, 12));
-    strokeRound(b2x, by, b2w, 62, 31, updBtn == 1 ? 2.5f : 1.5f, updBtn == 1 ? C_CYAN : rgba(255, 255, 255, 70));
-    iconCircle(b2x + 32, by + 31, 12, rgba(255, 96, 128));
-    drawText(LF_B20, b2x + 56, textYCenter(LF_B20, by, 62), l2, C_TEXT);
+    int by = my + mh - 56 - 62; drawDoisBotoes(x, by, l1, l2, updBtn);
     drawTextFit(LF_R15, x, by + 82, pe, C_MUTED, w);
 }
 
@@ -3836,6 +3875,9 @@ uint32_t* lume_render(void) {
     if (avOn) drawAvatarPicker();
     if (acctOn && !pairOn) drawAccount();
     if (pairOn) drawPair();
+#ifdef LUME_LINUX
+    if (remOn) drawRemote();
+#endif
     if (toastMs > 0) drawToast();
     dirty = false; bgDirty = false; bgLastMs = nowMs;
     return FB;

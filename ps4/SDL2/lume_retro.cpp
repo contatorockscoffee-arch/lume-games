@@ -22,6 +22,7 @@
 #ifdef LUME_LINUX
 #include "lume_linux_tela.h"   // linux/app/compat
 #include "lume_linux_gpu.h"   // a placa de vídeo amplia a imagem de todos os emuladores
+#include "lume_remoto.h"      // a tela também vai para o Lume do computador
 #include "lume_linux_gl.h"     // placa de vídeo para os emuladores que desenham com ela (N64)
 #endif
 
@@ -1667,6 +1668,7 @@ static void drawMenu(uint32_t* snap, const char* title, const char* const* items
 static void fotoMenu() {   // lume-botao foto com o menu de pausa aberto (ele só redesenha quando algo muda)
     static SDL_Surface* s = SDL_CreateRGBSurfaceFrom(lume_framebuffer(), FB_W, FB_H, 32, FB_W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
     if (s) lume_linux_foto(s);
+    if (lume_remoto_pede_quadro()) lume_remoto_quadro(lume_framebuffer(), FB_W, FB_H, FB_W * 4, FB_W, FB_H, 0, 0, FB_W, FB_H, 1);
 }
 #else
 static void fotoMenu() {}
@@ -2117,6 +2119,7 @@ static bool presentGpu(int idx) {
     if (ok && hud) { hudUpdate(hud); ok = gpuCamada(1, hudL1, hud == 2 ? hudL2 : "", 24, 20, 760, 130, tela); }
     if (!ok) { printf("[retro] placa de video: %s; a imagem volta para o processador\n", SDL_GetError()); gpuFalhou = true; lastDw = -1; poolStart(); return false; }
     lume_gpu_foto(r);
+    lume_remoto_quadro(c.px, (int)c.w, (int)c.h, (int)c.w * 4, W, H, d.x, d.y, d.w, d.h, lume_setting("smooth") == 1);
     uint64_t u0 = SDL_GetPerformanceCounter(); perfScale += u0 - t0;
     SDL_RenderPresent(r);
     uint64_t u1 = SDL_GetPerformanceCounter(); lastUpdateTicks = u1 - u0;
@@ -2157,6 +2160,7 @@ static void presentBuffer(int idx) {
     if (direct) { if (SDL_MUSTLOCK(ws)) SDL_UnlockSurface(ws); }
 #ifdef LUME_LINUX
     else lume_linux_blit(stageSurf, ws);   // tela de qualquer tamanho (linux/app)
+    lume_remoto_quadro(dst, FB_W, FB_H, stride * 4, FB_W, FB_H, 0, 0, FB_W, FB_H, 1);
 #else
     else SDL_BlitSurface(stageSurf, nullptr, ws, nullptr);
 #endif
