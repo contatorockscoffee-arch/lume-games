@@ -509,6 +509,8 @@ static bool isArcadeBios(const char* file) {
         "cchip", "qsound", "taitofx1", "megaplay", "megatech", "sys573", "naomi", "awbios", "hng64", 0};
     char b[64]; baseName(file, b, sizeof b); for (int i = 0; BIOS[i]; i++) if (!strcasecmp(b, BIOS[i])) return true; return false;
 }
+// Entra nas pastas dentro de pastas (Jogo/Jogo/Jogo.cue). O limite só existe para um atalho que aponta para si mesmo não travar a busca.
+enum { PASTAS_MAX = 12 };
 // add = false: só conta os jogos (cards do modo emulador), sem base de dados e sem lume_add_rom.
 static int scanDir(int sys, const char* dir, int depth, bool add = true) {
     DIR* d = opendir(dir); if (!d) return 0;
@@ -520,9 +522,9 @@ static int scanDir(int sys, const char* dir, int depth, bool add = true) {
     struct dirent* ent;
     while ((ent = readdir(d)) != nullptr) {
         if (ent->d_name[0] == '.') continue;
-        char path[512]; snprintf(path, sizeof path, "%s/%s", dir, ent->d_name);
+        char path[512]; if (snprintf(path, sizeof path, "%s/%s", dir, ent->d_name) >= (int)sizeof path) continue;   // caminho cortado abriria outro arquivo
         struct stat st; if (stat(path, &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) { if (depth < 1) found += scanDir(sys, path, depth + 1, add); continue; }
+        if (S_ISDIR(st.st_mode)) { if (depth < PASTAS_MAX) found += scanDir(sys, path, depth + 1, add); continue; }
         const char* e = extOf(ent->d_name);
         if (!extIn(e, SYSTEMS[sys].exts)) continue;
         if (ps1 && hasCue && (!strcasecmp(e, "bin") || !strcasecmp(e, "img"))) continue;
@@ -710,7 +712,7 @@ static int netListDir(int sys, const char* dirUrl, int depth, int* errors) {
     int found = 0;
     for (int i = 0; i < n; i++) {
         char enc[700], url[900]; urlEncodePath(ents[i].name, enc, sizeof enc);
-        if (ents[i].dir) { if (depth < 1) { snprintf(url, sizeof url, "%s%s/", dirUrl, enc); found += netListDir(sys, url, depth + 1, errors); } continue; }
+        if (ents[i].dir) { if (depth < PASTAS_MAX && snprintf(url, sizeof url, "%s%s/", dirUrl, enc) < (int)sizeof url) { found += netListDir(sys, url, depth + 1, errors); } continue; }
         const char* e = extOf(ents[i].name);
         if (!extIn(e, SYSTEMS[sys].exts)) continue;
         if (ps1 && hasCue && (!strcasecmp(e, "bin") || !strcasecmp(e, "img"))) continue;

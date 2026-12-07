@@ -15,6 +15,8 @@ jobs:
         run: sh ps4/tests/test_torrent_partes.sh
       - name: ROMs iguais num card só (dados inventados)
         run: sh ps4/tests/test_roms_grupos.sh
+      - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
+        run: sh ps4/tests/test_pastas_roms.sh
       - name: Capa do catálogo achada no pacote (dados inventados)
         run: sh ps4/tests/test_capas_url.sh
 

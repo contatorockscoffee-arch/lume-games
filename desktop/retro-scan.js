@@ -158,6 +158,30 @@ function accepts(c,name){
   return c.ext.includes(ext)||ext==='zip'||ext==='7z';
 }
 
+// Arquivos da pasta de um console, em qualquer nível (psx/Jogo/Jogo/Jogo.cue). rel = caminho a partir da pasta do console, com "/".
+// ps3: a pasta que tem PS3_GAME é o jogo e não é aberta por dentro.
+async function arquivosDoConsole(root,{ps3=false,cue=false,maxDepth=12}={}){
+  const out=[];
+  async function walk(dir,rel,depth){
+    let entries;try{entries=await fsp.readdir(dir,{withFileTypes:true})}catch{return}
+    // Console que abre .cue: numa subpasta com .cue/.m3u, os .bin/.img são faixas do disco. O PS1 do PC abre o próprio .bin, que continua.
+    const disco=cue&&depth>0&&entries.some(e=>e.isFile()&&/\.(?:cue|m3u)$/i.test(e.name));
+    for(const e of entries){
+      const file=path.join(dir,e.name),r=rel+e.name;
+      // PS3: um .bin solto dentro de subpasta é parte do jogo, não outro jogo
+      if(e.isFile()){if(!((disco||ps3&&depth>0)&&/\.(?:bin|img)$/i.test(e.name)))out.push({name:e.name,file,rel:r,folder:false});continue}
+      if(!e.isDirectory()||/^[.$]/.test(e.name)||e.name.toLowerCase()==='bios')continue;
+      if(ps3){
+        const eboot=path.join(file,'PS3_GAME','USRDIR','EBOOT.BIN');
+        try{await fsp.access(eboot);out.push({name:e.name,file:eboot,rel:r,folder:true});continue}catch{}
+      }
+      if(depth<maxDepth)await walk(file,r+'/',depth+1);
+    }
+  }
+  await walk(root,'',0);
+  return out;
+}
+
 // Escaneia a pasta (recursivo). onProgress({dirs,files,found}) a cada ~250 ms. shouldStop() cancela.
 async function scanFolder(root,{skip=[],onProgress=()=>{},shouldStop=()=>false,maxDepth=14}={}){
   const skipNorm=skip.map(p=>path.resolve(p).toLowerCase()+path.sep);
@@ -234,4 +258,4 @@ async function scanFolder(root,{skip=[],onProgress=()=>{},shouldStop=()=>false,m
   return {games,unknown,stats,canceled:shouldStop()};
 }
 
-module.exports={scanFolder,sniffDisc,sniffZip,consoleFromFolder,EXT,_internals:{norm,ALIAS}};
+module.exports={arquivosDoConsole,scanFolder,sniffDisc,sniffZip,consoleFromFolder,EXT,_internals:{norm,ALIAS}};
