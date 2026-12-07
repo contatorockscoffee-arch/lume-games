@@ -535,6 +535,9 @@ static u8 pairQr[177 * 177]; static int pairQrN = 0;
 static bool acctOn = false; static int acctBtn = 0;
 // Janela "Atualização pronta: Instalar agora" (lume_update_prompt). updBtn: 0 instalar, 1 depois.
 static bool updOn = false; static int updBtn = 0; static char updVer[32] = "", updNotes[620] = "";
+#ifdef LUME_LINUX
+static bool updReinicia = false; static char bartopVer[32] = "0.0.0";
+#endif
 static int setIdx(const char* k) { for (int i = 0; i < NSET; i++) { const char *a = SETTINGS[i].key, *b = k; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; } return -1; }
 static int settingVal(const char* k) { int i = setIdx(k); return i < 0 ? 0 : SETTINGS[i].value; }
 static void rebuildCons(); static int sysOfPlat(int p); static void openConsole(int s); static void closeConsole();
@@ -2061,7 +2064,8 @@ static void drawSettings() {
     drawText(LF_B13, M, y, "PASTAS NO BARTOP", C_MUTED, -1, 2); y += 30;
     const int nk = 2;
     const char* k[nk] = {"Seus jogos (ROMs)", "Sobre"};
-    const char* v[nk] = {"/data/lume/roms/<console>  •  saves em /data/lume/saves", "Lume Bartop " LUME_VERSION_STR "  •  cores libretro"};
+    SB sobre; sobre.clear(); sobre.s("Lume Bartop ").s(bartopVer).s("  •  cores libretro");
+    const char* v[nk] = {"/data/lume/roms/<console>  •  saves em /data/lume/saves", sobre.b};
 #elif LUME_CLEAN_BUILD
     drawText(LF_B13, M, y, "PASTAS NO PS4", C_MUTED, -1, 2); y += 30;
     const int nk = 3;
@@ -2415,7 +2419,12 @@ static void drawFooter() {
     else if (tab == TAB_DOWNLOADS) { if (nQueue) hint(x, cy, 0, "Op\xC3\xA7\xC3\xB5" "es do item"); hint(x, cy, 7, "Abas"); }
     else if (tab == TAB_SETTINGS) { hint(x, cy, 0, setSel < NSET ? "Mudar" : "Abrir"); if (setSel < NSET) hint(x, cy, 3, "Voltar valor"); x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Esquerda/direita: colunas", C_SOFT) + 46; hint(x, cy, 7, "Abas"); }
     else { hint(x, cy, 7, "Abas"); }
+#ifdef LUME_LINUX
+    SB rod; rod.clear(); rod.s("Lume Bartop ").s(bartopVer).s(tab == TAB_LIB ? "  •  modo emulador" : "  •  homebrew e emuladores");
+    drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), rod.b, C_DIM);
+#else
     drawTextR(LF_R13, SW - M, textYCenter(LF_R13, FOOT_Y + 20, 24), tab == TAB_LIB ? "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  modo emulador" : "Lume Games " LUME_VERSION_STR "  \xE2\x80\xA2  homebrew e emuladores", C_DIM);
+#endif
 }
 
 // ---------------------------------------------------------------- sincronização de capas
@@ -2528,6 +2537,9 @@ static void press(int b) {
     if (updOn) { // atualização baixada: Cruz confirma o botão em foco; Círculo deixa para depois
         if (b == LB_LEFT || b == LB_UP) updBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) updBtn = 1;
         else if (b == LB_CROSS && updBtn == 0) { updOn = false; pushAction(LUME_ACT_CLOUD, 6); }
+#ifdef LUME_LINUX
+        else if ((b == LB_CROSS || b == LB_CIRCLE) && updReinicia) { updOn = false; toast("Tudo bem. A versão nova entra na próxima vez que o Bartop ligar."); }
+#endif
         else if (b == LB_CROSS || b == LB_CIRCLE) { updOn = false; toast("Tudo bem. Para instalar depois: Configura\xC3\xA7\xC3\xB5""es > Atualiza\xC3\xA7\xC3\xB5""es do Lume"); }
         return;
     }
@@ -3560,7 +3572,14 @@ void lume_update_info(const char* text) { if (sameTxt(cloudVal[4], text)) return
 void lume_update_prompt(const char* version, const char* notes) {
     copyTxt(updVer, sizeof updVer, version); copyTxt(updNotes, sizeof updNotes, notes);
     updOn = true; updBtn = 0; actMenu = false; modal = false; dirty = true;
+#ifdef LUME_LINUX
+    updReinicia = false;
+#endif
 }
+#ifdef LUME_LINUX
+void lume_bartop_version(const char* v) { copyTxt(bartopVer, sizeof bartopVer, v); dirty = true; }
+void lume_update_restart_prompt(const char* version) { lume_update_prompt(version, ""); updReinicia = true; }
+#endif
 int lume_update_prompt_open(void) { return updOn ? 1 : 0; }
 const char* lume_sys_name(int s) { return (s >= 0 && s < nSys) ? PL_NAME[SYS_PL[s]] : ""; }
 const char* lume_sys_folder(int s) { return (s >= 0 && s < nSys && SYS_FOLDER[s]) ? SYS_FOLDER[s] : ""; }
@@ -3745,23 +3764,35 @@ static void drawAccount() {
 }
 
 // Atualização online: a versão nova já foi baixada e conferida; a pessoa confirma a instalação.
+#ifdef LUME_LINUX
+#define LUME_LINUX_OU(linux, ps4) linux
+#else
+#define LUME_LINUX_OU(linux, ps4) ps4
+#endif
 static void drawUpdate() {
+    const char *l1 = "Instalar agora", *l2 = "Depois", *fim = " pronta para instalar", *pe = LUME_LINUX_OU("Seus jogos, saves e configurações ficam. Depois de instalar, o Lume pede para reiniciar.",
+        "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.");
+#ifdef LUME_LINUX
+    if (updReinicia) { l1 = "Reiniciar agora"; fim = " instalada"; pe = "Se escolher Depois, ela entra na próxima vez que o Bartop ligar."; }
+#endif
     fillRect(0, 0, SW, SH, rgba(3, 4, 14, 214));
     int mw = 1120, mh = 560, mx = (SW - mw) / 2, my = (SH - mh) / 2 - 10;
     glowRound(mx, my, mw, mh, 26, 60, rgba(38, 228, 245, 50));
     fillRoundV(mx, my, mw, mh, 26, rgba(26, 24, 66, 252), rgba(13, 13, 36, 252));
     strokeRound(mx, my, mw, mh, 26, 2, rgba(132, 92, 255, 190), rgba(38, 228, 245, 190), true);
     int x = mx + 64, w = mw - 128, y = my + 56;
-    drawText(LF_B13, x, y, "ATUALIZA\xC3\x87\xC3\x83O DO LUME GAMES", C_CYAN, -1, 2); y += 30;
-    SB t; t.clear(); t.s("Vers\xC3\xA3o "); t.s(updVer); t.s(" pronta para instalar");
+    drawText(LF_B13, x, y, LUME_LINUX_OU("ATUALIZAÇÃO DO BARTOP", "ATUALIZA\xC3\x87\xC3\x83O DO LUME GAMES"), C_CYAN, -1, 2); y += 30;
+    SB t; t.clear(); t.s("Vers\xC3\xA3o "); t.s(updVer); t.s(fim);
     drawTextFit(LF_B46, x, y, t.b, C_TEXT, w); y += 70;
-    t.clear(); t.s("Voc\xC3\xAA est\xC3\xA1 na "); t.s(LUME_VERSION_STR); t.s(". A nova j\xC3\xA1 foi baixada e conferida (assinatura do Lume e SHA-256).");
+    t.clear(); t.s("Voc\xC3\xAA est\xC3\xA1 na "); t.s(LUME_LINUX_OU(bartopVer, LUME_VERSION_STR)); t.s(". A nova j\xC3\xA1 foi baixada e conferida (assinatura do Lume e SHA-256).");
+#ifdef LUME_LINUX
+    if (updReinicia) { t.clear(); t.s("Reinicie o Bartop para usar a versão nova. Ele liga duas vezes seguidas e abre o Lume sozinho."); }
+#endif
     y += wrapText(LF_R20, x, y, t.b, C_SOFT, w, 31, 2, true) * 31 + 18;
     if (updNotes[0]) {
         drawText(LF_B13, x, y, "O QUE MUDOU", C_MUTED, -1, 2); y += 26;
         y += wrapText(LF_R17, x, y, updNotes, C_TEXT, w, 27, 4, true) * 27 + 10;
     }
-    const char* l1 = "Instalar agora"; const char* l2 = "Depois";
     int by = my + mh - 56 - 62, b1w = textW(LF_B20, l1) + 90, b2w = textW(LF_B20, l2) + 90, b2x = x + b1w + 18;
     if (updBtn == 0) glowRound(x, by, b1w, 62, 31, 22, rgba(38, 228, 245, 110));
     fillRoundH(x, by, b1w, 62, 31, updBtn == 0 ? C_CYAN : rgba(60, 70, 120), updBtn == 0 ? rgba(110, 170, 255) : rgba(50, 54, 100));
@@ -3771,7 +3802,7 @@ static void drawUpdate() {
     strokeRound(b2x, by, b2w, 62, 31, updBtn == 1 ? 2.5f : 1.5f, updBtn == 1 ? C_CYAN : rgba(255, 255, 255, 70));
     iconCircle(b2x + 32, by + 31, 12, rgba(255, 96, 128));
     drawText(LF_B20, b2x + 56, textYCenter(LF_B20, by, 62), l2, C_TEXT);
-    drawTextFit(LF_R15, x, by + 82, "PKG completo baixado. Feche o Lume, exclua a instalação atual e instale o arquivo em /user/data/pkg pelo Package Installer do GoldHEN.", C_MUTED, w);
+    drawTextFit(LF_R15, x, by + 82, pe, C_MUTED, w);
 }
 
 // ---- Comunidade: dados vindos do app (lume_comunidade.cpp)

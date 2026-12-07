@@ -72,8 +72,14 @@ std::stringstream debugLogStream;
 #define LEGACY_COVER_DIR "/data/lume/covers"
 #define LEGACY_SYNC_MARK "/data/lume/covers-ok-catalog-1.3"
 #define VERSION   LUME_VERSION_STR
+#ifdef LUME_LINUX   // Bartop: versão e canal próprios (linux/VERSAO, releases "bartop-v*")
+#define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/bartop"
+#define UPDATE_CONTENT_ID "LUME-BARTOP"
+#define ATUALIZA_DIR "/data/atualizacao"
+#else
 #define UPDATE_MANIFEST_URL "https://lume-api-production-1838468f.up.railway.app/release/latest"
 #define UPDATE_CONTENT_ID "IV0000-LUME00003_00-LUMERETRO0000000"
+#endif
 #define CATALOGO_OFICIAL_URL "https://lume-api-production-1838468f.up.railway.app/catalog/ps4/"
 #define CATALOGO_OFICIAL_MARCA DATA_DIR "/oficial-estado.json"   // {"versao":N}: o PS4 usa só o catálogo oficial
 
@@ -1491,12 +1497,49 @@ static void updateSetNote(const char* note) {
     SDL_UnlockMutex(dlMtx);
 }
 
+#ifdef LUME_LINUX
+static char bartopVersao[32] = "0.0.0";
+static int downloadRom(const char* url, const char* path, Dl* d, char* why, int whyLen, const char* extraHeaders, int* statusOut);
+// Primeira linha de um arquivo pequeno (versões em /etc/lume-versao e /data/atualizacao); só números e pontos.
+static bool leVersao(const char* arq, char* out, int n) {
+    int len = 0; char* t = readFile(arq, &len); int k = 0;
+    while (t && k < len && k < n - 1 && ((t[k] >= '0' && t[k] <= '9') || t[k] == '.')) { out[k] = t[k]; k++; }
+    out[k] = 0; free(t); return k > 0;
+}
+#endif
+static const char* updateVersaoAtual() {
+#ifdef LUME_LINUX
+    return bartopVersao;
+#else
+    return VERSION;
+#endif
+}
+// O arquivo baixado é mesmo do Lume? (o SHA-256 assinado é conferido à parte)
+static bool updateArquivoOk(const char* path) {
+#ifdef LUME_LINUX
+    return fileExists(path);
+#else
+    char cid[40] = ""; uint64_t size = 0;
+    return readPkgHeader(path, cid, &size) && !strcmp(cid, UPDATE_CONTENT_ID);
+#endif
+}
+static int updateBaixar(const char* url, const char* path, Dl* d, char* why, int whyLen) {
+#ifdef LUME_LINUX
+    return downloadRom(url, path, d, why, whyLen, nullptr, nullptr);
+#else
+    return downloadPkgTls(url, path, d, why, whyLen);
+#endif
+}
+
 static void updateRun() {
     if (!updateManual) SDL_Delay(2500); // deixa a primeira tela e a rede aparecerem antes da consulta
     updateState.checking = 1; updateSetNote("Procurando atualização…");
     if (!httpInit()) { updateState.failed = 1; updateState.checking = 0; updateSetNote("Não foi possível consultar o canal de atualizações"); return; }
-    int len = 0; uint8_t* raw = nullptr;
-    for (int tries = 0; tries < 3 && !raw; tries++) { if (tries) SDL_Delay(3000); raw = httpGet(UPDATE_MANIFEST_URL, &len, 64 * 1024); if (!raw) len = 0; }
+    int len = 0; uint8_t* raw = nullptr; const char* canal = UPDATE_MANIFEST_URL;
+#ifdef LUME_LINUX
+    if (getenv("LUME_CANAL")) canal = getenv("LUME_CANAL");   // testes; a assinatura continua obrigatória
+#endif
+    for (int tries = 0; tries < 3 && !raw; tries++) { if (tries) SDL_Delay(3000); raw = httpGet(canal, &len, 64 * 1024); if (!raw) len = 0; }
     if (!raw || len <= 0) { free(raw); updateState.checking = 0; updateState.failed = 1; updateSetNote("Servidor de atualizações indisponível agora"); return; }
     char version[32] = "", url[700] = "", cid[64] = "", sha[65] = "", sig[160] = "", notes[620] = "";
     bool hasVersion = updateJsonString((const char*)raw, "version", version, sizeof version);
@@ -1507,7 +1550,7 @@ static void updateRun() {
     updateJsonString((const char*)raw, "notes", notes, sizeof notes);
     long long expectedSize = updateJsonNumber((const char*)raw, "size");
     free(raw); updateState.checking = 0;
-    if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, VERSION) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
+    if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, updateVersaoAtual()) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
     if (strncmp(url, "https://", 8) != 0) { updateState.failed = 1; updateSetNote("A atualização não usa HTTPS"); return; }
     if (strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.failed = 1; updateSetNote("O PKG publicado não pertence ao Lume Games"); return; }
     // Só aceita o que foi publicado com a chave do Lume (o PC de quem publica). Um servidor ou rede
@@ -1521,12 +1564,21 @@ static void updateRun() {
     SDL_UnlockMutex(dlMtx);
     // O PKG fica na pasta que o Package Installer do GoldHEN lista (plano B se a instalação pelo app
     // falhar). O download vai para .part e só ganha o nome final depois do cabeçalho conferido.
+#ifdef LUME_LINUX
+    char v[32];
+    if (leVersao(ATUALIZA_DIR "/pronto", v, sizeof v) && !strcmp(v, version)) { updateState.ready = updateState.prompted = updateState.installed = 1; updateSetNote("Instalada: reinicie o Bartop"); return; }
+    if (leVersao(ATUALIZA_DIR "/voltou", v, sizeof v) && !strcmp(v, version) && !updateManual) updateState.prompted = 1;   // já falhou aqui: só se a pessoa pedir
+    for (const char* p = version; *p; p++) if ((*p < '0' || *p > '9') && *p != '.') { updateState.failed = 1; updateSetNote("Versão publicada inválida"); return; }
+    mkdir(ATUALIZA_DIR, 0755);
+    snprintf(updateState.path, sizeof updateState.path, ATUALIZA_DIR "/lume-bartop-%s.tar.xz", version);
+#else
     snprintf(updateState.path, sizeof updateState.path, "%s/Lume-Games-PS4-update-%s.pkg", pkgDir, version);
+#endif
     for (int attempt = 0; ; attempt++) {
         if (fileExists(updateState.path)) {
-            char got[65] = ""; long long gotSize = 0; char gotCid[40] = ""; uint64_t headerSize = 0;
+            char got[65] = ""; long long gotSize = 0;
             updateSetNote("Conferindo a atualização…");
-            bool valid = sha256File(updateState.path, got, &gotSize) && readPkgHeader(updateState.path, gotCid, &headerSize) && !strcmp(gotCid, UPDATE_CONTENT_ID) && gotSize == expectedSize && !strcasecmp(got, sha);
+            bool valid = sha256File(updateState.path, got, &gotSize) && updateArquivoOk(updateState.path) && gotSize == expectedSize && !strcasecmp(got, sha);
             if (valid) { updateState.size = gotSize; updateState.isPatch = pkgContentType(updateState.path) == 0x1E; updateState.ready = 1; updateSetNote("Atualização baixada e conferida"); return; }
             remove(updateState.path);
             if (attempt >= 2) { updateState.failed = 1; updateSetNote("A atualização baixada não passou na conferência (SHA-256)"); return; }
@@ -1535,9 +1587,9 @@ static void updateRun() {
         snprintf(updateDl.file, sizeof updateDl.file, "Lume-Games-PS4-update-%s.pkg", version); snprintf(updateDl.url, sizeof updateDl.url, "%s", url);
         updateDl.total = expectedSize;
         char why[220] = ""; updateState.downloading = 1; updateSetNote("Baixando a atualização…");
-        int result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why);
+        int result = updateBaixar(url, updateState.path, &updateDl, why, sizeof why);
         // queda de rede (3): o .part fica e a próxima tentativa continua de onde parou (Range)
-        for (int k = 0; result == 3 && k < 20; k++) { SDL_Delay(2000u * (uint32_t)(k < 7 ? k + 1 : 7)); why[0] = 0; result = downloadPkgTls(url, updateState.path, &updateDl, why, sizeof why); }
+        for (int k = 0; result == 3 && k < 20; k++) { SDL_Delay(2000u * (uint32_t)(k < 7 ? k + 1 : 7)); why[0] = 0; result = updateBaixar(url, updateState.path, &updateDl, why, sizeof why); }
         updateState.downloading = 0;
         if (result != 0) { updateState.failed = 1; updateSetNote(why[0] ? why : "Falha ao baixar a atualização"); return; }
         updateState.isPatch = pkgContentType(updateState.path) == 0x1E;
@@ -1558,6 +1610,52 @@ static bool startUpdateThread(bool manual = false) {
     return updateThread != nullptr;
 }
 
+#ifdef LUME_LINUX
+// Bartop: abre o sistema novo numa pasta separada (nada em uso muda) e pede para reiniciar. Quem troca o sistema é o
+// lume-atualizacao, no começo do boot; se o Lume novo não ficar aberto, ele volta sozinho para o anterior.
+static void presentRaw();
+static volatile int instalaFim = 0;   // 1 deu certo, -1 falhou
+static int instalaMain(void*) {
+    char cmd[420]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-atualizacao preparar '%s' %s >> /data/lume-atualizacao.log 2>&1", updateState.path, updateState.version);
+    instalaFim = system(cmd) == 0 ? 1 : -1; return 0;
+}
+static void updateInstall() {
+    if (updateState.installed) {   // "Reiniciar agora"
+        printf("[lume] atualizacao: reiniciando para instalar\n");
+        lume_draw_loading("Reiniciando o Bartop", "A versão nova entra agora. Não desligue."); presentRaw();
+        if (system("(sleep 1; reboot) > /dev/null 2>&1 &") != 0) printf("[lume] reboot falhou\n");
+        lume_linux_sair();
+    }
+    if (!updateState.ready) { lume_toast("A atualização ainda não foi baixada"); return; }
+    if (updateState.installing) { lume_toast("A atualização já está sendo instalada"); return; }
+    instalaFim = 0; updateState.installing = 1; updateSetNote("Instalando a atualização…");
+    SDL_Thread* t = SDL_CreateThread(instalaMain, "lume-instala", nullptr);
+    if (!t) { updateState.installing = 0; lume_toast("Não consegui começar a instalação"); return; }
+    SDL_DetachThread(t);
+    lume_toast("Instalando. Pode continuar usando o Lume; ele avisa quando terminar.");
+}
+static void updatePollInstall() {
+    if (updateState.installing && instalaFim) {
+        updateState.installing = 0;
+        if (instalaFim > 0) { updateState.installed = 1; updateSetNote("Instalada: reinicie o Bartop"); lume_update_restart_prompt(updateState.version); }
+        else { updateState.ready = 0; updateState.failed = 1; updateState.notified = 1; updateSetNote("Não consegui instalar a atualização"); lume_toast("Não consegui instalar a atualização. O Bartop continua como estava."); }
+    }
+    // o Lume ficou 20 s de pé depois de uma atualização: ela vale, e o sistema anterior sai do disco
+    static bool visto = false; static uint32_t consulta = 0; uint32_t agora = SDL_GetTicks();
+    if (!visto && agora > 20000) {
+        visto = true; char v[32], m[200];
+        if (leVersao(ATUALIZA_DIR "/conferir", v, sizeof v)) {
+            if (system("/usr/bin/lume-atualizacao confirmar >> /data/lume-atualizacao.log 2>&1 &") != 0) printf("[lume] confirmar a atualizacao falhou\n");
+            snprintf(m, sizeof m, "Bartop atualizado para a versão %s", v); lume_toast(m); printf("[lume] atualizacao %s confirmada\n", v);
+        } else if (leVersao(ATUALIZA_DIR "/voltou", v, sizeof v) && !fileExists(ATUALIZA_DIR "/voltou.visto")) {
+            writeFileAtomic(ATUALIZA_DIR "/voltou.visto", v, (int)strlen(v));
+            snprintf(m, sizeof m, "A versão %s não abriu direito. O Bartop voltou para a anterior.", v); lume_toast(m);
+        }
+    }
+    // fica ligado por dias: procura de novo a cada 6 horas
+    if (agora - consulta > 6u * 3600u * 1000u) { consulta = agora; if (updateState.done && !updateState.ready && !updateState.installing) startUpdateThread(); }
+}
+#else
 static bool updateViaAiu = false, updateSawBusy = false; static uint32_t updateSince = 0;
 // Instala o PKG da atualização já baixado e conferido (a pessoa confirmou em "Instalar agora").
 static void updateInstall() {
@@ -1637,9 +1735,15 @@ static void updatePollInstall() {
     if (pr.length > 0) updateState.installPct = (int)(pr.transferred * 100 / pr.length);
 }
 
+#endif
+
 // Texto da linha "Atualizações do Lume" em Configurações.
 static void updateRowText(char* out, int n) {
     UpdateState& u = updateState;
+#ifdef LUME_LINUX
+    if (u.installed) { snprintf(out, n, "%s instalada: Cruz reinicia", u.version); return; }
+    if (u.installing) { snprintf(out, n, "Instalando %s…", u.version); return; }
+#endif
     if (u.installed) snprintf(out, n, "Instalada: feche e abra o Lume");
     else if (u.installing) snprintf(out, n, "Instalando %s: %d%%", u.version, u.installPct);
     else if (u.ready) snprintf(out, n, "%s pronta: Cruz instala", u.version);
@@ -1649,7 +1753,7 @@ static void updateRowText(char* out, int n) {
     }
     else if (u.checking || (!u.done && !u.failed && !u.current)) snprintf(out, n, "Procurando…");
     else if (u.failed) snprintf(out, n, "Não deu certo: Cruz tenta de novo");
-    else if (u.current) snprintf(out, n, "Em dia (%s)", VERSION);
+    else if (u.current) snprintf(out, n, "Em dia (%s)", updateVersaoAtual());
     else snprintf(out, n, "Cruz procura agora");
 }
 
@@ -3277,9 +3381,11 @@ int main(int, char**) {
 #endif
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
-#ifndef LUME_LINUX   // Bartop: o canal online só tem o PKG do PS4
-    startUpdateThread();
+#ifdef LUME_LINUX
+    leVersao("/etc/lume-versao", bartopVersao, sizeof bartopVersao); if (!bartopVersao[0]) snprintf(bartopVersao, sizeof bartopVersao, "0.0.0");
+    lume_bartop_version(bartopVersao); printf("[lume] Bartop %s\n", bartopVersao);
 #endif
+    startUpdateThread();
 #ifdef LUME_LINUX
     if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
@@ -3394,7 +3500,7 @@ int main(int, char**) {
             }
             else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
 #ifdef LUME_LINUX
-            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) lume_toast("O Bartop ainda não se atualiza sozinho pela internet");
+            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
                 if (updateState.installed) lume_toast("A versão nova já foi instalada. Feche o Lume e abra de novo.");
@@ -3413,7 +3519,7 @@ int main(int, char**) {
             static uint32_t proxima = 0; uint32_t agora = SDL_GetTicks();
             if (agora >= proxima) {
                 proxima = agora + 5000;
-                int ocupado = pairing || mode == 1 || lume_cloud_busy();
+                int ocupado = pairing || mode == 1 || lume_cloud_busy() || updateState.downloading || updateState.installing;
                 SDL_LockMutex(dlMtx);
                 for (int i = 0; i < nDl; i++) if (!dls[i].removed && (dls[i].state == LUME_DL_DOWNLOADING || dls[i].state == LUME_DL_QUEUED || dls[i].state == LUME_DL_INSTALLING)) ocupado = 1;
                 SDL_UnlockMutex(dlMtx);
@@ -3495,7 +3601,7 @@ int main(int, char**) {
             char m[260]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", updateState.note); SDL_UnlockMutex(dlMtx);
             lume_toast(m[0] ? m : "Não foi possível procurar a atualização agora");
         } else if (updateState.current && !updateState.notified && updateManual) {
-            updateState.notified = 1; lume_toast("Você já está na versão mais recente do Lume Games");
+            updateState.notified = 1; lume_toast("Você já está na versão mais recente do Lume");
         }
         updatePollInstall();
         { char row[120]; updateRowText(row, sizeof row); lume_update_info(row); }
