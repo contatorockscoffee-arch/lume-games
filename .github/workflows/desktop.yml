@@ -68,6 +68,7 @@ jobs:
       - name: Testes
         run: |
           node test/test-retomada-287.js
+          node test/test-archive-login-2910.js
           node test/test-scan.js
           node test/test-agrupamento-codigo.js
           node test/test-rom-formatos.js
