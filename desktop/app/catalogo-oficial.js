@@ -7,9 +7,10 @@
   const A=window.lumeAdminCatalogo;
   const CHAVE='lume-catalogo-oficial-versao';
   const versaoGuardada=()=>Number(localStorage.getItem(CHAVE))||0;
-  // 2.9.8: sobe quando o card oficial ganha campo novo (2 = lojaConsole, para o filtro Console da Loja):
+  // 2.9.8: sobe quando o card oficial ganha campo novo (2 = lojaConsole, para o filtro Console da Loja;
+  // 3 = compactado de PS4 sai de ROMs, 2.9.10):
   // os cards guardados com o formato antigo são refeitos na abertura, mesmo sem versão nova publicada.
-  const FORMATO='2',CHAVE_FORMATO='lume-catalogo-oficial-formato';
+  const FORMATO='3',CHAVE_FORMATO='lume-catalogo-oficial-formato';
   let ultimo=null;          // último catálogo lido do servidor {versao, itens}
   let base='';              // endereço do servidor (para capas enviadas: /catalog/capa/…)
 

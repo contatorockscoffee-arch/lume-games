@@ -18,6 +18,39 @@ const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const erro = (status, message) => Object.assign(new Error(message), { status });
 const texto = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
+// Jogo de PS4/PS5 nunca é ROM: vai para Compactados (ou Loja PKG, se for .pkg), mesmo que a planilha tenha dito ROMs.
+// Mesma regra de desktop/app/admin-catalogo.js (test-ps4-compactado-2910.js compara as duas).
+function nomeDoLink(link) {
+  const s = String(link || ''), dn = s.match(/[?&]dn=([^&]+)/i);
+  try { return dn ? decodeURIComponent(dn[1].replace(/\+/g, ' ')) : /^https?:/i.test(s) ? decodeURIComponent(new URL(s).pathname.split('/').filter(Boolean).pop() || '') : ''; } catch { return ''; }
+}
+
+const SEM_CONSOLE = /^(?:unknown|naoidentificado|multi|variossistemas)?$/;
+const OUTRO_USO = /ps ?[123x](?![a-z0-9])|psp|playstation ?[123](?!\d)|roms?(?![a-z])|emula|retro|classic/i;
+// 'ps4', 'ps5' ou ''. Vale o console escrito (PS4, Sony PlayStation 4, PS4 (FPKG)…); sem console, o código do jogo ou "PS4" no nome.
+export function consolePs4({ console: cons, codigo, nome, arquivo, link }) {
+  const c = String(cons || '').normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (!SEM_CONSOLE.test(c)) {
+    const m = c.match(/^(?:sony)?(?:(?:ps|playstation)([45])|orbis)(.*)$/);
+    return m && !/ps[123xp]|playstation[123]|rom|emul|retro|classic/.test(m[2]) ? 'ps' + (m[1] || 4) : '';
+  }
+  const texto = [nome, arquivo, nomeDoLink(link)].join(' ').replace(/[_.+-]+/g, ' ');
+  const cod = (String(codigo || '') + ' ' + texto).match(/(?:^|[^a-z0-9])(?:(CUSA|PCAS|PLAS|PCJS|PLJS|PLJM)|PPSA) ?\d{5}(?!\d)/i);
+  if (cod) return cod[1] ? 'ps4' : 'ps5';
+  const m = texto.match(/(?:^|[^a-z0-9])(?:ps|playstation) ?([45])(?![a-z0-9])/i);
+  return m && !OUTRO_USO.test(texto) ? 'ps' + m[1] : '';
+}
+export function corrigirPs4(it) {
+  if (!it || it.loja !== 'roms') return it;
+  const cons = consolePs4(it);
+  if (!cons) return it;
+  const nomes = ['x.' + String(it.formato || ''), String(it.arquivo || ''), nomeDoLink(it.link)], tem = re => nomes.some(n => re.test(n));
+  if (tem(/\.pkg$/i)) return { ...it, loja: 'pkg', console: cons };
+  // torrent costuma vir sem extensão no nome: só fica em ROMs quem não tem PS4 no console e é imagem de disco ou cartucho
+  if (SEM_CONSOLE.test(String(it.console || '')) && tem(/\.(?:iso|bin|cue|chd|img|cso|pbp|nes|sfc|smc|gba?|gbc|n64|z64|nds|md|gen|sms)$/i)) return it;
+  return { ...it, loja: 'compactados', console: cons };
+}
+
 // Um item do catálogo. Recusa (com o número da linha) o que não dá para mostrar ou baixar.
 export function normalizarItem(bruto, i = 0) {
   const n = `item ${i + 1}`;
@@ -41,7 +74,7 @@ export function normalizarItem(bruto, i = 0) {
   if (grupo && !/^[a-z0-9][a-z0-9._-]*$/i.test(grupo)) throw erro(400, `${n}: grupo inválido.`);
   const tamanho = Number(bruto.tamanho) || 0;
   if (tamanho < 0 || !Number.isFinite(tamanho)) throw erro(400, `${n}: tamanho inválido.`);
-  return {
+  return corrigirPs4({
     id, nome, loja, tipo, fonte, link,
     arquivo: texto(bruto.arquivo, 300),
     console: texto(bruto.console, 20).toLowerCase(),
@@ -52,7 +85,7 @@ export function normalizarItem(bruto, i = 0) {
     capa,
     // 2.9.7: cards juntados pelo dono. Itens com o mesmo grupo viram um card só, com o nome e a capa escolhidos.
     ...(grupo ? { grupo, grupoNome: texto(bruto.grupoNome, 200) || nome } : {}),
-  };
+  });
 }
 
 export function normalizarCatalogo(itens) {
@@ -84,9 +117,10 @@ export function criarCatalogo({ pasta }) {
     if (cache) return cache;
     let dados;
     try { dados = JSON.parse(await fsp.readFile(atualArq, 'utf8')); } catch { dados = { versao: 0, atualizado: null, itens: [] }; }
+    dados.itens = dados.itens.map(corrigirPs4);   // o que foi publicado antes desta regra
     // Público: sem o id da conta que publicou.
     const corpo = Buffer.from(JSON.stringify({ versao: dados.versao, atualizado: dados.atualizado, itens: dados.itens }));
-    cache = { dados, corpo, gzip: zlib.gzipSync(corpo), etag: `"cat-${dados.versao}"` };
+    cache = { dados, corpo, gzip: zlib.gzipSync(corpo), etag: `"cat-${dados.versao}-3"` };
     return cache;
   }
   async function historico() {

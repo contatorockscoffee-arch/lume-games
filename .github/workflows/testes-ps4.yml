@@ -7,6 +7,15 @@ on:
 permissions:
   contents: read   # o kit de build é release deste repositório
 jobs:
+  torrent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
+        run: sh ps4/tests/test_torrent_partes.sh
+      - name: ROMs iguais num card só (dados inventados)
+        run: sh ps4/tests/test_roms_grupos.sh
+
   testes:
     runs-on: windows-latest
     steps:
