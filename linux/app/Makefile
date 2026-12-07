@@ -36,7 +36,12 @@ OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
         $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o
 
-all: $(OUT)/lume $(OUT)/lume-medir
+all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar
+
+# Troca o sistema inteiro de uma vez na atualização (lume-atualizacao)
+$(OUT)/lume-trocar: $(CURDIR)/../tools/lume-trocar.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 $(ARCH) -Wl,-z,now -o $@ $<
 
 # Medidor de desempenho dos emuladores (sem tela): /app0/lume-medir CORE ROM [segundos]
 $(OUT)/lume-medir: $(CURDIR)/../tools/lume-medir.c $(SRC)/lume_jogadores.h $(SRC)/lume_perf.h $(CURDIR)/compat/lume_linux_gl.h
@@ -63,11 +68,12 @@ $(OUT)/obj/compat/orbis_linux.o: $(COMPAT) $(CURDIR)/compat/orbis/orbis_compat.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Mesma estrutura do pacote do PS4: o Lume procura /app0/assets e /app0/sce_module.
-app0: $(OUT)/lume $(OUT)/lume-medir
+app0: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar
 	@test -n "$(DEST)" || (echo "uso: make app0 DEST=pasta" && false)
 	mkdir -p $(DEST)/sce_module
 	cp $(OUT)/lume $(DEST)/lume
 	cp $(OUT)/lume-medir $(DEST)/lume-medir
+	cp $(OUT)/lume-trocar $(DEST)/lume-trocar
 	cp -r $(PS4)/assets $(DEST)/assets
 	cp -r $(CURDIR)/bios-livre $(DEST)/assets/bios-livre
 

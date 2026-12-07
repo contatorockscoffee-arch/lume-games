@@ -1,0 +1,9 @@
+#!/bin/sh
+# Primeiro passo do boot: instala a versão que o Lume deixou pronta, com nada aberto. Ver /usr/bin/lume-atualizacao.
+
+case "${1:-}" in
+    start) /usr/bin/lume-atualizacao ligar >> /data/lume-atualizacao.log 2>&1 ;;
+    stop|restart|reload) ;;
+    *) echo "uso: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

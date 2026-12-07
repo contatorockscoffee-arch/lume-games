@@ -154,3 +154,15 @@ e dá ao SSD uma assinatura própria. Depois: desligar, tirar o pendrive e ligar
 3. Driver da GeForce: medir N64/PSP com `nouveau` e com o NVIDIA 390 e ficar com o melhor. N64, PSP e Dreamcast desenham com OpenGL: o Lume precisa ganhar suporte a core com aceleração de vídeo (`RETRO_ENVIRONMENT_SET_HW_RENDER`), que o PS4 não tinha.
 4. Terminar o Lume no Linux (`linux/app`): entrar na imagem do Buildroot, abrir sozinho no boot e ter a interface ajustável a qualquer resolução e formato (800x600 4:3 até 1080p 16:9) e Configurações de tela e som.
 5. Instalador no disco e segundo disco de ROMs.
+
+## Atualizar o Bartop
+
+O Lume procura a versão nova ao abrir e a cada 6 horas (`/release/bartop` no servidor), baixa, confere a assinatura e pergunta
+se pode instalar. Instalar só prepara o sistema novo numa pasta separada; a troca acontece ao reiniciar, de uma vez. Se o Lume
+novo não ficar aberto, o Bartop volta sozinho para o anterior (só não cobre um kernel que nem chega a ligar).
+
+Para publicar:
+
+1. Suba a versão em `linux/VERSAO`. O workflow **Linux - gerar imagem de diagnóstico** gera a imagem.
+2. Teste essa imagem no Bartop.
+3. Rode **Bartop - publicar** com o número da execução da imagem. Ele não compila: assina e publica exatamente o arquivo testado.

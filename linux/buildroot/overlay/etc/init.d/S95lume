@@ -11,6 +11,7 @@ laco() {
         echo "=== $(date) abrindo o Lume" >> /data/lume.log
         HOME=/root SDL_VIDEODRIVER=kmsdrm /app0/lume >> /data/lume.log 2>&1
         echo "=== $(date) o Lume fechou ($?)" >> /data/lume.log
+        /usr/bin/lume-atualizacao fechou   # versão recém-instalada que não fica aberta: volta para a anterior
         sleep 3
     done
 }

@@ -1,0 +1,85 @@
+#!/bin/sh
+# Atualização do Bartop pedida dentro do Lume. O Lume baixa o lume-sistema.tar.xz e confere a assinatura antes de chamar.
+#   preparar ARQUIVO VERSAO  abre o sistema novo em /data/atualizacao/novo (o que está em uso não muda)
+#   ligar                    no boot (S00lume-atualizacao): troca o sistema, ou volta ao anterior se o novo não abriu
+#   fechou                   o Lume fechou antes de ser confirmado (S95lume)
+#   confirmar                o Lume novo abriu e ficou de pé: apaga o sistema anterior
+# Estados em /data/atualizacao (cada arquivo guarda a versão): pronto -> trocando -> conferir -> (nada)
+#                                                              conferir -> voltando -> voltou
+# O que é da pessoa fica: /data, /var (rede, Bluetooth), /root e os arquivos de /etc listados em DELA.
+# Para os testes: LUME_RAIZ troca a raiz, LUME_TROCAR o programa da troca e LUME_REINICIAR="" não reinicia.
+set -u
+R=${LUME_RAIZ:-}
+D=$R/data/atualizacao
+TROCAR=${LUME_TROCAR:-/app0/lume-trocar}
+REINICIAR=${LUME_REINICIAR---reiniciar}
+DELA="dropbear lume-audio asound.conf"
+MAX=4      # boots ou fechamentos sem o Lume novo se confirmar
+
+erro() { echo "lume-atualizacao: $*" >&2; exit 1; }
+avisa() { [ -z "$R" ] && printf '\033[2J\033[H\n\n  %s\n  Nao desligue o Bartop.\n' "$1" > /dev/tty1 2>/dev/null; return 0; }
+
+troca() {
+    for f in $DELA; do
+        [ -e "$R/etc/$f" ] || [ -L "$R/etc/$f" ] || continue
+        rm -rf "$D/novo/etc/$f"; cp -a "$R/etc/$f" "$D/novo/etc/$f"
+    done
+    rm -f "$D/tentativas"; sync
+    # shellcheck disable=SC2086
+    "$TROCAR" "$R/" "$D/novo" $REINICIAR && exit 0
+    # a troca falhou e foi desfeita: segue com o sistema que está aí
+    echo "lume-atualizacao: a troca falhou; o sistema ficou como estava"
+    rm -f "$D/trocando" "$D/voltando"; sync; exit 1
+}
+conta() {
+    n=$(cat "$D/tentativas" 2>/dev/null || echo 0); n=$((n + 1))
+    echo "$n" > "$D/tentativas"; sync
+    [ "$n" -ge "$MAX" ]
+}
+
+case "${1:-}" in
+    preparar)
+        ARQ=${2:?arquivo}; V=${3:?versao}
+        [ -s "$ARQ" ] || erro "não achei $ARQ"
+        [ ! -e "$D/conferir" ] && [ ! -e "$D/trocando" ] && [ ! -e "$D/voltando" ] || erro "outra atualização ainda não terminou"
+        mkdir -p "$D"; rm -rf "$D/pronto" "$D/novo" "$D/novo.plano" "$D/voltou" "$D/voltou.visto"
+        livre=$(df -Pk "$D" | awk 'NR == 2 { print $4 }')
+        [ "$livre" -ge 1500000 ] || erro "falta espaço no disco (precisa de 1,5 GB livres)"
+        mkdir "$D/novo"
+        # shellcheck disable=SC3040
+        (set -o pipefail) 2>/dev/null && set -o pipefail
+        if ! xz -dc "$ARQ" | nice tar -x -C "$D/novo" -f -; then rm -rf "$D/novo"; erro "não consegui abrir o arquivo da atualização"; fi
+        for f in app0/lume app0/lume-trocar sbin/init boot/bzImage boot/grub/grub.cfg etc/init.d/S00lume-atualizacao usr/bin/lume-atualizacao; do
+            [ -e "$D/novo/$f" ] || [ -L "$D/novo/$f" ] || { rm -rf "$D/novo"; erro "a atualização veio sem /$f"; }
+        done
+        [ "$(cat "$D/novo/etc/lume-versao" 2>/dev/null)" = "$V" ] || { rm -rf "$D/novo"; erro "a versão do arquivo não é a $V"; }
+        sync
+        echo "$V" > "$D/pronto.tmp"; sync; mv "$D/pronto.tmp" "$D/pronto"; sync
+        ;;
+    ligar)
+        if [ -e "$D/trocando" ] || [ -e "$D/voltando" ]; then   # a luz caiu durante a troca: termina
+            avisa "Terminando a atualizacao..."; troca
+        elif [ -e "$D/conferir" ]; then
+            rm -f "$D/novo.plano"
+            if conta; then
+                avisa "A versao nova nao abriu. Voltando para a anterior..."
+                mv "$D/conferir" "$D/voltando"; troca
+            fi
+        elif [ -e "$D/pronto" ]; then
+            avisa "Instalando a versao nova do Lume..."
+            (cd "$D/novo/var" 2>/dev/null && find . -type d) | while read -r p; do [ -e "$R/var/$p" ] || mkdir -p "$R/var/$p"; done
+            mv "$D/pronto" "$D/trocando"; troca
+        fi
+        ;;
+    fechou)
+        [ -e "$D/conferir" ] || exit 0
+        if conta; then [ -n "$REINICIAR" ] && reboot; fi
+        ;;
+    confirmar)
+        [ -e "$D/conferir" ] || exit 0
+        rm -f "$D/conferir" "$D/tentativas" "$D"/*.tar.xz "$D"/*.part; sync
+        rm -rf "$D/novo"
+        ;;
+    *) echo "uso: lume-atualizacao preparar ARQUIVO VERSAO | ligar | fechou | confirmar" >&2; exit 2 ;;
+esac
+exit 0

@@ -15,7 +15,9 @@ chmod 0755 "$TARGET_DIR/etc/init.d/S99lume-diag" "$TARGET_DIR/usr/bin/lume-diag-
     "$TARGET_DIR/etc/init.d/S95lume" "$TARGET_DIR/usr/bin/lume-instalar-ssd" \
     "$TARGET_DIR/etc/init.d/S41lume-bluetooth" "$TARGET_DIR/usr/bin/lume-parear-controle" \
     "$TARGET_DIR/etc/init.d/S05lume-disco" "$TARGET_DIR/usr/bin/lume-crescer-disco" "$TARGET_DIR/usr/bin/lume-atualizar-sistema" \
-    "$TARGET_DIR/usr/bin/lume-botao"
+    "$TARGET_DIR/usr/bin/lume-botao" "$TARGET_DIR/usr/bin/lume-atualizacao" "$TARGET_DIR/etc/init.d/S00lume-atualizacao"
+# Versão do Bartop: o Lume compara com a publicada e mostra em Configurações
+tr -d '\r' < "$HERE/../VERSAO" > "$TARGET_DIR/etc/lume-versao"
 # Dados do Lume, como no PS4 (/data); o app fica em /app0, instalado pelo pacote lume
 mkdir -p "$TARGET_DIR/data"
 # O dropbear recusa a chave se a pasta do usuário ou o authorized_keys estiverem abertos demais.

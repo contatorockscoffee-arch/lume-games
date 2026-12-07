@@ -5,6 +5,51 @@ aberto na TV. Os jogos usados são **homebrew e ROMs de teste livres** (feitos p
 liberada). As ROMs comerciais da Loja não foram baixadas, por direito autoral e pela regra de não mexer
 no conteúdo dos catálogos.
 
+## Atualização de 7 de dezembro — versão 1.0.0 instalada
+
+O Bartop está com a **imagem definitiva, versão 1.0.0**, e não mais com o programa provisório dos testes.
+
+### Atualizar por dentro do Lume
+
+O Lume procura versão nova ao abrir e a cada 6 horas, baixa, confere a assinatura e mostra uma janela com "Instalar agora".
+Depois de instalar, pede para reiniciar. Testado no próprio Bartop, com o pacote assinado pelo GitHub e sem publicar nada:
+
+| Teste | Resultado |
+|---|---|
+| Janela "Versão 1.0.0 pronta para instalar" e depois "Reiniciar agora" | apareceram e funcionaram |
+| Tempo do "Reiniciar agora" até o sistema novo responder | 47 segundos (ele liga duas vezes seguidas) |
+| Jogos, saves, rede, som e acesso | iguais antes e depois |
+| Versão estragada de propósito | tentou abrir, desistiu e **voltou sozinho para a anterior** em menos de 100 segundos, com aviso na tela |
+
+Ainda não testado: **o download pela internet**, que só dá para testar com uma versão publicada (no teste, o arquivo já estava
+no disco). A queda de luz no meio da troca só foi simulada no teste automático. Se uma versão nova nem começar a ligar (defeito
+no núcleo do sistema), a volta automática não funciona e é preciso gravar a imagem de novo.
+
+### Também mudou
+
+- **Loja agrupada**: versões do mesmo jogo viram um card só, com as opções de download dentro.
+- **"Para baixo" não funcionava na Loja** com o controle de PS3 ligado e parado: corrigido. Conferido com o teclado USB;
+  falta conferir com o controle na mão.
+- **Opção sem capa** usa a capa de outra opção do mesmo jogo (conferido só no teste automático).
+- As capas do Bartop são as do pacote mais novo publicado.
+
+### Conferência na versão 1.0.0
+
+Um jogo ou programa livre de cada um dos **52 consoles** com jogos foi aberto dentro do Lume, um atrás do outro, com foto:
+**o Lume não fechou nenhuma vez**.
+
+- **43 funcionam** com pelo menos um programa livre, na velocidade certa.
+- **6 precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision.
+- **MSX2** fica com a tela preta com a BIOS livre, e o **Amiga** mostra a imagem embaralhada.
+- **PS2** (experimental): só o cubo de demonstração foi aberto desta vez.
+- No Nintendo 64 e no DS, o primeiro jogo da lista não funciona, como antes; o Tecto (N64) e o Runner (DS) rodam a 60 quadros/s.
+- Temperatura máxima na medição: 47 °C no processador e 38 °C na placa de vídeo.
+
+O torrent não foi testado de novo nesta versão. Os arquivos de teste de PS2 foram apagados. O cartão de memória de teste do PS1
+("Cartao Teste") foi apagado do Bartop, mas voltou pela nuvem; não atrapalha.
+
+As seções abaixo são das datas anteriores; onde houver diferença, vale a mais nova.
+
 ## Atualização de 6 de dezembro
 
 Desta vez **cada console foi aberto dentro do próprio Lume**, com foto da tela e botões apertados pela rede. Isso

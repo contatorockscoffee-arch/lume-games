@@ -206,6 +206,10 @@ const char* lume_comm_ui_text(void);         // mensagem a enviar (LUME_ACT_COMM
 void        lume_update_info(const char* text);
 void        lume_update_prompt(const char* version, const char* notes);
 int         lume_update_prompt_open(void);
+#ifdef LUME_LINUX
+void        lume_bartop_version(const char* v);            // versão do Bartop (/etc/lume-versao), mostrada na interface
+void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
+#endif
 
 // 2.4.0: perfil da conta Lume. Os avatares são os mesmos do Lume desktop (assets/images/avatar-*.png, na
 // ordem de LUME_AVATAR_IDS em main.cpp). lume_profile_info: linked = conta conectada; avatar -1 = sem avatar.

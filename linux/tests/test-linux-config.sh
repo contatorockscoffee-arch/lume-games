@@ -218,8 +218,13 @@ if command -v c++ >/dev/null 2>&1; then
 fi
 grep -qF 'if (SDL_ThreadID() == padThread) SDL_PumpEvents();' "$REPO/linux/app/compat/orbis_linux.cpp" \
     && ok "menu de pausa obedece ao controle de verdade" || falha "menu de pausa não lê o controle de verdade"
-grep -B1 '^    startUpdateThread();' "$REPO/ps4/SDL2/main.cpp" | grep -q '#ifndef LUME_LINUX' \
+# o Bartop tem canal próprio: nunca o PKG do PS4
+sed -n '/^#ifdef LUME_LINUX   \/\/ Bartop: versão e canal/,/^#else/p' "$REPO/ps4/SDL2/main.cpp" | grep -q 'release/bartop' \
     && ok "Bartop não oferece a atualização do PS4" || falha "Bartop oferece o PKG do PS4"
+grep -qE '^[0-9]+\.[0-9]+\.[0-9]+.?$' "$REPO/linux/VERSAO" && ok "versão do Bartop" || falha "linux/VERSAO não é X.Y.Z"
+if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1 && command -v xz >/dev/null 2>&1; then
+    sh "$REPO/linux/tests/atualizacao.sh" || falha "atualização do Bartop"
+fi
 grep -qF 'g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar"' "$REPO/ps4/SDL2/lume_core.cpp" \
     && ok "Loja: o painel do jogo baixado diz Jogar" || falha "Loja: \"Pronto para jogar\" passa da borda do painel"
 
