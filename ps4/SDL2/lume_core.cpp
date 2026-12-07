@@ -2392,7 +2392,7 @@ static void drawFooter() {
     else if (acctOn) { hint(x, cy, 0, "Entrar ou criar conta"); }
     else if (updOn) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Depois"); }
     else if (actMenu) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); }
-    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT); hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
+    else if (modal) { hint(x, cy, 0, "Confirmar"); hint(x, cy, 1, "Fechar"); if (groupSize(modalRep) > 1) x = drawText(LF_R17, x, textYCenter(LF_R17, cy - 12, 24), "Cima/baixo: opções", C_SOFT) + 34; hint(x, cy, 3, actionLabel(primaryAction(modalGameIndex()), modalGameIndex())); }
     else if (tab == TAB_COMM && kbChat) { hint(x, cy, 0, "Digitar"); hint(x, cy, 2, "Apagar"); hint(x, cy, 6, "Enviar"); hint(x, cy, 1, "Fechar"); }
     else if (tab == TAB_COMM) {
         if (commEst == 0) hint(x, cy, 0, "Entrar na Conta Lume"); else if (commEst == 3) hint(x, cy, 0, "Aceitar as regras");
