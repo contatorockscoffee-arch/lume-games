@@ -202,6 +202,8 @@ if command -v c++ >/dev/null 2>&1; then
 else
     echo "aviso: sem compilador C++, teste da Loja pulado"
 fi
+grep -qF 'g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar"' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "Loja: o painel do jogo baixado diz Jogar" || falha "Loja: \"Pronto para jogar\" passa da borda do painel"
 
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
 if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then

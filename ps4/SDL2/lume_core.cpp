@@ -1668,7 +1668,7 @@ static void drawSidebar() {
         y += wrapText(LF_R17, x, y, g.desc, C_SOFT, w, 25, 5, true) * 25 + 16;
         int hx = x; hint(hx, y + 14, 0, "Detalhes");
         int q = queueFind(vis[sel]);
-        int hx2 = hx - 10; hint(hx2, y + 14, 3, g.rom ? "Jogar" : (q >= 0 ? dlLabelFor(queue[q].game, queue[q].state) : "Baixar"));
+        int hx2 = hx - 10; hint(hx2, y + 14, 3, g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar" : (q >= 0 ? dlLabelFor(queue[q].game, queue[q].state) : "Baixar"));
         y += 44;
     } else {
         drawText(LF_R17, x, y, "Nenhum jogo neste filtro.", C_MUTED); y += 40;

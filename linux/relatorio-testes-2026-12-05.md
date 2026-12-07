@@ -21,7 +21,12 @@ mostrou defeitos que a medição fora do Lume (seção 2) não via.
 | **MSX com tela preta e Atari 5200 no modo errado** | corrigido; o MSX usa uma BIOS livre (C-BIOS) |
 | **Quake e Lutro não abriam** | corrigido |
 | **Borda do Nintendo 64 com chuvisco** (restos de outras imagens) | corrigido; comparado no Bartop com o emulador antigo e o novo |
-| **ROM com link de torrent ficava tentando para sempre** na fila da Loja | agora baixa pelo torrent; link de tipo desconhecido mostra um aviso. Falta testar com um download de verdade |
+| **ROM com link de torrent ficava tentando para sempre** na fila da Loja | agora baixa pelo torrent; link de tipo desconhecido mostra um aviso |
+| **Torrent parava para sempre ao chegar a 96 MB** | corrigido; no Bartop, um arquivo livre de 758 MB parado em 12% continuou e terminou, idêntico ao original. O app do PS4 usa o mesmo código e precisa de uma versão nova para receber a correção |
+| **Os jogos publicados no desktop não apareciam na Loja** (só os já baixados) | corrigido: a Loja mostra os publicados, separados por console; os baixados ficam em Emuladores |
+| **Loja sem capas** | o Bartop baixa o pacote de capas sozinho, confere a cada 6 horas e procura a capa pelo nome do jogo |
+| **ROM em .7z não abria** | agora é extraída sozinha. Arquivo .rar não é aceito: aparece como falha, com o motivo |
+| **A Loja pulava para outro console** quando um download terminava | corrigido |
 | **Ampliação da imagem no processador** (uns 11 ms por quadro no N64) | agora é a **placa de vídeo**, em todos os emuladores: 0,2 a 1,3 ms |
 | **Saturn pulava quadros na TV** | no mesmo jogo de teste, 60 de 60 na TV; jogos 3D pesados continuam sem teste |
 | **Lista de jogos só mudava ao reabrir o Lume** | o Bartop confere a cada 5 minutos e reabre sozinho, parado há 1 minuto |
@@ -60,6 +65,8 @@ placa de vídeo. Os jogos (ISO, CHD, CSO) vão na pasta `roms/ps2`.
 
 ### Continua em aberto
 
+- **Loja**: só chegam ao Bartop os jogos publicados na Administração do desktop e de consoles que ele emula. Ficam de fora
+  PSP, PS3, GameCube, Wii, Wii U, 3DS, Dreamcast, Xbox e Switch. A Loja foi testada com itens livres, não com a sua lista.
 - **Precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision. O MSX2 fica preto
   com a BIOS livre.
 - **Nintendo 64**: dos 5 jogos livres testados, só o Tecto funcionou. Os outros 4 usam a mesma biblioteca caseira
