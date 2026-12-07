@@ -217,7 +217,7 @@
   }
   function poll(now){
     requestAnimationFrame(poll);
-    if(!document.hasFocus())return;
+    if(!document.hasFocus()||window.lumeBartop?.controla)return;   // conectado ao Bartop: o controle é dele
     const pads=navigator.getGamepads?.()||[];
     const pressed={};
     for(const pad of pads){if(!pad||!pad.connected)continue;const s=readPad(pad);for(const k in s)if(s[k])pressed[k]=true}

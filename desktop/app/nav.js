@@ -16,10 +16,11 @@
     configuracoes:{page:'#settingsPage',tab:'configuracoes'},
     ftp:{page:'#ftpPage',tab:''},
     remoteplay:{page:'#rpPage',tab:''},
+    bartop:{page:'#btPage',tab:''},
     comunidade:{page:'#communityPage',tab:'comunidade'},
     admin:{page:'#adminPage',tab:'admin'}   // 2.9.7: Administração do catálogo (só modo dono, admin-ui.js)
   };
-  const PAGES=['#inicio','#retroPage','#contentPage','#favoritesPage','#ftpPage','#rpPage','#communityPage','#downloadsPage','#settingsPage','#adminPage'];
+  const PAGES=['#inicio','#retroPage','#contentPage','#favoritesPage','#ftpPage','#rpPage','#btPage','#communityPage','#downloadsPage','#settingsPage','#adminPage'];
   const SEARCHES=['#searchInput','#contentSearch','#retroSearch'];
   let current='loja',lastNonEmu='loja';
   const listeners=[];
@@ -42,6 +43,7 @@
     $('#openDownloads')?.setAttribute('aria-pressed',String(view==='downloads'));
     document.getElementById('openFtp')?.classList.toggle('active',view==='ftp');
     document.getElementById('openChiaki')?.classList.toggle('active',view==='remoteplay');
+    document.getElementById('openBartop')?.classList.toggle('active',view==='bartop');
     document.body.dataset.view=view;
     document.body.classList.toggle('emu-mode',view==='emuladores');
 
@@ -51,6 +53,7 @@
     if(view==='emuladores')window.lumeRetroUi?.enterEmulators();
     if(view==='ftp')window.lumeFtpPage?.enter();
     window.lumeRemotePlay?.visible(view==='remoteplay');
+    window.lumeBartop?.visible(view==='bartop');
     window.lumeCommunity?.visible(view==='comunidade');
     if(view==='downloads'){
       if(typeof activeTransfer!=='undefined'&&activeTransfer&&typeof setDownloadTab==='function')setDownloadTab('progress');
@@ -78,6 +81,7 @@
   $('#openFtp')?.addEventListener('click',event=>{event.stopImmediatePropagation();show('ftp')},true);
   // 2.2.0: "Conectar PS4" abre a aba Remote Play (a tela do PS4 fica dentro do Lume).
   $('#openChiaki')?.addEventListener('click',event=>{event.stopImmediatePropagation();show('remoteplay')},true);
+  $('#openBartop')?.addEventListener('click',()=>show('bartop'));
 
   // Downloads agora é uma aba do cabeçalho.
   if(typeof showDownloads==='function'){
