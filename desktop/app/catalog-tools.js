@@ -127,6 +127,9 @@ settingsDialog.addEventListener('close',()=>{
 
 const downloadOne=downloadDesktop;
 downloadDesktop=async function(item,file){
+  const refreshed=await refreshDownloadOption(item,file);
+  item=refreshed.item;
+  file=refreshed.file;
   // 2.9.7: a caixa "Extrair ao terminar o download" do painel (compactados-ui.js) decide; sem ela, a preferência.
   // Lido antes de qualquer await: o painel fecha logo depois do clique.
   // Sem o compactados-ui.js não extrai nada: extrair é só da Loja de compactados (ROM e PKG ficam como vieram).
