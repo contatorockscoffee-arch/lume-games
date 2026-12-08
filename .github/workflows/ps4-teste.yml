@@ -1,0 +1,121 @@
+# Gera o PKG COMPLETO do PS4 só para testar no console. Não assina, não publica e não grava nada no repositório.
+# O PKG fica em Artifacts da execução por 14 dias. Para lançar versão, use "PS4 - gerar e publicar" (ps4.yml).
+name: PS4 - PKG de teste
+on:
+  push:
+    branches: [reforma-console]
+    paths: ['ps4/**', '.github/workflows/ps4-teste.yml']
+  workflow_dispatch:
+concurrency:
+  group: ps4-teste-${{ github.ref }}
+  cancel-in-progress: true   # envio novo cancela o PKG antigo
+permissions:
+  contents: read   # o kit de build e as capas são releases deste repositório
+jobs:
+  torrent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
+        run: sh ps4/tests/test_torrent_partes.sh
+      - name: ROMs iguais num card só (dados inventados)
+        run: sh ps4/tests/test_roms_grupos.sh
+      - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
+        run: sh ps4/tests/test_pastas_roms.sh
+
+  ps4:
+    needs: torrent
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Versão (a do lume_core.h; o build.bat acompanha)
+        id: versao
+        shell: pwsh
+        run: |
+          $versao = [regex]::Match([IO.File]::ReadAllText('ps4/SDL2/lume_core.h'), 'LUME_VERSION_STR "([^"]+)"').Groups[1].Value
+          if ($versao -notmatch '^[0-9]+\.[0-9]\.[0-9]$') { throw "Versão inválida no lume_core.h: $versao" }
+          $p = $versao.Split('.')
+          $pkgVer = '{0:D2}.{1}{2}' -f [int]$p[0], $p[1], $p[2]
+          # build.bat precisa continuar CRLF + latin1, senão o build trava.
+          $enc = [Text.Encoding]::GetEncoding(1252)
+          $b = 'ps4/SDL2/build.bat'
+          $t = [IO.File]::ReadAllText($b, $enc) -replace 'set PKG_VERSION="[^"]+"', "set PKG_VERSION=`"$pkgVer`""
+          [IO.File]::WriteAllText($b, $t, $enc)
+          Select-String -Path $b -Pattern 'set PKG_VERSION'
+          "versao=$versao" >> $env:GITHUB_OUTPUT
+
+      - name: Baixar o kit de build (toolchain + núcleos)
+        shell: bash
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          gh release download kit-ps4-1 -p ps4-kit.tar -D "$T"
+          mkdir -p "$T/kit" && (cd "$T/kit" && tar -xf ../ps4-kit.tar)
+          mkdir -p ps4/sce_module ps4/assets/audio ps4/assets/videos
+          cp "$T"/kit/sce_module/*.prx ps4/sce_module/
+          ls ps4/sce_module | wc -l
+
+      - name: Pacote de capas (release capas, como no ps4.yml)
+        shell: bash
+        run: |
+          mkdir -p ps4/assets/misc
+          if gh release download capas -p capas.pak -D ps4/assets/misc --clobber 2>/dev/null; then
+            echo "Capas incluídas."
+          else
+            echo "::warning::Release capas não encontrada; o PKG sai sem pacote de capas."
+          fi
+
+      - name: Testes do PS4 que rodam no PC (dados inventados)
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          $t = Join-Path $env:RUNNER_TEMP 'testes'; New-Item -ItemType Directory -Force $t | Out-Null
+          foreach ($n in 'fila_pkg', 'botoes', 'estados', 'velocidade', 'oficial', 'compactados') {
+            clang "ps4/tests/test_$n.c" -I ps4/SDL2 -o "$t\test_$n.exe"
+            if ($LASTEXITCODE -ne 0) { throw "test_$n não compilou" }
+            if ($n -eq 'fila_pkg') { & "$t\test_$n.exe" $t } else { & "$t\test_$n.exe" }
+            if ($LASTEXITCODE -ne 0) { throw "test_$n falhou" }
+          }
+
+      - name: Extrator de .7z (Loja de compactados) com .7z de verdade
+        shell: pwsh
+        run: ./ps4/tests/test_7z.ps1
+
+      - name: Compilar o PKG completo
+        shell: pwsh
+        run: |
+          $env:OO_PS4_TOOLCHAIN = "$env:RUNNER_TEMP\kit\toolchain"
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          clang --version | Select-Object -First 1
+          Set-Location ps4/SDL2
+          cmd /c "call build.bat x64\Release lume .. > build.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content build.log | Select-String -Pattern 'error:' -Context 0,2 | Select-Object -First 40
+          Get-Content build.log -Tail 15
+          if ($code -ne 0) { throw "build.bat falhou ($code)" }
+          if (-not (Test-Path ../IV0000-LUME00003_00-LUMERETRO0000000.pkg)) { throw 'PKG não foi gerado' }
+
+      - name: Validar o PKG
+        shell: pwsh
+        run: |
+          $pkg = 'ps4/IV0000-LUME00003_00-LUMERETRO0000000.pkg'
+          & "$env:RUNNER_TEMP\kit\toolchain\bin\windows\PkgTool.Core.exe" pkg_validate $pkg | Tee-Object -Variable out
+          if ($out -match 'ERROR|FAIL') { throw 'pkg_validate encontrou erro' }
+          '{0:N0} bytes' -f (Get-Item $pkg).Length
+          node ps4/tools/release/conferir-pkg.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'conferir-pkg encontrou erro' }
+
+      - name: PKG para teste no console
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Games-PS4-${{ steps.versao.outputs.versao }}-teste
+          path: ps4/release-out/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
