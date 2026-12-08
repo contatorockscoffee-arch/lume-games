@@ -1,5 +1,8 @@
 # Regras para qualquer assistente (Claude, ChatGPT, Codex…) que mexer no Lume
 
+**Comece pelo [GUIA.md](GUIA.md):** onde está cada coisa, como montar, testar e publicar, problemas já resolvidos e o que está em aberto.
+`AGENTS.md` e `CLAUDE.md` têm o mesmo texto: mudou um, mude o outro. Publicou ou resolveu algo, atualize o guia.
+
 1. **Este repositório (`main`) é a única fonte.** Não existe cópia local "oficial"; não compile nem publique a partir de outra pasta.
 2. **Lançar versão = só pelos workflows** `PS4 - gerar e publicar` e `Desktop - gerar e publicar` (Actions > Run workflow).
    O Bartop sai pelo `Bartop - publicar`, que assina a imagem já testada (não compila de novo).

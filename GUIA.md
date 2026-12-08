@@ -1,0 +1,104 @@
+# Guia do Lume para quem vai continuar o trabalho (pessoa, ChatGPT, Claude, Codex…)
+
+Leia primeiro as regras em [AGENTS.md](AGENTS.md). Este guia diz onde está cada coisa, como montar, testar e publicar,
+o que já deu errado e o que ainda está em aberto. Situação conferida em 8/12/2026.
+
+**Como falar com o dono do projeto:** sempre em português simples, sem termos técnicos. Ele testa nos aparelhos; quem
+programa faz o resto e diz com clareza o que foi testado e o que não foi.
+
+## 1. Os três aplicativos
+
+| Aplicativo | Pasta | Publicada | Workflow que publica |
+|---|---|---|---|
+| **Desktop** (Windows, Electron) | `desktop/` | 2.9.11 | Desktop - gerar e publicar |
+| **PS4** (PKG completo) | `ps4/` | 2.5.2 | PS4 - gerar e publicar |
+| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.1.1 | Bartop - publicar |
+
+Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`.
+
+**Atenção:** `ps4/SDL2` é usado pelo PS4 **e** pelo Bartop. O que é só do Bartop fica em `#ifdef LUME_LINUX` ou em
+`linux/app/compat`. Mudou `ps4/SDL2`, confira os dois.
+
+## 2. O caminho de uma mudança
+
+1. Crie uma branch a partir do `main`. Nunca trabalhe direto no `main`.
+2. Faça a correção **com um teste que falha no código antigo e passa no novo**, usando dados inventados.
+3. Coloque o teste no workflow (no Bartop: `linux/tests/test-linux-config.sh`).
+4. Leia o `git diff` inteiro e abra o PR. Os testes rodam sozinhos.
+5. Teste no aparelho (parte 4), junte no `main` e publique **só com o OK do dono**.
+
+## 3. Montar
+
+Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para isso.
+
+| O quê | Workflow | Tempo medido |
+|---|---|---|
+| PS4 | PS4 - gerar e publicar | 3 a 4 min (usa o kit `kit-ps4-1`) |
+| Desktop | Desktop - gerar e publicar | 4 a 5 min (usa o kit `kit-desktop-1`) |
+| Só o programa do Bartop | Linux - compilar o Lume | cerca de 4 min |
+| Sistema completo do Bartop | Linux - gerar imagem de diagnóstico | do zero: 92 min; reaproveitando: 48 min |
+
+### Bartop: só o que mudou é refeito
+
+- **Emuladores** (`linux/cores/pecas.sh`): cada um fica guardado pronto, com uma etiqueta calculada da receita dele
+  (versão, opções, remendos), do compilador e das bibliotecas. Se a etiqueta bate, ele é reaproveitado.
+- **Resto do sistema:** `ccache`, que reaproveita cada arquivo já compilado.
+- O resumo da execução diz o que foi reaproveitado, e o log mostra os minutos de cada peça.
+- As peças do `main` servem para todos os PRs; as de um PR servem só para ele. O GitHub apaga o que fica uma semana sem
+  uso ou passa de 10 GB. Se sumirem, a montagem só demora mais.
+- **Na dúvida, monte do zero:** Run workflow com **do_zero** marcado. Para comparar duas montagens, use a lista
+  `lume-arquivos` (Artifacts). Na comparação de 7/12/2026, 1.699 de 1.708 arquivos eram idênticos; nos outros 9 só
+  mudavam a data da montagem e o nome da pasta.
+- Um envio novo no mesmo PR **cancela** a montagem em andamento. Mudança só em `.md` ou em `linux/tests` não monta nada.
+
+### Mudar um emulador do Bartop
+
+1. Mude a linha dele em `linux/cores/cores.tsv` (versão, opções) ou ponha um `.patch` em `linux/cores/remendos/<nome>/`.
+2. Rode `sh linux/cores/gerar-pacotes.sh`, que atualiza a receita em `linux/buildroot/external/package/`.
+   PS1, SNES, N64 e PS2 têm a receita escrita à mão: edite direto nessa pasta.
+3. Abra o PR. Só esse emulador é compilado de novo.
+
+## 4. Testar no Bartop
+
+- Acesso por SSH, só na rede de casa e só com a chave privada, que **não está** no repositório (ver `linux/README.md`).
+- **Antes de reiniciar ou instalar, veja se há jogo aberto.** Os emuladores rodam dentro do Lume:
+  `grep sce_module/lume_ /proc/$(pidof lume)/maps` mostra o que está aberto.
+- **Instalar um sistema completo:** copie o `lume-sistema.tar.xz` para `/data`, rode
+  `lume-atualizacao preparar ARQUIVO VERSAO` e reinicie. Jogos, saves, Wi-Fi, controles pareados e configurações ficam.
+  Se o Lume novo não abrir, o anterior volta sozinho.
+- **Ferramentas:** `lume-botao cruz|bola|cima|baixo|esquerda|direita|l1|r1` aperta um botão, `lume-botao foto` grava a
+  tela em `/tmp/lume-tela.bmp`, `lume-wifi estado`, `lume-parear-controle lista`. O log é `/data/lume.log`.
+- O log e a tela da Loja podem mostrar a lista do dono. Filtre endereços do log e não fotografe a Loja (regra 6).
+
+## 5. Publicar
+
+- **PS4 e Desktop:** rode o workflow no `main` com a versão nova, as notas e **publicar** marcado. **Um de cada vez:** os
+  dois gravam a versão no `main`.
+- **Bartop:** suba `linux/VERSAO`, monte, instale **essa** imagem no aparelho e teste. Depois rode **Bartop - publicar** com o
+  número da execução da imagem. Ele não compila: assina o arquivo testado.
+- Depois, confira se a soma (sha256) do arquivo publicado é a do manifesto `lume-…-update.json`.
+
+## 6. Problemas já resolvidos (não refazer)
+
+| Sintoma no Bartop | Causa | Onde está a correção |
+|---|---|---|
+| O segundo controle sem fio conecta, não responde e cai em 40 s | A placa RTL8822BE responde sobre a conexão 1 quando o sistema pergunta da 2 | `linux/buildroot/patches/linux/` |
+| Nenhum controle comanda o menu | Só o controle 1 comanda, e o lugar dele ficava vazio quando ele saía | `linux/app/compat/lume_linux_principal.h` |
+| O controle pareia e cai logo | Faltava o `uhid` no kernel | `linux/buildroot/linux.fragment` |
+| O Bluetooth não acha controles | Ele voltou a achar quando a interface do Wi-Fi foi ligada; a ligação entre os dois não foi provada | `S41lume-bluetooth` |
+| O Wi-Fi não lista redes | O `wpa_supplicant` estava sem EAP | `prepare-defconfig.sh` |
+| Imagem cortada no projetor com adaptador HDMI→VGA | Ele confundia o sinal de 800x600 com outro | Resolvido na parede com 1024x768 em Configurações. A correção automática (`lume_modo.cpp`) não foi confirmada |
+| Jogo de SNES a 50 quadros por segundo | Não é defeito: é jogo europeu (PAL). O emulador usa 1,4 ms dos 20 ms de cada quadro | — |
+
+## 7. Em aberto
+
+1. **A placa de Bluetooth do Bartop travou uma vez** (7/12/2026), minutos depois de um reinício comum: parou de responder a
+   tudo (`Opcode 0x2005 failed: -32`) e só voltou depois de tirar da tomada. Causa desconhecida. Não se repetiu: depois
+   ela passou por um reinício, 38 minutos parada e 1h41 ligada. **Não recarregue o driver do Wi-Fi (`rtw88`) com a placa
+   travada:** isso congelou o Bartop.
+2. **Conexão Wi-Fi de verdade no Bartop:** a lista de redes funciona; conectar com senha e usar sem o cabo não foi testado.
+3. **PS4 2.5.x:** não foi testado em um console de verdade.
+4. **Reiniciar e Desligar pelo menu do Bartop:** a janela abre e cancela; escolher as opções não foi testado.
+5. **Ideia:** opção para rodar jogos europeus a 60 quadros (ficam mais lisos, porém até 20% mais rápidos).
+6. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
+   seria guardá-las prontas.

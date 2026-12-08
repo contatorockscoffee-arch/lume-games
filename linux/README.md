@@ -1,4 +1,7 @@
-# Lume Linux (mini PC)
+# Lume Bartop (Linux)
+
+> Para montar, testar e publicar hoje, siga o [GUIA.md](../GUIA.md). Este arquivo traz os detalhes do equipamento e do sistema; a parte
+> do mini PC e a "Etapa 1" são o histórico de como começou.
 
 Linux mínimo para rodar o Lume direto no mini PC (placa ASRock AD525PV3: Atom D525, 4 GB de RAM, vídeo Intel GMA 3150, só VGA),
 sem sistema por baixo e usado só com controle. Montado com o [Buildroot](https://buildroot.org) e gerado pelo GitHub Actions,
@@ -80,9 +83,9 @@ lume-diag-report
 
 ## Retomar em outro computador
 
-Tudo o que importa está neste repositório, na branch `linux-diagnostico` (ou no `main`, depois do merge). Para continuar de outra máquina:
+Tudo o que importa está neste repositório, no `main`. Para continuar de outra máquina:
 
-1. `git clone https://github.com/contatorockscoffee-arch/lume-games.git`, depois `git checkout linux-diagnostico` (se ainda não estiver no `main`).
+1. `git clone https://github.com/contatorockscoffee-arch/lume-games.git`.
 2. Baixe a imagem em GitHub > Actions > **Linux - gerar imagem de diagnóstico** > execução mais recente > **Artifacts** (`lume-diag-imagem`, vale 14 dias; precisa estar logado no GitHub).
 3. **A chave privada tem que estar no computador de onde se conecta.** Ela foi criada no PC original (`%USERPROFILE%\.ssh\lume_diag`) e não está no GitHub.
    Copie esse arquivo por pendrive para `%USERPROFILE%\.ssh\lume_diag` do outro computador (não envie por e-mail nem nuvem).
@@ -159,14 +162,6 @@ lume-instalar-ssd /dev/sda --apagar-tudo
 
 Ele recusa o disco de onde o sistema está rodando, particiona o SSD (uma partição ext4), copia o sistema com os dados de `/data`, instala o GRUB
 e dá ao SSD uma assinatura própria. Depois: desligar, tirar o pendrive e ligar.
-
-## Próximas etapas
-
-1. Testar controles (Xbox/PS3/PS4) no USB: no relatório de 04/12 só havia mouse e teclado.
-2. Cores libretro compilados com `-march=x86-64-v2 -mtune=ivybridge` (PS1 e N64 primeiro) e medidos dentro do Lume, seguindo a tabela "Consoles que dá para colocar".
-3. Driver da GeForce: medir N64/PSP com `nouveau` e com o NVIDIA 390 e ficar com o melhor. N64, PSP e Dreamcast desenham com OpenGL: o Lume precisa ganhar suporte a core com aceleração de vídeo (`RETRO_ENVIRONMENT_SET_HW_RENDER`), que o PS4 não tinha.
-4. Terminar o Lume no Linux (`linux/app`): entrar na imagem do Buildroot, abrir sozinho no boot e ter a interface ajustável a qualquer resolução e formato (800x600 4:3 até 1080p 16:9) e Configurações de tela e som.
-5. Instalador no disco e segundo disco de ROMs.
 
 ## Atualizar o Bartop
 
