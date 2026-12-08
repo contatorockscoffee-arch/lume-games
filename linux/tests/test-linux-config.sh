@@ -494,6 +494,13 @@ if command -v cc >/dev/null 2>&1; then
         && ok "controle principal: se o 1 sai, outro assume" || falha "controle principal: $O"
 fi
 
+# --- montagem rápida: só o emulador que mudou é compilado de novo ---
+if [ "$(uname -s)" = Linux ]; then
+    O=$(sh "$REPO/linux/tests/pecas/teste-pecas.sh" "$T/pecas" 2>&1 | tr '\n' ' ')
+    [ "$O" = "[aa bb cc-dd] [] [bb] [cc-dd] [] [aa bb cc-dd] [aa bb cc-dd] [aa] guardados: 3 " ] \
+        && ok "montagem rápida: só o emulador que mudou é refeito" || falha "montagem rápida: $O"
+fi
+
 # --- dois controles de Bluetooth: a placa responde com o número da conexão errada (a função de antes e a de depois saem do patch) ---
 if command -v cc >/dev/null 2>&1; then
     PK="$REPO/linux/buildroot/patches/linux/0001-bluetooth-dois-controles-rtl8822be.patch"

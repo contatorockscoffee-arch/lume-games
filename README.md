@@ -2,10 +2,13 @@
 
 Este repositório é a **única fonte** do Lume. Tudo é gerado e publicado pelo GitHub Actions; nenhum PC precisa compilar nada.
 
+**Vai continuar o trabalho?** Leia o [GUIA.md](GUIA.md) e as regras em [AGENTS.md](AGENTS.md).
+
 | Pasta | O que é | Como vai ao ar |
 |---|---|---|
 | `ps4/` | Lume Games para PS4 (código nativo, assets, scripts de build) | workflow **PS4 - gerar e publicar** |
 | `desktop/` | Lume Homebrew para Windows (Electron) | workflow **Desktop - gerar e publicar** |
+| `linux/` | Lume Bartop: Linux que liga direto no Lume (usa o código de `ps4/SDL2`) | workflow **Bartop - publicar** |
 | `cloud/` | servidor `lume-api` (Railway, deploy automático do `main`) | push no `main` |
 | `catalogs/ps4/` | feeds verificados (Archive e Torrent) que o PS4 baixa do `main` | push no `main` |
 
@@ -28,6 +31,8 @@ cria a release `ps4-v<versão>` e grava a versão no `main`. O `lume-api` anunci
 
 O workflow roda os testes, gera instalador e portátil com o kit (`kit-desktop-1`), confere que todo arquivo do app está dentro do pacote,
 assina o manifesto, cria `desktop-v<versão>`, atualiza o canal `desktop-latest` (que o app lê ao abrir) e grava a versão no `main`.
+
+**Bartop**: monte a imagem, teste no aparelho e rode **Bartop - publicar** com o número da execução dela (passo a passo no [GUIA.md](GUIA.md)).
 
 ## Regras
 
