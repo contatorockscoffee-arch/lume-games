@@ -35,6 +35,7 @@
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
 #include "lume_perf.h"       // relógio para os emuladores (Lutro)
+#include "lume_som_menu.h"   // a saída de som é do jogo ou do menu, um de cada vez
 #include "lume_console.h"    // ajustes por console (MSX, Atari 5200)
 #include "lume_abertura.h"   // abertura original do console (BIOS)
 #include "lume_saves.h"      // memory card e bateria: caminho e gravação
@@ -1490,6 +1491,7 @@ static size_t audioBatch(const int16_t* data, size_t frames) { pushAudio(data, f
 static int16_t oneBuf[512 * 2]; static int oneN = 0;
 static void audioSample(int16_t l, int16_t r) { oneBuf[oneN * 2] = l; oneBuf[oneN * 2 + 1] = r; if (++oneN == 512) { pushAudio(oneBuf, oneN); oneN = 0; } }
 static bool audioStart() {
+    lume_som_pausar();   // o menu solta a saída antes de o jogo abrir
     if (audioPort < 0) {
         int ri = sceAudioOutInit();
         // A saída principal (a da TV) é aberta com o usuário "sistema" (0xFF), como no exemplo oficial do
@@ -1502,7 +1504,11 @@ static bool audioStart() {
     audioRun = 1; audioThread = SDL_CreateThread(audioMain, "lume-audio", nullptr);
     return audioThread != nullptr;
 }
-static void audioStop() { if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; } }
+static void audioStop() {
+    if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; }
+    if (audioPort > 0) { sceAudioOutClose(audioPort); audioPort = -1; }
+    lume_som_retomar();  // menu de pausa, fim do jogo e erros: os sons do menu voltam
+}
 
 // ------------------------------------------------------------------ controle
 static int pads[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padUser[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padOn[8];   // usados: LUME_MAX_JOG

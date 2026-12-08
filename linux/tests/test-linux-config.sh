@@ -421,6 +421,14 @@ if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
     [ "$O" = "rapido=1" ] && ok "PS1 continua rápido depois de desligar no botão" || falha "PS1 ficou no modo lento: $O"
 fi
 
+# --- sons do menu: saída de som de mentira, posse entre menu e jogo, falhas e atraso ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    sh "$REPO/linux/tests/som/teste-som.sh" "$T/som" > "$T/som.txt" 2>&1         && ok "sons do menu: até 50 ms, sem travar e sem disputar a saída com o jogo" || { falha "sons do menu:"; tail -n 40 "$T/som.txt"; }
+fi
+for s in mover aba confirmar voltar limite erro abertura; do
+    cmp -s "$REPO/docs/visual/sons/$s.wav" "$REPO/ps4/assets/audio/menu-$s.wav" || falha "menu-$s.wav diferente de docs/visual/sons/$s.wav"
+done
+
 # --- jogo em silêncio não é jogo atrasado (frameskip) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"

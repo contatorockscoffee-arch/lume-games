@@ -129,6 +129,7 @@ int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList* list);
 int sceAudioOutInit(void);
 int sceAudioOutOpen(int userId, int type, int index, uint32_t len, uint32_t freq, uint32_t param);
 int sceAudioOutOutput(int handle, const void* buf);
+int sceAudioOutClose(int handle);
 
 // ---------------------------------------------------------------- instalação de PKG (só existe no PS4)
 typedef int32_t OrbisBgftTaskId;
