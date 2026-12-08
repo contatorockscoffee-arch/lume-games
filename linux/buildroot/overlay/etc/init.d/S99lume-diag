@@ -12,7 +12,7 @@ painel() {
     while true; do
         IP=$(ip_atual)
         {
-            printf '\033[2J\033[H'
+            printf '\033[r\033[2J\033[H'
             echo "  LUME - IMAGEM DE DIAGNOSTICO"
             echo
             if [ -n "$IP" ]; then
@@ -24,6 +24,8 @@ painel() {
             echo
             echo "  Login de emergencia: Alt+F3"
         } > "$TTY" 2>/dev/null
+        # a logo, só até o Lume abrir (com ele aberto, não gasta processador)
+        pidof lume > /dev/null 2>&1 || /usr/bin/lume-logo > /dev/null 2>&1
         sleep 5
     done
 }
