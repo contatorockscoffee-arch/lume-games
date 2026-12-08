@@ -1,6 +1,6 @@
 # Visual do Lume (Desktop, PS4, Bartop e site)
 
-Aprovado pelo dono em 8/12/2026 ("gostei do visual"). O modelo é o [modelo.html](modelo.html), com jogos inventados:
+Visual aprovado pelo dono em 8/12/2026 ("gostei do visual"); depois ele pediu letra e movimento parecidos com os do PS5 e símbolos no fundo. O modelo é o [modelo.html](modelo.html), com jogos inventados:
 abra no navegador (setas, Enter, M = menu do jogo, Q/E = abas; `?43` = tela 4:3). Ele mostra o **estilo**; as funções
 são todas as que já existem. **Nenhuma função, filtro ou atalho pode sumir.**
 
@@ -21,8 +21,9 @@ Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilh
 
 ## Forma
 
-- Letra: Montserrat Regular e Bold (`ps4/tools/gen-assets/fonts`). Na TV (grade de 1080): nada abaixo de 24, salvo a coluna A–Z (20).
-  No Desktop: corpo 15-16 px, nunca abaixo de 12.
+- Letra: **Hind** (licença livre, em [fontes](fontes)), a mais próxima da SST do PS5, que é exclusiva da Sony e não pode entrar no projeto.
+  Light em títulos grandes, Regular no texto, Medium no que está escolhido e em botões, SemiBold só em texto pequeno sobre imagem.
+  Na TV (grade de 1080): nada abaixo de 24, salvo a coluna A–Z (20); Light só de 40 para cima. No Desktop: corpo 15-16 px, nunca abaixo de 12.
 - Margem na TV: 96 (72 em 4:3). Raios: capa 14-18, linha 16-20, botão em pílula.
 - O foco sempre tem duas pistas: contorno `luz` e tamanho (até 1,05).
 - Uma ação principal laranja por tela. O que é pouco usado vai para "Filtros", "Opções" (triângulo) ou Ajustes.
@@ -47,6 +48,10 @@ no foco ou no detalhe. Conferir por medida (retângulos que se cruzam), não só
 ## Movimento e fluidez
 
 - Foco 160 ms, capas 260 ms, troca de tela 320 ms, sempre por tempo e nunca por contagem de quadros. Curva: rápida no começo, macia no fim.
+- **Troca de jogo na estante, no jeito do PS5:** a seleção fica sempre no centro e a fileira desliza; a capa cresce ao chegar e o contorno
+  aceso vai junto dela, apagando na que sai (nunca cortando duas capas); um reflexo corre na borda; nome e console entram do lado do movimento (300 ms); a cor do fundo troca em 520 ms.
+  A fileira segue uma mola sem balanço (rigidez 190, amortecimento crítico; ver `quadro` no modelo), calculada pelo tempo real.
+  Segurar o botão emenda os deslizes, sem tranco. A mesma conta vale no Desktop, no PS4 e no Bartop, e na rolagem das grades.
 - O botão responde no mesmo quadro; um novo aperto interrompe a animação a partir de onde ela está.
 - Meta: 60 quadros por segundo, 16,6 ms no pior quadro da navegação, **medidos** no aparelho.
 - Desktop: animar só `transform` e `opacity`; sem `backdrop-filter`; capas decodificadas fora da tela principal.
