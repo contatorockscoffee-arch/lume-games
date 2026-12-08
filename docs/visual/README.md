@@ -48,12 +48,23 @@ Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilh
 
 | Aba | Reúne o que hoje está em |
 |---|---|
-| Jogos | Games, ROMs, Emuladores e Favoritos, com filtro por console; estante de capas e grade |
+| Jogos | Games, ROMs e Favoritos, com filtro por console; estante de capas e grade |
 | Loja | Loja (PKG, Compactados, ROMs), consoles, busca, A–Z; ordem, tipo, favoritos e seleção em "Filtros" |
-| Downloads | filas, baixados e histórico |
+| Emuladores | igual: grade com **todos os desenhos de console que o Lume já tem** (o dono gosta deles) e a situação em palavras; dentro, os jogos, pastas, BIOS, programa e controles |
+| Downloads | filas, baixados e histórico, em **lista** |
 | Comunidade | igual |
 | Ajustes | Configurações e, para o dono, Administração |
 | Aparelhos (Desktop, à direita) | FTP do PS4, Conectar PS4, Conectar Bartop |
+| Big Picture (Desktop, à direita e em Ajustes) | igual; dentro dele, Aparelhos e "Sair do Big Picture" também se alcançam pelo controle |
+
+No tema escuro, uma luz fraca atrás do desenho do console faz os pretos (PS2, PS3, Xbox) aparecerem. Restos brancos do recorte (Mega Drive,
+Nintendo 64, Master System) viram transparentes, sem mudar o desenho.
+
+Toda função tem um caminho visível; atalho de teclado ou controle é só um extra.
+
+**A estante é só para escolher jogo** (pedido do dono, 8/12/2026). Downloads é lista: Em andamento, Baixados e Histórico. Cada linha tem capa pequena,
+nome, console, destino, situação em palavras, barra, %, tamanho, velocidade, tempo que falta e as próprias ações. Erro diz o que houve e o que fazer.
+Atualizar uma linha não refaz a lista nem tira o foco, que acompanha o item e não a posição.
 
 ## Logo e abertura
 
