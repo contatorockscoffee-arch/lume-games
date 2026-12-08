@@ -53,6 +53,15 @@ no foco ou no detalhe. Conferir por medida (retângulos que se cruzam), não só
 - PS4/Bartop (desenho pelo processador): brilho, cantos e capas reduzidas ficam prontos na memória; só a área que mudou é redesenhada.
 - Abertura: linha de luz, nome e capas subindo, até 1,5 s, pulável com qualquer botão, sem atrasar o carregamento.
 
+## Símbolos flutuando no fundo (pedido do dono, 8/12/2026)
+
+Triângulo, círculo, X e quadrado só em contorno, nas cores dos botões, atrás de tudo: 12 símbolos em duas camadas (longe 12% e
+perto 20% de opacidade), subindo e descendo devagar (11 a 20 s) e andando um pouco para o lado quando o foco muda.
+- Força total só na estante de Jogos e na abertura. Em telas com grade, lista ou texto, 30% disso.
+- Nunca por cima de texto, capa ou painel, nem aparecendo através de capa escurecida (escurecer a capa, não deixá-la transparente).
+- Param com jogo aberto, janela escondida, "reduzir movimento" do sistema e na opção "Fundo animado" em Ajustes.
+- A fluidez vem antes: no PS4/Bartop são desenhos prontos na memória; se o quadro passar da meta, usar menos símbolos ou deixá-los parados.
+
 ## Menu dentro do jogo (L3+R3)
 
 Painel à esquerda (640 de 1920) com `carvao` a 74%, o jogo pausado visível atrás e um véu de 28% no resto. Capa, nome, "Pausado",

@@ -24,6 +24,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 #tv.q43{--w:1440px}
 /* luz do jogo escolhido no fundo */
 .ambiente{position:absolute;inset:0;background:radial-gradient(60% 70% at 50% 62%,var(--tom,#5a2a10) 0,transparent 100%);opacity:.3;transition:opacity var(--tela)}
+/* símbolos do controle flutuando no fundo: só transform; andam um pouco para o lado quando o foco muda */
+.flutua{position:absolute;inset:0;transition:transform 900ms var(--sai),opacity 600ms}
+.calmo .flutua{opacity:.3}
+.flutua span{position:absolute;opacity:var(--o);animation:boia var(--t) ease-in-out var(--d) infinite alternate}
+.flutua svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:var(--g);stroke-linecap:round;stroke-linejoin:round}
+@keyframes boia{from{transform:translate(0,46px) rotate(var(--r1))}to{transform:translate(var(--x),-46px) rotate(var(--r2))}}
 .tela{position:absolute;inset:0;visibility:hidden;opacity:0;transform:translateY(18px);transition:opacity var(--tela) var(--sai),transform var(--tela) var(--sai),visibility 0s var(--tela)}
 .tela.on{visibility:visible;opacity:1;transform:none;transition-delay:0s}
 /* cabeçalho */
@@ -43,6 +49,7 @@ h1{position:absolute;left:96px;top:152px;font-size:56px;line-height:1.1}
 .estante{position:absolute;left:0;right:0;top:250px;height:520px}
 .capa{position:absolute;left:50%;top:0;width:360px;height:480px;margin-left:-180px;border-radius:18px;transition:transform 260ms var(--sai),opacity 260ms}
 .capa .arte{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:var(--chapa)}
+.capa .arte::after{content:"";position:absolute;inset:0;background:var(--carvao);opacity:var(--sombra,0);transition:opacity 260ms}
 .capa .arte svg{width:100%;height:100%;display:block}
 .capa .chao{position:absolute;left:0;right:0;top:100%;margin-top:8px;height:64px;overflow:hidden;border-radius:18px;opacity:.28;-webkit-mask:linear-gradient(#000,transparent)}
 .capa .chao svg{width:100%;height:480px;transform:scaleY(-1);transform-origin:50% 50%;display:block;margin-top:0}
@@ -128,7 +135,7 @@ h1{position:absolute;left:96px;top:152px;font-size:56px;line-height:1.1}
 </head>
 <body>
 <div id="tv">
-  <div class="ambiente"></div>
+  <div class="ambiente"></div><div class="flutua" id="longe"></div><div class="flutua" id="perto"></div>
   <header class="topo"><div class="marca"><i></i>Lume</div><nav class="abas" id="abas"><span class="pilula"></span></nav><time class="hora">21:40</time></header>
   <section class="tela" id="biblioteca"><h1>Seus jogos</h1><div class="estante" id="estante"></div>
     <div class="ficha"><h2 id="nome"></h2><p id="info"></p><button class="acao" id="jogar">Jogar</button></div>
@@ -155,6 +162,9 @@ const $=s=>document.querySelector(s),tv=$('#tv');
 if(location.search.includes('43'))tv.classList.add('q43');
 const L=tv.classList.contains('q43')?1440:1920;
 function ajusta(){const e=Math.min(innerWidth/L,innerHeight/1080);tv.style.transform=`scale(${e}) translate(-50%,-50%)`}addEventListener('resize',ajusta);ajusta();
+// símbolos: posição em % da tela, tamanho e camada (0 longe, 1 perto)
+const formas={x:['M5 5 19 19M19 5 5 19','bx'],t:['M12 4 21 19H3Z','bt'],q:['M5 5H19V19H5Z','bq'],o:['M12 4a8 8 0 1 0 .01 0Z','bo']};
+[['t',3,20,120,1],['x',13,74,150,1],['o',27,11,84,0],['q',30,90,64,0],['x',47,15,58,0],['t',64,82,92,0],['q',70,12,124,1],['o',79,73,170,1],['x',90,24,96,0],['t',94,60,66,0],['q',4,50,60,0],['o',44,93,50,0]].forEach(([f,x,y,t,c],i)=>{const e=document.createElement('span'),[d,cor]=formas[f];e.style.cssText=`left:${x}%;top:${y}%;width:${t}px;height:${t}px;color:var(--${cor});--o:${c?.2:.12};--g:${c?1.5:2};--t:${11+i%5*2.3}s;--d:-${i*3.7}s;--x:${i%2?34:-34}px;--r1:${i%2?-14:10}deg;--r2:${i%2?16:-18}deg`;e.innerHTML=`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;$(c?'#perto':'#longe').append(e)});
 // capas inventadas
 const jogos=[['Vale das Pipas','SNES','Jogado ontem',['#1f6f78','#f2b84b','#f4e9d0']],['Farol Azul','PS1','Jogado há 3 dias',['#22345c','#e9604a','#f1d9b0']],['Corrida do Cerrado','Nintendo 64','Jogado hoje',['#a33b1c','#f5a742','#2b1810']],['Ilha de Papel','Mega Drive','Ainda não jogado',['#3c6e47','#f0e2b6','#d9513c']],['Trilho Noturno','PS2','Jogado em novembro',['#2a2140','#8f6fd1','#f3c56b']],['Jardim Mecânico','Game Boy Advance','Jogado em outubro',['#556b2f','#d7c46a','#26301a']],['Maré Alta','Arcade','Ainda não jogado',['#0f5a6e','#7fd0c4','#f6efe0']]];
 const artes=[c=>`<circle cx="210" cy="130" r="64" fill="${c[1]}"/><path d="M0 330 90 230 180 320 300 190V400H0Z" fill="${c[2]}" opacity=".85"/><path d="m80 70 34 44-34 60-34-60Z" fill="${c[2]}"/>`,c=>`<path d="M120 330 134 120h32l14 210Z" fill="${c[2]}"/><path d="M134 120h32v-34h-32Z" fill="${c[1]}"/><path d="M166 100 300 50v100Z" fill="${c[1]}" opacity=".6"/><path d="M0 320q75-30 150 0t150 0v80H0Z" fill="${c[1]}" opacity=".5"/>`,c=>`<circle cx="150" cy="150" r="90" fill="${c[1]}"/><path d="M110 400 142 210h16l32 190Z" fill="${c[2]}"/><path d="M0 230h300v14H0Z" fill="${c[2]}"/>`];
@@ -176,7 +186,8 @@ const ic={play:'M8 5v14l11-7z',save:'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',lo
 const itens=[['Continuar','play'],['Salvar','save','Espaço 1'],['Carregar','load','Espaço 1'],['Controle','pad'],['Imagem e som','tela'],['Trapaças','cheat'],['Reiniciar','re'],['Sair do jogo','sair']];
 itens.forEach(([n,i,v],k)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ic[i]}"/></svg>${n}${v?`<em>${v}</em>`:''}`;b.onclick=()=>{foco=k;pinta();if(k===0||k===7)mostra('biblioteca')};$('#itens').append(b)});
 function pinta(){
-  document.querySelectorAll('.capa').forEach((c,i)=>{const d=i-sel,a=Math.abs(d),s=Math.sign(d);const x=d===0?0:s*(340+(a-1)*286);c.style.transform=`translateX(${x}px) translateY(${d?40:0}px) scale(${d?.74:1})`;c.style.opacity=d?Math.max(.25,.85-a*.15):1;c.style.setProperty('--ordem',a);c.classList.toggle('foco',!d)});
+  document.querySelectorAll('.capa').forEach((c,i)=>{const d=i-sel,a=Math.abs(d),s=Math.sign(d);const x=d===0?0:s*(340+(a-1)*286);c.style.transform=`translateX(${x}px) translateY(${d?40:0}px) scale(${d?.74:1})`;c.style.setProperty('--sombra',d?Math.min(.75,.15+a*.15):0);c.style.setProperty('--ordem',a);c.classList.toggle('foco',!d)});
+  tv.classList.toggle('calmo',tela!=='biblioteca');const anda=tela==='biblioteca'?sel-3:aba-2;$('#longe').style.transform=`translateX(${-anda*10}px)`;$('#perto').style.transform=`translateX(${-anda*24}px)`;
   const g=jogos[sel];$('#nome').textContent=g[0];$('#info').textContent=g[1]+', '+g[2].toLowerCase();tv.style.setProperty('--tom',g[3][0]);$('#mini').innerHTML=arte(sel);$('#nomeJogo').textContent=g[0];
   document.querySelectorAll('.cartao').forEach((e,i)=>e.classList.toggle('foco',i===foco));document.querySelectorAll('.linha').forEach((e,i)=>e.classList.toggle('foco',i===foco));document.querySelectorAll('.item').forEach((e,i)=>e.classList.toggle('foco',i===foco));
   $('#salvo').classList.toggle('on',foco===1||foco===2);
