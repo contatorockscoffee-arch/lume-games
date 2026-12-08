@@ -60,6 +60,12 @@ Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilh
 No tema escuro, uma luz fraca atrás do desenho do console faz os pretos (PS2, PS3, Xbox) aparecerem. Restos brancos do recorte (Mega Drive,
 Nintendo 64, Master System) viram transparentes, sem mudar o desenho.
 
+**Emuladores no Desktop é tela cheia dentro do Lume** (modo emulação, como hoje): o menu de cima e o rodapé somem e fica "Sair do modo emulação";
+com um console aberto, "Consoles" volta um passo. O jogo abre em tela cheia. É diferente do Big Picture, que põe o aplicativo todo no modo TV.
+
+**Aparelhos são três ferramentas completas**, não só atalhos: FTP com dois painéis (enviar, baixar, criar, renomear, apagar, arrastar, fila); Conectar PS4
+e Conectar Bartop com a imagem ao vivo, controle, som, tela cheia e encerrar. A imagem do PS4 é uma janela própria do Windows: nada pode precisar aparecer por cima dela.
+
 Toda função tem um caminho visível; atalho de teclado ou controle é só um extra.
 
 **A estante é só para escolher jogo** (pedido do dono, 8/12/2026). Downloads é lista: Em andamento, Baixados e Histórico. Cada linha tem capa pequena,
