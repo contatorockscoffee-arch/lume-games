@@ -1,0 +1,21 @@
+#!/bin/sh
+# connman de mentira para o teste do lume-wifi: redes inventadas e o estado em $FALSO. A senha certa é "a\b senha#1".
+D=$FALSO; R=wifi_aabbccddeeff
+ID1=${R}_43617361_managed_psk; ID2=${R}_5072616361_managed_none; ID3=${R}_456d7072_managed_ieee8021x; ID4=${R}_hidden_managed_psk
+echo "$*" >> "$D/pedidos"
+case "$1 ${2:-}" in
+"technologies ") echo /net/connman/technology/ethernet; [ -e "$D/sem-placa" ] || echo /net/connman/technology/wifi ;;
+"scan wifi") if [ -e "$D/acordando" ]; then rm "$D/acordando"; echo "Error /net/connman/technology/wifi: Not supported"; else echo "Scan completed for wifi"; fi ;;
+"services ") echo "*AO Wired                ethernet_001122334455_cable"; for i in $ID1 $ID2 $ID3 $ID4; do echo "    Rede                 $i"; done ;;
+"connect $ID1"|"connect $ID2") echo "$2" > "$D/ligando" ;;
+"services $ID1")
+    E=idle; F=False
+    if [ "$(cat "$D/ligando" 2>/dev/null)" = "$ID1" ]; then
+        if grep -qxF 'Passphrase = a\\b senha#1' "$D/lume-43617361.config" && grep -qx 'SSID = 43617361' "$D/lume-43617361.config"; then E=online; F=True; else E=failure; echo "  Error = invalid-key"; fi
+    fi
+    printf '  Type = wifi\n  Security = [ psk ]\n  State = %s\n  Strength = 55\n  Favorite = %s\n  Name = Casa da Praia\n' $E $F ;;
+"services $ID2") E=idle; [ "$(cat "$D/ligando" 2>/dev/null)" = "$ID2" ] && E=association; printf '  State = %s\n  Strength = 80\n  Favorite = False\n  Name = Praça\n' $E ;;
+"services $ID3") printf '  State = idle\n  Strength = 20\n  Favorite = False\n  Name = Empr\n' ;;
+"services $ID4") printf '  State = idle\n  Strength = 90\n  Favorite = False\n' ;;
+esac
+exit 0

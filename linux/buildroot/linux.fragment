@@ -30,7 +30,8 @@ CONFIG_HID_SONY=m
 CONFIG_SONY_FF=y
 CONFIG_HID_PLAYSTATION=m
 CONFIG_PLAYSTATION_FF=y
-CONFIG_UHID=m
+# fixo no kernel: o bluetoothd só recebe os botões do controle sem fio com o /dev/uhid pronto quando ele abre
+CONFIG_UHID=y
 
 # Bluetooth (para controles sem fio, com um adaptador USB)
 CONFIG_RFKILL=y
@@ -67,7 +68,6 @@ CONFIG_WLAN_VENDOR_REALTEK=y
 CONFIG_RTW88=m
 CONFIG_RTW88_8822BE=m
 CONFIG_BT_HCIBTUSB_RTL=y
-CONFIG_UHID=m
 
 # Temperatura do processador (Pentium/Core: coretemp) para o contador na tela e o lume-medir.
 CONFIG_HWMON=y

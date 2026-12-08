@@ -42,6 +42,9 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_SEARCH, LUME_ACT_LAUNCH, LUME_ACT_CLOUD, LUME_ACT_PAIR_CANCEL, LUME_ACT_PAUSE, LUME_ACT_RESUME,
        LUME_ACT_EMU_ENTER, LUME_ACT_EMU_LEAVE, LUME_ACT_CONSOLE_OPEN, LUME_ACT_CONSOLE_CLOSE,
        LUME_ACT_PROFILE,     // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
+       LUME_ACT_WIFI,        // Bartop: 0 procurar redes, 1 conectar (lume_wifi_ui_id/senha), 2 esquecer, 3 fechou a janela
+       LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
+       LUME_ACT_ENERGIA,     // Bartop: 0 reiniciar, 1 desligar (já confirmado na janela)
        LUME_ACT_COMM };      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
@@ -210,6 +213,24 @@ int         lume_update_prompt_open(void);
 void        lume_bartop_version(const char* v);            // versão do Bartop (/etc/lume-versao), mostrada na interface
 // Computador pedindo acesso remoto: nome e código (o mesmo na tela dele). nome nulo = fecha. LUME_ACT_CLOUD 7 autoriza, 8 recusa.
 void        lume_remote_prompt(const char* nome, const char* codigo);
+int         lume_screen_width(void);                       // 1920, ou 1440 numa tela 4:3 (a altura é sempre 1080)
+// Wi-Fi (Configurações > Wi-Fi): linha = texto da opção; comeco + rede* + pronto = lista nova com o aviso em cima.
+// senha: 0 aberta, 1 com senha, 2 não compatível. forca de 0 a 100.
+void        lume_wifi_ui_linha(const char* texto);
+void        lume_wifi_ui_comeco(void);
+void        lume_wifi_ui_rede(const char* id, const char* nome, int forca, int senha, int salva, int ligada);
+void        lume_wifi_ui_pronto(const char* aviso);
+const char* lume_wifi_ui_id(void);
+const char* lume_wifi_ui_nome(void);
+const char* lume_wifi_ui_senha(void);
+int         lume_wifi_ui_aberta(void);
+// Controles sem fio (Configurações > Controles sem fio): comeco + um* + fim = lista nova; pronto = acabou de procurar ou esquecer.
+void        lume_controles_ui_comeco(void);
+void        lume_controles_ui_um(const char* id, const char* nome, int ligado, int bateria);   // bateria -1 = não diz
+void        lume_controles_ui_fim(int temPlaca);
+void        lume_controles_ui_pronto(const char* aviso);
+const char* lume_controles_ui_id(void);
+int         lume_controles_ui_aberta(void);
 void        lume_update_restart_prompt(const char* version); // instalada: "Reiniciar agora" (LUME_ACT_CLOUD 6) ou "Depois"
 #endif
 

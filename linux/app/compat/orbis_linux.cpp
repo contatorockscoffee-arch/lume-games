@@ -244,6 +244,7 @@ extern "C" int sceHttpDeleteConnection(int conn) { delObj(conns, conn); return 0
 extern "C" int sceHttpDeleteTemplate(int tpl) { delObj(tpls, tpl); return 0; }
 
 // ================================================================ controle
+#include "lume_linux_principal.h"
 // Usuário 1 = primeiro controle + teclado; usuários 2..8 = demais controles (como os usuários logados do PS4).
 #define NCTL ORBIS_USER_SERVICE_MAX_LOGIN_USERS
 static SDL_GameController* ctl[NCTL];
@@ -253,7 +254,8 @@ static void scanControllers() {
     uint32_t now = SDL_GetTicks();
     if (lastScan && now - lastScan < 1000) return;
     lastScan = now;
-    for (int s = 0; s < NCTL; s++) if (ctl[s] && !SDL_GameControllerGetAttached(ctl[s])) { SDL_GameControllerClose(ctl[s]); ctl[s] = nullptr; }
+    for (int s = 0; s < NCTL; s++) if (ctl[s] && !SDL_GameControllerGetAttached(ctl[s])) { SDL_GameControllerClose(ctl[s]); ctl[s] = nullptr; printf("[linux] controle %d saiu\n", s + 1); }
+    if (int de = lume_linux_principal((void**)ctl, NCTL)) printf("[linux] controle %d agora é o 1\n", de + 1);
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
         if (!SDL_IsGameController(i)) continue;
         SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i); bool open = false;

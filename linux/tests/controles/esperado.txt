@@ -1,0 +1,13 @@
+novo: 0 pareou=1 fone=0
+lista: AA:BB:CC:00:00:01|1|45|Controle de PS4
+em uso: 1 tirou=0
+voltou de outro aparelho: 0 tirou=1 pareou=2
+guardado e desligado: 1 tirou=0
+lista: AA:BB:CC:00:00:01|0|-1|Controle de PS4
+conexao pela metade: 0 ligou=2
+falta o PS: 2 desligou=2
+recusou: 1
+endereco estranho: 2 tirou=0
+esqueceu: 0 tirou=1
+sem placa: 3
+sem placa: 3

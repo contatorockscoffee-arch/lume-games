@@ -1,0 +1,23 @@
+largura=1440
+painel_na_tela=1
+energia_sem_ler=-1
+energia_bola=-1
+desligar=1
+reiniciar=0
+abriu=1 pedido=0
+procurando=-1
+curta=-1
+conectar=1 wifi_a_01_managed_psk Casa senha=qqqWW"""
+aberta=1 wifi_a_02_managed_none senha=[]
+salva=1 wifi_a_03_managed_psk
+esquecer=2
+antiga=-1
+fechou=0 3
+controles=1 pedido=0
+ctl_procurando=-1
+ctl_ligado=-1
+ctl_esquecer=1 AA:BB:CC:00:00:02
+ctl_de_novo=0
+ctl_fechou=0 2
+ctl_reabriu=1 pedido=-1
+pela_conta=1

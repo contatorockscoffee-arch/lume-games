@@ -38,6 +38,8 @@
 #ifdef LUME_LINUX
 #include "lume_linux_tela.h"   // linux/app/compat: no Linux a tela não é fixa em 1080p
 #include "lume_linux_queda.h"  // queda: o log mostra onde
+#include "lume_wifi.h"         // Configurações > Wi-Fi
+#include "lume_controles.h"    // Configurações > Controles sem fio
 #include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
 
@@ -3251,8 +3253,12 @@ int main(int, char**) {
     if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
     mtx = SDL_CreateMutex();
 
-    lume_init(FRAME_WIDTH, FRAME_HEIGHT);
-    frame = SDL_CreateRGBSurfaceFrom(lume_render(), FRAME_WIDTH, FRAME_HEIGHT, 32, FRAME_WIDTH * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
+    int larg = FRAME_WIDTH;
+#ifdef LUME_LINUX
+    { int ww = 0, wh = 0; SDL_GetWindowSize(window, &ww, &wh); larg = lume_linux_largura(ww, wh); if (larg != FRAME_WIDTH) printf("[linux] tela 4:3: menu em %dx%d\n", larg, FRAME_HEIGHT); }
+#endif
+    lume_init(larg, FRAME_HEIGHT);
+    frame = SDL_CreateRGBSurfaceFrom(lume_render(), larg, FRAME_HEIGHT, 32, larg * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
     SDL_SetSurfaceBlendMode(frame, SDL_BLENDMODE_NONE);
 
     char path[512];
@@ -3403,6 +3409,7 @@ int main(int, char**) {
 #endif
     startUpdateThread();
 #ifdef LUME_LINUX
+    lume_wifi_iniciar(); lume_controles_iniciar();
     lume_remoto_iniciar("/data/lume-retro/remoto.txt", bartopVersao, LUME_REMOTO_PORTA); lume_remoto_ligar(lume_setting("remoto"));
     if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
@@ -3468,6 +3475,7 @@ int main(int, char**) {
 #ifdef LUME_LINUX
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
+        lume_wifi_passo(); lume_controles_passo();
         {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
             char t[120], cod[8]; int tem = lume_remoto_pedido(t, sizeof t, cod); lume_remote_prompt(tem ? t : nullptr, tem ? cod : "");
             if (lume_remoto_aviso(t, sizeof t)) lume_toast(t);
@@ -3522,6 +3530,12 @@ int main(int, char**) {
             else if (act == LUME_ACT_CLOUD && game == 6) updateInstall();   // "Instalar agora" na janela da atualização
 #ifdef LUME_LINUX
             else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
+            else if (act == LUME_ACT_WIFI) lume_wifi_acao(game);
+            else if (act == LUME_ACT_CONTROLES) lume_controles_acao(game);
+            else if (act == LUME_ACT_ENERGIA) {   // o init fecha o Lume (S95lume stop) e grava o disco
+                printf("[lume] pedido para %s\n", game == 1 ? "desligar" : "reiniciar");
+                if (system(game == 1 ? "(sleep 1; poweroff) > /dev/null 2>&1 &" : "(sleep 1; reboot) > /dev/null 2>&1 &") != 0) lume_toast("Não deu certo. Tente de novo.");
+            }
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
             else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume

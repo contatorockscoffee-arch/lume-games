@@ -2,8 +2,7 @@
 
 Tudo foi feito no próprio Bartop (Pentium G2030, GT 440, 8 GB, SSD 120 GB), pela rede, com o Lume
 aberto na TV. Os jogos usados são **homebrew e ROMs de teste livres** (feitos por fãs, de distribuição
-liberada). As ROMs comerciais da Loja não foram baixadas, por direito autoral e pela regra de não mexer
-no conteúdo dos catálogos.
+liberada). Os jogos da Loja não foram usados nos testes.
 
 ## Atualização de 7 de dezembro — versão 1.0.0 instalada
 
@@ -102,7 +101,7 @@ placa de vídeo. Os jogos (ISO, CHD, CSO) vão na pasta `roms/ps2`.
 | Bule (teapot) | para no meio, tela preta | o menu abre e o jogo fecha normalmente |
 | Arquivo que não é um jogo | não abre | mostra um aviso na tela e fecha normalmente |
 
-- São programas muito simples. **Nenhum jogo comercial foi testado**: muitos devem ficar lentos ou não abrir.
+- São programas muito simples. **Nenhum jogo completo e pesado foi testado**: muitos devem ficar lentos ou não abrir.
 - Outras três demonstrações livres (feitas com o Tyra) param com erro no emulador, nos testes do GitHub.
 - Reiniciar o jogo, sair e abrir outro foram testados. O emulador lê dois controles (conferido no GitHub).
 - Não há "salvar estado" no PS2; o jogo salva no memory card dele. **Esse memory card fica só no Bartop, não vai para a
@@ -115,7 +114,7 @@ placa de vídeo. Os jogos (ISO, CHD, CSO) vão na pasta `roms/ps2`.
 - **Precisam da BIOS original**: Mega CD, ColecoVision, Odyssey², PC Engine CD, PC-FX e Intellivision. O MSX2 fica preto
   com a BIOS livre.
 - **Nintendo 64**: dos 5 jogos livres testados, só o Tecto funcionou. Os outros 4 usam a mesma biblioteca caseira
-  (libdragon) e continuam sem abrir. Nenhum jogo comercial foi testado.
+  (libdragon) e continuam sem abrir. Só esses 5 foram testados.
 - **Amiga**: o programa de teste roda a 92 quadros/s seguindo o som, com a imagem embaralhada; a causa provável é a falta
   do Kickstart.
 - **Nintendo DS**: o Runner funciona; o FlyingSaturn só mostra a tela branca, e não investiguei por quê.
@@ -163,7 +162,7 @@ ou de inicialização, então suspeito de algo no boot (verificação de disco o
 emular (100% = exatamente a velocidade certa; abaixo de 100% o jogo fica lento). Medido com o
 `lume-medir`, sem tela, 20 segundos por emulador, com o Lume fechado.
 
-> Atenção: as ROMs de teste são leves (menus, demos). Jogos comerciais pesados exigem mais. O número
+> Atenção: as ROMs de teste são leves (menus, demos). Jogos pesados exigem mais. O número
 > que importa é a **folga**: quanto mais acima de 100%, mais sobra para jogos pesados.
 
 | Console | Emulador | Velocidade | Pior quadro | Resultado |
@@ -252,7 +251,7 @@ Cada correção foi para o PR #12 com um teste automático que **falha no códig
   jogo acelerado. Falta confirmar medindo com a ferramenta nova no Bartop. A tela do jogo de teste também saiu embaralhada porque o
   Amiga está usando o sistema livre (AROS) no lugar do Kickstart original, que não pode vir com o Lume.
 - **Saturn no limite**: um jogo 2D simples já usa 2/3 do tempo de cada quadro e a TV perde de 6 a 33
-  quadros a cada 2 segundos. Jogos 3D comerciais devem ficar lentos neste processador. Dá para tentar
+  quadros a cada 2 segundos. Jogos 3D pesados devem ficar lentos neste processador. Dá para tentar
   aliviar a escala da imagem (gasta de 4 a 7 ms por quadro), mas o Saturn vai continuar sendo o limite
   do Bartop.
 - **Nintendo 64, PSP e Dreamcast** ainda não têm emulador no Bartop (precisam da placa de vídeo via

@@ -1,19 +1,84 @@
 #!/bin/sh
-# Pareia controles sem fio de PS4/PS5, 8BitDo, Xbox e outros: coloque o controle em modo de pareamento
-# (PS4: Share + PS até piscar; PS5: Create + PS; 8BitDo/Xbox: botão de parear) e rode este comando.
+# Controles sem fio (Configurações > Controles sem fio, ou pelo SSH):
+#   lume-parear-controle [procurar] [segundos]   procura (padrão 40 s) e pareia o primeiro controle em modo de pareamento
+#                                                (PS4: Share + PS até piscar; PS5: Create + PS; 8BitDo/Xbox: botão de parear)
+#   lume-parear-controle lista                   MAC <tab> ligado 0/1 <tab> bateria (-1 = não diz) <tab> nome
+#   lume-parear-controle esquecer MAC
+# Saída de procurar: 0 pareado e com os botões chegando, 1 nenhum encontrado, 2 pareado mas falta apertar PS, 3 sem Bluetooth.
 # O controle de PS3 é diferente: plugue no USB uma vez e aperte PS; depois já conecta sem fio sozinho.
-# Uso: lume-parear-controle [segundos procurando, padrão 20]
+# Para os testes: LUME_BLUETOOTHCTL, LUME_BT_ENTRADAS, LUME_BT_BATERIA e LUME_BT_ESPERA.
 set -u
-T=${1:-20}
-echo "Procurando controles por ${T} s..."
-bluetoothctl --timeout "$T" scan on > /dev/null 2>&1
-ACHOU=0
-for mac in $(bluetoothctl devices | awk '{ print $2 }'); do
-    info=$(bluetoothctl info "$mac")
-    echo "$info" | grep -q 'Paired: yes' && continue
-    echo "$info" | grep -qiE 'Icon: input-gaming|Name: .*(Wireless Controller|DualSense|DUALSHOCK|8BitDo|Xbox|Pro Controller|Gamepad)' || continue
-    nome=$(echo "$info" | sed -n 's/^\s*Name: //p' | head -n 1)
-    echo "Pareando $nome ($mac)..."
-    bluetoothctl --timeout 15 pair "$mac" && bluetoothctl trust "$mac" && bluetoothctl --timeout 10 connect "$mac" && ACHOU=$((ACHOU + 1))
-done
-[ "$ACHOU" -gt 0 ] && echo "Pronto: $ACHOU controle(s) pareado(s)." || { echo "Nenhum controle novo em modo de pareamento."; exit 1; }
+BT=${LUME_BLUETOOTHCTL:-bluetoothctl}
+ENTRADAS=${LUME_BT_ENTRADAS:-/proc/bus/input/devices}
+BATERIA=${LUME_BT_BATERIA:-/sys/class/power_supply}
+ESPERA=${LUME_BT_ESPERA:-8}
+MAC='[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]'
+
+# "Connected: yes" não basta: o controle só serve quando o sistema criou a entrada dele.
+botoes() { grep -qi "Uniq=$1" "$ENTRADAS"; }
+espera_botoes() { n=0; while ! botoes "$1"; do n=$((n + 1)); [ "$n" -gt "$ESPERA" ] && return 1; sleep 1; done; }
+controle() { echo "$1" | grep -qiE 'Icon: input-gaming|Name: .*(Wireless Controller|DualSense|DUALSHOCK|8BitDo|Xbox|Pro Controller|Gamepad)'; }
+nome() {
+    case "$(echo "$1" | sed -n 's/.*Modalias: //p' | tr a-f A-F)" in
+        *v054Cp05C4*|*v054Cp09CC*) echo "Controle de PS4" ;;
+        *v054Cp0CE6*|*v054Cp0DF2*) echo "Controle de PS5" ;;
+        *v054Cp0268*) echo "Controle de PS3" ;;
+        *) echo "$1" | sed -n 's/^[[:space:]]*Name: //p' | head -n 1 | tr -d '\t' ;;
+    esac
+}
+tem_placa() { "$BT" list 2>/dev/null | grep -q '^Controller'; }
+
+parear() {
+    "$BT" --timeout 30 pair "$1" > /dev/null 2>&1
+    "$BT" info "$1" | grep -q 'Paired: yes' || return 1
+    "$BT" trust "$1" > /dev/null 2>&1
+    espera_botoes "$1" && return 0              # alguns já abrem os botões ao parear
+    for _ in 1 2; do
+        "$BT" --timeout 10 connect "$1" > /dev/null 2>&1
+        espera_botoes "$1" && return 0
+        # conexão pela metade: desliga, para o botão PS abrir uma nova
+        "$BT" --timeout 5 disconnect "$1" > /dev/null 2>&1; sleep 1
+    done
+    return 2
+}
+
+procurar() {
+    tem_placa || { echo "Bluetooth não encontrado."; return 3; }
+    echo "Procurando controles por até $1 s..."
+    t=0
+    while [ "$t" -lt "$1" ]; do
+        v=$("$BT" --timeout 8 scan on 2>/dev/null); t=$((t + 8))
+        for m in $("$BT" devices | grep -o "^Device $MAC" | cut -d' ' -f2); do
+            botoes "$m" && continue
+            i=$("$BT" info "$m"); controle "$i" || continue
+            if echo "$i" | grep -q 'Paired: yes'; then
+                # já pareado e respondendo à procura: foi usado em outro aparelho e voltou ao modo de pareamento
+                echo "$v" | grep -q "Device $m RSSI" || continue
+                "$BT" remove "$m" > /dev/null 2>&1; "$BT" --timeout 8 scan on > /dev/null 2>&1; t=$((t + 8))
+                i=$("$BT" info "$m"); controle "$i" || continue
+            fi
+            echo "Pareando $(nome "$i") ($m)..."
+            parear "$m"; r=$?
+            [ "$r" = 0 ] && { echo "Pronto: controle conectado."; return 0; }
+            [ "$r" = 2 ] && { echo "Pareado. Aperte o botão PS do controle."; return 2; }
+        done
+    done
+    echo "Nenhum controle novo em modo de pareamento."; return 1
+}
+
+case "${1:-}" in
+    lista)
+        tem_placa || exit 3
+        for m in $("$BT" devices Paired | grep -o "^Device $MAC" | cut -d' ' -f2); do
+            i=$("$BT" info "$m"); controle "$i" || continue
+            l=0; botoes "$m" && l=1
+            b=$(cat "$BATERIA"/*"$(echo "$m" | tr A-F a-f)"*/capacity 2>/dev/null | head -n 1)
+            printf '%s\t%s\t%s\t%s\n' "$m" "$l" "${b:--1}" "$(nome "$i")"
+        done ;;
+    esquecer)
+        echo "${2:-}" | grep -qx "$MAC" || exit 2
+        "$BT" remove "$2" > /dev/null 2>&1 ;;
+    procurar) procurar "${2:-40}" ;;
+    ''|[0-9]*) procurar "${1:-40}" ;;
+    *) echo "uso: lume-parear-controle [procurar] [segundos] | lista | esquecer MAC" >&2; exit 2 ;;
+esac

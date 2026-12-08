@@ -136,11 +136,20 @@ Mesa (nouveau) e SDL2 desenhando direto na tela (KMS/DRM). O mini PC Atom (sem S
 No boot, a tela 1 mostra o IP por 10 segundos e o `S95lume` abre o Lume (e reabre se ele fechar); log em `/data/lume.log`.
 Para manutenção sem o Lume na tela: `touch /data/lume-desligado` e `/etc/init.d/S95lume stop`.
 
+**Wi-Fi:** Configurações > Wi-Fi mostra as redes em volta, pede a senha com o controle e o Bartop conecta sozinho ao ligar (também abre com Triângulo na janela
+da conta, para quem ainda não tem internet). Quem trabalha é o `/usr/bin/lume-wifi`, em cima do connman; a senha fica em `/var/lib/connman`, que as atualizações não apagam.
+O `wpa_supplicant` precisa do EAP mesmo em rede comum: sem ele o connman não usa a placa ("Not supported").
+
+**Reiniciar ou desligar:** última linha de Configurações, com confirmação.
+
+**Tela 4:3:** com 800x600, 1024x768 ou 1280x1024 o Lume desenha em 1440x1080 (menu próprio, sem faixas e com a letra 1/3 maior); nas outras, em 1920x1080.
+
 **Controles sem fio:** placa PCIe EDUP com **Realtek RTL8822BE** (Wi-Fi `10ec:b822`; Bluetooth pelo USB interno da placa-mãe, `0bda:b023`:
 o cabinho tem que estar ligado). A imagem traz o firmware (`rtw88`, `rtl_bt`), o BlueZ e um agente (`S41lume-bluetooth`) que aceita sozinho.
 - **PS3 (DualShock 3):** plugue no USB uma vez e aperte PS (o sistema grava o endereço do PC no controle); depois ele conecta sem fio sozinho.
   Pelo cabo funciona sempre (driver `hid-sony`). Alguns paralelos (SHANWAN, GASIA) só funcionam pelo cabo.
-- **PS4, PS5, 8BitDo, Xbox:** controle em modo de pareamento e `lume-parear-controle` (pelo SSH, por enquanto; depois vira tela no Lume).
+- **PS4, PS5, 8BitDo, Xbox:** Configurações > Controles sem fio, com o controle em modo de pareamento (ou `lume-parear-controle` pelo SSH).
+  Depois basta apertar PS. O controle que foi usado em outro aparelho é pareado de novo do mesmo jeito.
 
 **Instalar no SSD (apaga o disco inteiro):** com o PC ligado pelo pendrive, pelo SSH:
 

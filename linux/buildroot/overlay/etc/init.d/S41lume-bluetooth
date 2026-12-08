@@ -3,6 +3,16 @@
 # grava o endereço do PC e pede autorização; controles de PS4/PS5/8BitDo pedem confirmação ao parear).
 # O bluetoothctl pergunta "yes/no" na entrada; este laço responde "yes" a cada segundo.
 PIDFILE=/var/run/lume-bluetooth.pid
+REDE=${LUME_REDE_DIR:-/sys/class/net}
+
+# Na placa RTL8822BE o Wi-Fi e o Bluetooth dividem o rádio. Com a interface do Wi-Fi desligada, o Bluetooth não
+# achava os controles; foi só ligá-la que eles apareceram. Não precisa estar conectada a uma rede.
+antena() {
+    for w in "$REDE"/wl*; do
+        [ -e "$w/flags" ] || continue
+        [ $(($(cat "$w/flags") & 1)) = 1 ] || ip link set "$(basename "$w")" up 2>/dev/null
+    done
+}
 
 agente() {
     sleep 2   # espera o bluetoothd (S40bluetoothd)
@@ -14,13 +24,17 @@ agente() {
 }
 
 case "${1:-}" in
+    antena) antena ;;   # para o teste
     start)
         command -v bluetoothctl > /dev/null || exit 0
         agente &
         echo $! > "$PIDFILE"
+        while true; do antena; sleep 20; done &   # o connman pode desligar a interface depois do boot
+        echo $! >> "$PIDFILE"
         ;;
     stop)
-        [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+        # shellcheck disable=SC2046
+        [ -f "$PIDFILE" ] && kill $(cat "$PIDFILE") 2>/dev/null
         rm -f "$PIDFILE"; killall bluetoothctl 2>/dev/null
         ;;
     restart) "$0" stop; "$0" start ;;

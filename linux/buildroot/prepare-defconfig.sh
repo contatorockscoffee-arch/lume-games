@@ -38,8 +38,9 @@ setcfg BR2_ROOTFS_OVERLAY "\"$LX/overlay\""
 setcfg BR2_ROOTFS_POST_BUILD_SCRIPT "\"$LX/post-build.sh\""
 setcfg BR2_ROOTFS_POST_SCRIPT_ARGS "\"-c $LX/genimage.cfg\""
 setcfg BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES "\"$LX/linux.fragment\""
+setcfg BR2_LINUX_KERNEL_PATCH "\"$LX/patches/linux/0001-bluetooth-dois-controles-rtl8822be.patch\""
 
-# O mini PC nao tem Wi-Fi: tira o firmware de Wi-Fi da base (so fica o da placa de rede Realtek).
+# Tira da base o firmware das placas Wi-Fi que o Bartop não tem (o da RTL8822BE entra no fim).
 for k in \
     BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_9170 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_9271 \
     BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_3160 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_3168 \
@@ -94,6 +95,12 @@ for arq in $(grep -v '^#' "$REPO/linux/cores/cores.tsv" | grep -v '^$' | cut -f1
 done
 # Instalar no SSD (lume-instalar-ssd): sfdisk e mkfs.ext4; resize2fs para o disco crescer (lume-crescer-disco); o grub-install já vem da base (GRUB2_INSTALL_TOOLS)
 for k in BR2_PACKAGE_UTIL_LINUX BR2_PACKAGE_UTIL_LINUX_BINARIES BR2_PACKAGE_E2FSPROGS BR2_PACKAGE_E2FSPROGS_RESIZE2FS BR2_TARGET_GRUB2_INSTALL_TOOLS; do
+    setcfg "$k" y
+done
+# Wi-Fi pelo connman. O EAP é obrigatório: sem ele o wpa_supplicant responde "no memory" quando o connman pergunta os
+# métodos (EapMethods) e o connman nunca usa a placa ("scan wifi: Not supported", medido no Bartop em 7/12/2026).
+for k in BR2_PACKAGE_CONNMAN BR2_PACKAGE_CONNMAN_WIFI BR2_PACKAGE_CONNMAN_CLIENT \
+    BR2_PACKAGE_WPA_SUPPLICANT BR2_PACKAGE_WPA_SUPPLICANT_NL80211 BR2_PACKAGE_WPA_SUPPLICANT_DBUS BR2_PACKAGE_WPA_SUPPLICANT_EAP; do
     setcfg "$k" y
 done
 # Wi-Fi e Bluetooth da RTL8822BE (firmware) e BlueZ com o pareamento do controle de PS3 (sixaxis)
