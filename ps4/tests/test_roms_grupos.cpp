@@ -31,6 +31,11 @@ int main(void) {
         "https://example.com/8.tsa":{"name":"Beta Teste (Disc 2)","console":"testa"},
         "https://example.com/9.tsb":{"name":"Alfa Teste","console":"testb"}}})J";
     lume_begin_catalog(); lume_add_feed(lista, (int)strlen(lista), LUME_FEED_ROMS); lume_end_catalog();
+    const char renovado[] = R"J({"version":1,"items":[{"id":"CUSA00001","title":"Jogo sintético","url":"https://novo.test/pkg"}]})J";
+    char url[200] = "";
+    if (!lume_feed_find_url(renovado, (int)strlen(renovado), "CUSA00001", "Jogo sintético", "https://antigo.test/pkg", url, sizeof url) || strcmp(url, "https://novo.test/pkg")) {
+        fprintf(stderr, "falha: renovação de URL pelo código do título\n"); return 1;
+    }
     lume_set_system_count(0, 0); lume_set_system_count(1, 0);
     aperta(LB_UP); aperta(LB_UP); for (int i = 0; i < 3; i++) aperta(LB_RIGHT); aperta(LB_DOWN); aperta(LB_CROSS);   // seção ROMs, primeiro console
     // anda pela grade do console A: quantos cards diferentes

@@ -1078,6 +1078,10 @@ static bool transientDownloadReason(const char* why) {
 // a pasta de PKGs) e o item segue o caminho normal de instalação.
 static SDL_mutex* torrentMtx = nullptr;
 
+// Declarada aqui porque a renovação de links fica junto do worker de downloads,
+// enquanto a implementação do cliente BearSSL aparece mais abaixo no arquivo.
+static char* fetchText(const char* url, int* outLen, char* why, int whyLen);
+
 // 2.5.0: Loja de compactados. O .zip/.7z é baixado em <pasta de PKG>/lume-compactados/<arquivo>; depois de
 // extrair, o PKG de dentro vai para a pasta de PKG e "file" passa a ser o nome dele (daí em diante é um PKG comum).
 #define COMP_DIR LUME_COMP_DIR
@@ -1088,6 +1092,55 @@ static bool isTorrentSource(const char* u) {
     if (!strncasecmp(u, "magnet:?", 8)) return true;
     size_t n = strlen(u);
     return u[0] == '/' && n > 8 && !strcasecmp(u + n - 8, ".torrent");
+}
+
+// Renova a URL do catálogo no próprio cliente PS4/Bartop. O catálogo pode
+// mudar o endereço assinado sem mudar o título; a busca é feita por title_id
+// e, como fallback, pelo nome. O JSON é apenas consultado, nunca incorporado
+// novamente à biblioteca durante um download.
+static bool refreshCatalogUrl(const Dl* d, const char* oldUrl, char* out, int outLen) {
+    if (!d || !oldUrl || !*oldUrl || !out || outLen <= 0 || isTorrentSource(oldUrl)) return false;
+    out[0] = 0;
+    const char* titleId = lume_game_title_id(d->game);
+    const char* title = lume_game_title(d->game);
+    static const char* const feeds[] = {
+        CATALOGO_OFICIAL_URL "jogos.json",
+        CATALOGO_OFICIAL_URL "dlc.json",
+        CATALOGO_OFICIAL_URL "atualizacoes.json",
+        CATALOGO_OFICIAL_URL "compactados.json",
+        "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/archive-feed.json",
+        "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/torrent-feed.json",
+        "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/games.json",
+        "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/updates.json",
+        "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/dlc.json"
+    };
+    for (size_t i = 0; i < sizeof feeds / sizeof feeds[0]; i++) {
+        int len = 0; char why[120] = "";
+        char* json = fetchText(feeds[i], &len, why, sizeof why);
+        if (!json) continue;
+        int found = lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
+        free(json);
+        if (found && strcmp(out, oldUrl) != 0) return true;
+        out[0] = 0;
+    }
+    return false;
+}
+
+static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char* out, int outLen) {
+    if (!d || !path || !listed || !*listed || !out || outLen <= 0) return false;
+    // Magnets/.torrent são identificadores estáveis; Fast usa CDN próprio e
+    // não deve ser trocado por um item de outro feed.
+    if (isTorrentSource(listed) || isFastPkgUrl(listed)) return false;
+    if (!httpInit()) return false;
+    if (!refreshCatalogUrl(d, listed, out, outLen)) return false;
+    char partFile[420]; snprintf(partFile, sizeof partFile, "%s.part", path);
+    lume_src_write(partFile, out); // permite retomar o parcial com Range
+    SDL_LockMutex(dlMtx);
+    snprintf(d->url, sizeof d->url, "%s", out);
+    snprintf(d->note, sizeof d->note, "Link renovado; iniciando o download…");
+    d->changed = true;
+    SDL_UnlockMutex(dlMtx);
+    return true;
 }
 
 // Procura o maior .pkg dentro de `path` (arquivo ou pasta, até 4 níveis).
@@ -1304,6 +1357,8 @@ static int dlWorker(void*) {
         int result = 3; char path[256]; existingLocalPath(*next, path, sizeof path);
         char why1[140] = "", why2[140] = "";
         const char* torrentSrc = next->url[0] ? next->url : lume_game_pkg_url(next->game);
+        char refreshed[1600] = "";
+        if (refreshExpiringUrl(next, path, torrentSrc, refreshed, sizeof refreshed)) torrentSrc = next->url;
         if (isCompDl(*next)) {
             // 2.5.0: Loja de compactados: baixa o .zip/.7z, extrai aqui e o PKG de dentro fica pronto para instalar.
             result = downloadComp(next, why1, sizeof why1);
@@ -1344,7 +1399,7 @@ static int dlWorker(void*) {
                 const char* listed = pinned;
             char relayUrl[1600] = "", relayHeaders[1400] = "";
             bool relay = !forceDirect && lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
-            int relayStatus = 0;
+            int relayStatus = 0, directStatus = 0;
             // Sessões do Archive passam pelo relay HTTPS autenticado; fontes
             // públicas continuam usando o caminho SCE HTTP original.
             const bool hasPart = partBytesOf(path) > 0;
@@ -1358,7 +1413,16 @@ static int dlWorker(void*) {
             bool fast = !relay && isFastPkgUrl(listed);
             result = fast ? downloadPkg(listed, path, next, why1, sizeof why1)
                           : downloadPkgTls(relay ? relayUrl : listed, path, next, why1, sizeof why1,
-                                           relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+                                           relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
+            // URL assinada expirada: consulta novamente o catálogo no próprio
+            // PS4 e repete pelo endereço novo, preservando o parcial.
+            if (!fast && (relayStatus == 410 || directStatus == 410 || strstr(why1, "HTTP 410"))) {
+                char renewed[1600] = "";
+                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+                    result = 3;
+                    continue;
+                }
+            }
             // Alguns aliases do CDN oficial da PlayStation publicam um
             // certificado cujo nome não coincide com o host gs2.*. O cliente
             // nativo tenta HTTPS primeiro; se a conexão cair antes de terminar,
@@ -1381,7 +1445,7 @@ static int dlWorker(void*) {
                 SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
                 relay = false;
                 forceDirect = true;
-                result = downloadPkgTls(listed, path, next, why1, sizeof why1);
+                result = downloadPkgTls(listed, path, next, why1, sizeof why1, nullptr, &directStatus);
             }
             const char* id = lume_game_title_id(next->game);
             // 3) fallback para o pkg-zone quando há Title ID. Quando a fonte
@@ -2010,6 +2074,8 @@ static int romWorker(void* soTorrent) {
             result = downloadRomTorrent(romUrl(*next), dir, sys, next, why, sizeof why);
         } else {
             const char* listed = romUrl(*next);
+            char refreshed[1600] = "";
+            if (refreshExpiringUrl(next, path, listed, refreshed, sizeof refreshed)) listed = next->url;
             char relayUrl[1600] = "", relayHeaders[1400] = "";
             bool relay = lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             const char* source = relay ? relayUrl : listed;
@@ -2019,12 +2085,18 @@ static int romWorker(void* soTorrent) {
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt) { SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); next->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
-                int relayStatus = 0;
-                result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+                int relayStatus = 0, directStatus = 0;
+                result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
+                if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
+                    char renewed[1600] = "";
+                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+                        listed = next->url; relay = false; source = listed; result = 3; continue;
+                    }
+                }
                 if (relay && (relayStatus == 409 || relayStatus == 503)) {
                     SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
                     relay = false; source = listed;
-                    result = downloadRom(source, path, next, why, sizeof why);
+                    result = downloadRom(source, path, next, why, sizeof why, nullptr, &directStatus);
                 }
                 if (result == 5) {
                     if (next->pause || next->cancel) break;
@@ -2074,6 +2146,8 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
     char path[400]; snprintf(path, sizeof path, "%s/%s", pkgDir, d->file);
     char part[420]; snprintf(part, sizeof part, "%s.part", path);
     const char* src = d->url[0] ? d->url : lume_game_pkg_url(d->game);
+    char refreshed[1600] = "";
+    if (refreshExpiringUrl(d, path, src, refreshed, sizeof refreshed)) src = d->url;
     char arch[600]; snprintf(arch, sizeof arch, "%s", path);
     char torrentRoot[600] = "";
     int result = 3;
@@ -2091,12 +2165,18 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
         for (;;) {   // mesma retentativa da fila de ROMs: cada queda preserva o .part e continua por Range
             if (d->cancel || d->pause) break;
             if (attempt) { SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); d->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
-            int relayStatus = 0;
-            result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : nullptr);
+            int relayStatus = 0, directStatus = 0;
+            result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
+            if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
+                char renewed[1600] = "";
+                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed)) {
+                    src = d->url; relay = false; source = src; result = 3; continue;
+                }
+            }
             if (relay && (relayStatus == 409 || relayStatus == 503)) {
                 SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Relay sem sessão; tentando link direto\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
                 relay = false; source = src;
-                result = downloadRom(source, path, d, why, whyLen);
+                result = downloadRom(source, path, d, why, whyLen, nullptr, &directStatus);
             }
             if (result == 5) {
                 if (d->pause || d->cancel) break;

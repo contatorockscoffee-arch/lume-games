@@ -118,6 +118,10 @@ int         lume_queue_cover_indices(int* out, int cap);     // itens da fila na
 // Varre um feed sem alterar o catálogo (pode rodar em outra thread): chama cb para cada capa.
 int         lume_feed_scan(const char* json, int len, void (*cb)(const char* url, const char* key, void* user), void* user);
 void        lume_key_for_url(const char* url, char out[24]);
+// Procura no feed uma URL renovada para o mesmo item, sem adicionar itens ao catálogo.
+// A comparação usa primeiro o código do título e, quando não existe, o nome.
+int         lume_feed_find_url(const char* json, int len, const char* titleId, const char* title,
+                               const char* oldUrl, char* out, int outLen);
 
 // Sincronização de capas. mode: 0 desligado, 1 tela de primeira abertura, 2 em segundo plano, 3 erro.
 void        lume_sync_state(int mode, int done, int total, int failed, const char* status);

@@ -3352,6 +3352,37 @@ static void feedScanVisitor(FeedItem& it, void* c) {
     char key[24]; coverKey(it.cover, key); ctx.cb(it.cover, key, ctx.user); ctx.n++;
 }
 
+// Renovação de links temporários: a lista pode ser baixada novamente sem
+// alterar a biblioteca já exibida. O PS4 usa isso quando um CDN responde 410.
+struct FeedFindUrl {
+    const char* titleId;
+    const char* title;
+    const char* oldUrl;
+    char* out;
+    int cap;
+};
+static bool feedTextEq(const char* a, const char* b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        char x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
+        if (y >= 'A' && y <= 'Z') y = (char)(y + 32);
+        if (x != y) return false;
+    }
+    return !*a && !*b;
+}
+static void feedFindUrlVisitor(FeedItem& it, void* c) {
+    FeedFindUrl& f = *(FeedFindUrl*)c;
+    if (f.out[0] || !it.url || !*it.url) return;
+    bool id = f.titleId && *f.titleId && it.titleId && *it.titleId && feedTextEq(f.titleId, it.titleId);
+    bool name = f.title && *f.title && it.name && *it.name && feedTextEq(f.title, it.name);
+    bool old = f.oldUrl && *f.oldUrl && feedTextEq(f.oldUrl, it.url);
+    if (id || (!f.titleId || !*f.titleId) && name || old) {
+        int n = 0; while (it.url[n] && n < f.cap - 1) { f.out[n] = it.url[n]; n++; }
+        f.out[n] = 0;
+    }
+}
+
 // ---------------------------------------------------------------- API
 extern "C" {
 
@@ -3590,6 +3621,15 @@ int lume_feed_scan(const char* json, int len, void (*cb)(const char*, const char
     FeedScan ctx; ctx.cb = cb; ctx.user = user; ctx.n = 0;
     parseFeed(json, len, feedScanVisitor, &ctx);
     return ctx.n;
+}
+
+int lume_feed_find_url(const char* json, int len, const char* titleId, const char* title,
+                       const char* oldUrl, char* out, int outLen) {
+    if (!out || outLen <= 0) return 0;
+    out[0] = 0;
+    FeedFindUrl ctx; ctx.titleId = titleId; ctx.title = title; ctx.oldUrl = oldUrl; ctx.out = out; ctx.cap = outLen;
+    parseFeed(json, len, feedFindUrlVisitor, &ctx);
+    return out[0] ? 1 : 0;
 }
 
 void lume_sync_state(int mode, int done, int total, int failed, const char* status) {
