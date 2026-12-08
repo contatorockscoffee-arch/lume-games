@@ -163,7 +163,7 @@ Os dados ficam em `cloud/data.json` e `cloud/saves`. O teste ponta a ponta usado
 
 ## Catálogo da conta (`conta-catalogo.js`)
 
-Lista particular de cada pessoa. Todas as rotas exigem a sessão da própria conta. Regras e formato dos registros: `docs/catalogo.md`.
+Lista particular de cada pessoa. Todas as rotas exigem a sessão da conta. Regras e formato dos registros: `docs/catalogo.md`.
 
 | Rota | O que faz |
 |---|---|
@@ -175,3 +175,15 @@ Lista particular de cada pessoa. Todas as rotas exigem a sessão da própria con
 | `GET /conta/catalogo/resumo` | O que não vai para o PS4 e para o Bartop, com o motivo. |
 | `PUT /conta/capa`, `GET /conta/capa/<sha256>.(jpg\|png)` | Capas escolhidas pela pessoa. |
 | `GET /conta/ps4/estado.json`, `GET /conta/ps4/<lista>.json` | A lista da conta no formato do PS4/Bartop. Sem lista própria, devolve o catálogo geral. |
+
+### Minhas contas (`ligacoes.js`)
+
+Contas da mesma pessoa podem receber a lista da principal. Depois de ligada, `GET /conta/catalogo`, `/conta/ps4/*` e `/conta/capa/*` da outra
+conta respondem com a lista da principal (sem fontes e sem favoritos), e mudar a lista responde 403. A lista própria fica guardada e volta ao desligar.
+
+| Rota (só com a sessão do computador, não a do aparelho) | O que faz |
+|---|---|
+| `GET /conta/contas` | Qual conta é a principal desta, ou quais contas recebem a lista desta. |
+| `POST /conta/contas/codigo` | A principal cria um código: 10 minutos, um uso, só o último vale. No disco fica só o resumo (HMAC). |
+| `POST /conta/contas/ligar {codigo}` | A outra conta usa o código. 6 tentativas em 15 minutos. Sem corrente: ninguém recebe e repassa. |
+| `POST /conta/contas/desligar {id?}` | Sem `id`, a conta que recebe se desliga; com `id`, a principal desliga uma das dela. |

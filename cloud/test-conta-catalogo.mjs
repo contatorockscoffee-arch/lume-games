@@ -110,7 +110,7 @@ try{
   let ap=(await call('GET','/conta/catalogo/aparelhos',{token:ana})).data;
   step('aparelho ligado que ainda não recebeu',ap.aparelhos.length===1&&ap.aparelhos[0].recebeu===null&&!ap.aparelhos[0].emDia,ap);
   await call('POST','/conta/catalogo/recebido',{token:ps4,body:{marca:est.marca,versao:est.versao,itens:5,tipo:'ps4',pulados:[{motivo:'switch',total:2}]}});
-  await call('POST','/conta/catalogo/recebido',{token:ana,body:{aparelho:'pc-teste-0001',nome:'PC Teste',versao:5}});
+  await call('POST','/conta/catalogo/recebido',{token:ana,body:{aparelho:'pc-teste-0001',lista:(await call('GET','/conta/catalogo',{token:ana})).data.lista,nome:'PC Teste',versao:5}});
   ap=(await call('GET','/conta/catalogo/aparelhos',{token:ana})).data.aparelhos;
   step('cada aparelho mostra a versão recebida e o que pulou',ap.length===2&&ap.every(a=>a.emDia)&&ap[0].recebeu.pulados[0].total===2,ap);
   await call('POST','/conta/catalogo',{token:ana,body:{base:5,mudancas:{'c:mais':rec(card(50))}}});
@@ -150,6 +150,9 @@ try{
   r=nomes(await lista('jogos',ps4b));
   step('… e não aparecem para os outros',r.includes('Jogo Geral 4')&&!r.includes('Jogo Rascunho'),r);
 
+  r=await call('POST','/conta/catalogo',{token:bia,body:{base:0,mudancas:{'k:x':rec({capa:'/catalog/capa/'+'a'.repeat(64)+'.webp'})}}});const ruim=await call('POST','/conta/catalogo',{token:bia,body:{base:1,mudancas:{'k:x':rec({capa:'/catalog/capa/../../x.png'})}}});
+  step('capa enviada para o catálogo geral pode ser a escolhida; outro caminho não',r.status===200&&ruim.status===400,[r.data,ruim.status]);
+
   // reinício, arquivo pela metade e estrago no disco
   const contas=path.join(dir,'catalogo','contas');
   fs.writeFileSync(path.join(contas,fs.readdirSync(contas)[0],'atual.json.gz.0000.tmp'),'pela metade');
@@ -165,9 +168,9 @@ try{
 
   // tamanho
   const muitos={};for(let i=0;i<15000;i++)muitos['c:grande-'+i]=rec(card(i,{files:[{name:'g'+i+'.pkg',url:MAG+'&dn=grande'+i+'&tr='+'x'.repeat(300),size:i}]}));
-  r=await call('POST','/conta/catalogo',{token:bia,raw:zlib.gzipSync(JSON.stringify({base:0,mudancas:muitos})),headers:{'content-encoding':'gzip'}});
+  r=await call('POST','/conta/catalogo',{token:bia,raw:zlib.gzipSync(JSON.stringify({base:1,mudancas:muitos})),headers:{'content-encoding':'gzip'}});
   step('15.000 cards de uma vez',r.status===200&&Object.keys((await lista('jogos',bia)).DATA).length===15004,r.data);
-  r=await call('POST','/conta/catalogo',{token:bia,body:{base:1,mudancas:{'c:a':rec({title:'x'.repeat(600*1024)})}}});
+  r=await call('POST','/conta/catalogo',{token:bia,body:{base:2,mudancas:{'c:a':rec({title:'x'.repeat(600*1024)})}}});
   step('item grande demais: 413',r.status===413,r.status);
   step('registro do servidor não tem título, link, e-mail nem id',!/egredo|example|btih|teste\.invalid/.test(registro)&&!registro.includes(anaId),registro);
 }catch(e){falhas++;console.error(e)}

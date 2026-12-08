@@ -1,5 +1,5 @@
-// Catálogo da conta: a lista particular de cada pessoa. Só a própria conta lê e altera; nada daqui entra nas rotas
-// públicas, nos registros do servidor nem nas mensagens de erro. Protocolo: docs/catalogo.md.
+// Catálogo da conta: a lista particular de cada pessoa. Só a própria conta altera; leem ela e as contas que ela ligou (ligacoes.js).
+// Nada daqui entra nas rotas públicas, nos registros do servidor nem nas mensagens de erro. Protocolo: docs/catalogo.md.
 // Volume: <pasta>/contas/<resumo do id>/{atual.json.gz, anteriores/<versão>.json.gz, substituidas.json, aparelhos.json, capas/}
 // Teste: cloud/test-conta-catalogo.mjs (dados inventados).
 import crypto from 'node:crypto';
@@ -71,6 +71,11 @@ export function itensDaConta(doc, geral) {
   for (const [k, r] of Object.entries(doc.registros)) if (k[0] === 'c' && r.v && !oculto(k.slice(2))) saida.push(...itensDoCard({ ...r.v, id: k.slice(2) }, capaDe(k.slice(2))));
   return saida;
 }
+
+// Nome público de uma lista: dois números iguais de listas diferentes nunca se confundem, e o id da conta não aparece.
+const idLista = uid => crypto.createHash('sha256').update('lista:' + uid).digest('hex').slice(0, 16);
+// O que a conta ligada recebe: cards, removidos, capas escolhidas e rascunho. Fontes e favoritos são só da principal.
+const RECEBE = /^[cxkl]:/;
 
 export function criarContaCatalogo({ pasta, catalogo }) {
   const raiz = path.join(pasta, 'contas');
@@ -176,7 +181,7 @@ export function criarContaCatalogo({ pasta, catalogo }) {
   // ---------------------------------------------------------------- PS4 e Bartop
   // marca: muda quando muda a conta, o catálogo geral ou a conversão. O aparelho guarda a marca e só baixa quando ela é outra.
   async function listas(uid, base) {
-    const c = await ler(uid), geral = (await catalogo.ler()).dados, marca = `${c.doc.versao}-${geral.versao}-${FORMATO}`;
+    const c = await ler(uid), geral = (await catalogo.ler()).dados, marca = `${c.doc.versao}-${geral.versao}-${FORMATO}-${idLista(uid)}`;
     if (c.listas?.marca === marca && c.listas.base === base) return c.listas;
     const propria = Object.entries(c.doc.registros).some(([, r]) => r.v);
     const m = montarListas(itensDaConta(c.doc, geral), base);
@@ -193,20 +198,21 @@ export function criarContaCatalogo({ pasta, catalogo }) {
   const recebido = (uid, id, r) => emFila(uid, async () => {
     const todos = await lerJson(arqAparelhos(uid), {});
     const num = v => Math.max(0, Math.min(1e9, Math.floor(Number(v) || 0)));
-    todos[id] = { tipo: ['pc', 'ps4', 'bartop'].includes(r.tipo) ? r.tipo : 'pc', nome: String(r.nome || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 40), marca: String(r.marca || '').slice(0, 60), versao: num(r.versao), itens: num(r.itens), em: new Date().toISOString(),
+    todos[id] = { tipo: ['pc', 'ps4', 'bartop'].includes(r.tipo) ? r.tipo : 'pc', nome: String(r.nome || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 40), marca: String(r.marca || '').slice(0, 60), versao: num(r.versao), lista: String(r.lista || '').slice(0, 16), itens: num(r.itens), em: new Date().toISOString(),
       pulados: (Array.isArray(r.pulados) ? r.pulados : []).slice(0, 30).map(p => ({ motivo: String(p?.motivo || '').slice(0, 60), total: num(p?.total) })).filter(p => p.motivo && p.total) };
     const ordem = Object.entries(todos).sort((a, b) => String(b[1].em).localeCompare(String(a[1].em))).slice(0, 40);
     await gravar(arqAparelhos(uid), JSON.stringify(Object.fromEntries(ordem)));
     return { ok: true };
   });
-  async function aparelhos(user) {
-    const todos = await lerJson(arqAparelhos(user.id), {}), atual = await listas(user.id, ''), doc = (await ler(user.id)).doc, saida = [];
+  // dono: a conta da lista que estes aparelhos recebem (a própria, ou a principal)
+  async function aparelhos(user, dono, base) {
+    const todos = await lerJson(arqAparelhos(user.id), {}), atual = await listas(dono, base), doc = (await ler(dono)).doc, saida = [];
     const ligados = new Map((user.devices || []).map(d => [d.id, d]));
     for (const [id, d] of ligados) {
       const r = todos[id];
       saida.push({ id, nome: d.name, tipo: r?.tipo || 'ps4', visto: d.lastSeen || d.createdAt, recebeu: r ? { versao: r.versao, em: r.em, itens: r.itens, pulados: r.pulados } : null, emDia: r?.marca === atual.marca });
     }
-    for (const [id, r] of Object.entries(todos)) if (id.startsWith('pc:')) saida.push({ id, nome: r.nome || 'Computador', tipo: 'pc', visto: r.em, recebeu: { versao: r.versao, em: r.em, itens: r.itens, pulados: [] }, emDia: r.versao === doc.versao });
+    for (const [id, r] of Object.entries(todos)) if (id.startsWith('pc:')) saida.push({ id, nome: r.nome || 'Computador', tipo: 'pc', visto: r.em, recebeu: { versao: r.versao, em: r.em, itens: r.itens, pulados: [] }, emDia: r.versao === doc.versao && r.lista === idLista(dono) });
     return { versao: doc.versao, aparelhos: saida };
   }
 
@@ -230,7 +236,7 @@ export function criarContaCatalogo({ pasta, catalogo }) {
 }
 
 // Rotas /conta/…: devolve true se tratou o pedido. Sempre exige a sessão da própria conta.
-export async function rotasConta({ req, res, url, conta, auth, json, rawBody, cors, base }) {
+export async function rotasConta({ req, res, url, conta, ligacoes, usuario, limite, auth, json, rawBody, cors, base }) {
   if (!/^\/conta(?:\/|$)/.test(url.pathname)) return false;
   const quem = auth(req);
   if (!quem) { json(res, 401, { error: 'Sessão inválida.' }); return true; }
@@ -245,8 +251,8 @@ export async function rotasConta({ req, res, url, conta, auth, json, rawBody, co
     }
     const corpo = Buffer.from(JSON.stringify(fazer())); res.writeHead(200, { ...head, 'content-length': corpo.length }); res.end(corpo); return true;
   };
-  const entrada = async limite => {
-    let corpo = await rawBody(req, limite);
+  const entrada = async max => {
+    let corpo = await rawBody(req, max);
     if (/\bgzip\b/i.test(String(req.headers['content-encoding'] || ''))) {
       try { corpo = await gunzip(corpo, { maxOutputLength: LIMITES.documento }); }
       catch (e) { throw e.code === 'ERR_BUFFER_TOO_LARGE' ? erro(413, 'A lista é grande demais.') : erro(400, 'Envio comprimido inválido.'); }
@@ -256,33 +262,56 @@ export async function rotasConta({ req, res, url, conta, auth, json, rawBody, co
     return d;
   };
   try {
+    // dono = de quem é a lista que esta conta recebe. Só leitura: quem muda a lista é sempre a sessão da própria principal.
+    const principal = usuario(await ligacoes.principalDe(uid)), dono = principal?.id || uid;
+    if (principal && (rota === 'POST /conta/catalogo' || rota === 'PUT /conta/capa' || /^\/conta\/catalogo\/(?:copias|voltar|substituidas)$/.test(url.pathname)))
+      throw erro(403, 'Esta conta só recebe a lista. Quem muda é a conta ' + principal.email + '.');
+    if (url.pathname.startsWith('/conta/contas')) {
+      if (quem.dev) throw erro(403, 'Ligue as contas pelo Lume do computador.');
+      if (rota === 'GET /conta/contas') {
+        const recebem = principal ? [] : await ligacoes.seguidores(uid);
+        json(res, 200, { lista: idLista(dono), principal: principal ? { conta: principal.email } : null, recebem: recebem.map(s => ({ id: s.id, conta: usuario(s.conta)?.email || '', em: s.em })).filter(s => s.conta) }); return true;
+      }
+      if (req.method === 'POST' && limite('ligar-contas')) throw erro(429, 'Muitas tentativas. Espere alguns minutos.');
+      if (rota === 'POST /conta/contas/codigo') { json(res, 200, await ligacoes.criarCodigo(uid)); return true; }
+      if (rota === 'POST /conta/contas/ligar') { json(res, 200, await ligacoes.usarCodigo(uid, (await entrada(4096)).codigo)); return true; }
+      if (rota === 'POST /conta/contas/desligar') { json(res, 200, await ligacoes.desligar(uid, String((await entrada(4096)).id || ''))); return true; }
+    }
     if (rota === 'GET /conta/catalogo') {
-      const c = await conta.ler(uid), desde = Math.floor(Number(url.searchParams.get('desde')) || 0);
+      const c = await conta.ler(dono), passa = principal ? ([k]) => RECEBE.test(k) : () => true, desde = Math.floor(Number(url.searchParams.get('desde')) || 0);
       // "desde" maior que a versão atual = o servidor voltou a uma cópia do disco: manda tudo
       const tudo = desde <= 0 || desde > c.doc.versao;
-      return await enviar(`"cc-${c.doc.versao}-${tudo ? 0 : desde}"`, () => ({ versao: c.doc.versao, atualizado: c.doc.atualizado, agora: Date.now(), completo: tudo,
-        registros: tudo ? c.doc.registros : Object.fromEntries(Object.entries(c.doc.registros).filter(([, r]) => r.n > desde)) }));
+      return await enviar(`"cc-${idLista(dono)}-${c.doc.versao}-${tudo ? 0 : desde}"`, () => ({ versao: c.doc.versao, lista: idLista(dono), atualizado: c.doc.atualizado, agora: Date.now(), completo: tudo,
+        registros: Object.fromEntries(Object.entries(c.doc.registros).filter(x => passa(x) && (tudo || x[1].n > desde))) }));
     }
     if (rota === 'POST /conta/catalogo') { json(res, 200, await conta.alterar(uid, await entrada(LIMITES.envioGzip), quem.dev || String(req.headers['x-lume-aparelho'] || '').slice(0, 80))); return true; }
     if (rota === 'GET /conta/catalogo/copias') { json(res, 200, { copias: (await conta.copias(uid)).map(({ versao, em, total }) => ({ versao, em: new Date(em).toISOString(), total })) }); return true; }
     if (rota === 'POST /conta/catalogo/voltar') { json(res, 200, await conta.voltar(uid, (await entrada(4096)).versao)); return true; }
     if (rota === 'GET /conta/catalogo/substituidas') { json(res, 200, { substituidas: await conta.substituidas(uid) }); return true; }
-    if (rota === 'GET /conta/catalogo/aparelhos') { json(res, 200, await conta.aparelhos(quem.user)); return true; }
+    if (rota === 'GET /conta/catalogo/aparelhos') { 
+      const r = await conta.aparelhos(quem.user, dono, base()), contas = [];
+      // da conta ligada a principal vê só isto: nome, tipo, quando foi visto e se recebeu
+      if (!principal) for (const s of await ligacoes.seguidores(uid)) {
+        const u = usuario(s.conta); if (!u) continue;
+        contas.push({ conta: u.email, aparelhos: (await conta.aparelhos(u, uid, base())).aparelhos.map(({ id: _, ...a }) => a) });
+      }
+      json(res, 200, { ...r, contas }); return true;
+    }
     if (rota === 'POST /conta/catalogo/recebido') {
       const d = await entrada(32768), pc = String(d.aparelho || '');
       if (!quem.dev && !/^[a-z0-9-]{8,60}$/i.test(pc)) throw erro(400, 'Aparelho não identificado.');
       json(res, 200, await conta.recebido(uid, quem.dev || 'pc:' + pc, { ...d, tipo: quem.dev ? (d.tipo === 'bartop' ? 'bartop' : 'ps4') : 'pc' })); return true;
     }
     if (rota === 'GET /conta/catalogo/resumo') {
-      const l = await conta.listas(uid, base()), roms = l.porLista.roms || 0;
+      const l = await conta.listas(dono, base()), roms = l.porLista.roms || 0;
       json(res, 200, { marca: l.marca, versao: l.versao, semCapa: l.semCapa, ps4: { enviados: l.total, motivos: conta.resumir(l.motivos) },
         bartop: { enviados: roms, motivos: conta.resumir({ ...l.motivosRoms, bartop: l.foraRoms }) } }); return true;
     }
     const lista = req.method === 'GET' && url.pathname.match(/^\/conta\/ps4\/([a-z0-9]+)\.json$/);
     if (lista) {
-      const l = await conta.listas(uid, base());
-      // "conta" deixa o aparelho saber de quem é a lista guardada
-      const cab = { versao: l.versao, marca: l.marca, conta: uid };
+      const l = await conta.listas(dono, base());
+      // "conta" é sempre a do aparelho; "de" é a principal, quando a lista vem de uma conta ligada
+      const cab = { versao: l.versao, marca: l.marca, conta: uid, ...(principal ? { de: principal.email } : {}) };
       if (lista[1] === 'estado') return await enviar(`"ce-${l.marca}"`, () => ({ ...cab, propria: l.propria, listas: Object.keys(FEEDS_PS4), itens: l.porLista }));
       if (!FEEDS_PS4[lista[1]]) { json(res, 404, { error: 'Lista não encontrada.' }); return true; }
       return await enviar(`"cl-${lista[1]}-${l.marca}"`, () => ({ ...cab, itens: l.porLista[lista[1]], DATA: l.dados[lista[1]], fim: l.marca }), { ler: () => l.gz[lista[1]], por: gz => { l.gz[lista[1]] = gz; } });
@@ -290,7 +319,7 @@ export async function rotasConta({ req, res, url, conta, auth, json, rawBody, co
     if (rota === 'PUT /conta/capa') { json(res, 200, await conta.salvarCapa(uid, await rawBody(req, LIMITES.capa))); return true; }
     const capa = req.method === 'GET' && url.pathname.match(CAPA);
     if (capa) {
-      const dados = await conta.lerCapa(uid, capa[1]);
+      const dados = await conta.lerCapa(dono, capa[1]);
       if (!dados) { json(res, 404, { error: 'Capa não encontrada.' }); return true; }
       res.writeHead(200, { ...cors, 'content-type': capa[1].endsWith('png') ? 'image/png' : 'image/jpeg', 'content-length': dados.length, 'cache-control': 'private, max-age=31536000, immutable', vary: 'authorization' }); res.end(dados); return true;
     }

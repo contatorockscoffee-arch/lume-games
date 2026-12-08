@@ -23,6 +23,8 @@ jobs:
         run: node test-catalogo.mjs
       - name: Catálogo da conta (particular, PS4 e Bartop)
         run: node test-conta-catalogo.mjs
+      - name: Minhas contas (contas ligadas pela própria pessoa)
+        run: node test-ligacoes.mjs
       - name: Perfil, Comunidade e Mensagens
         run: node test-comunidade.mjs
       - name: Internet Archive fora do ar não derruba o servidor
