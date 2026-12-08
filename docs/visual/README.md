@@ -57,8 +57,8 @@ Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilh
 | Aparelhos (Desktop, à direita) | FTP do PS4, Conectar PS4, Conectar Bartop |
 | Big Picture (Desktop, à direita e em Ajustes) | igual; dentro dele, Aparelhos e "Sair do Big Picture" também se alcançam pelo controle |
 
-No tema escuro, uma luz fraca atrás do desenho do console faz os pretos (PS2, PS3, Xbox) aparecerem. Restos brancos do recorte (Mega Drive,
-Nintendo 64, Master System) viram transparentes, sem mudar o desenho.
+No tema escuro, uma luz fraca atrás do desenho do console faz os pretos (PS2, PS3, Xbox) aparecerem. Os restos brancos do recorte
+já foram tirados dos arquivos; desenho novo entra sem eles.
 
 **Emuladores no Desktop é tela cheia dentro do Lume** (modo emulação, como hoje): o menu de cima e o rodapé somem e fica "Sair do modo emulação";
 com um console aberto, "Consoles" volta um passo. O jogo abre em tela cheia. É diferente do Big Picture, que põe o aplicativo todo no modo TV.
