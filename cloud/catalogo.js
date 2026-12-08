@@ -15,6 +15,7 @@ const CAPA_MAX = 3 * 1024 * 1024;
 const CAPA_TIPOS = { jpg: [0xff, 0xd8, 0xff], png: [0x89, 0x50, 0x4e, 0x47], webp: [0x52, 0x49, 0x46, 0x46] };
 const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
+export const tipoImagem = d => Object.keys(CAPA_TIPOS).find(t => CAPA_TIPOS[t].every((b, i) => d[i] === b)) || '';
 const erro = (status, message) => Object.assign(new Error(message), { status });
 const texto = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
@@ -188,25 +189,37 @@ export const FEEDS_PS4 = {
   roms: it => it.loja === 'roms',
   compactados: it => it.loja === 'compactados' && (/^(zip|7z)$/.test(it.formato) || /\.(zip|7z)$/i.test(it.arquivo || '')),   // .rar o PS4 não abre
 };
-export function feedPs4(dados, nome, base = '') {
-  const filtro = FEEDS_PS4[nome];
-  const DATA = {};
-  // Card juntado: o PS4 agrupa por código + console, então o grupo inteiro leva o mesmo código e o mesmo nome.
+// Todas as listas de uma vez + o que ficou de fora e por quê. Usado pelo catálogo geral e pelo da conta (conta-catalogo.js).
+// Card juntado: "group" vai em todos os itens do grupo (PS4/Bartop novos juntam por ele); title_id continua sendo o de cada arquivo,
+// e quem não tem código usa o do grupo (é como os aplicativos antigos juntam).
+export function montarListas(itens, base = '') {
+  const listas = Object.fromEntries(Object.keys(FEEDS_PS4).map(n => [n, {}])), motivos = {}, foraRoms = [], motivosRoms = {};
   const grupos = new Map();
-  for (const it of (dados && dados.itens) || []) if (it.grupo && it.codigo && !grupos.has(it.grupo)) grupos.set(it.grupo, it.codigo);
-  for (const it of (dados && dados.itens) || []) {
-    if (!filtro || !filtro(it) || DATA[it.link]) continue;
-    const capa = /^\/catalog\/capa\//.test(it.capa || '') ? base + it.capa : (it.capa || '');
-    const e = { name: (it.grupo && it.grupoNome) || it.nome, size: it.tamanho || 0 };
+  let semCapa = 0;
+  for (const it of itens || []) if (it.grupo && it.codigo && !grupos.has(it.grupo)) grupos.set(it.grupo, it.codigo);
+  for (const it of itens || []) {
+    const nomeItem = (it.grupo && it.grupoNome) || it.nome;
+    const fora = m => { (motivos[m] ||= []).push(nomeItem); if (it.loja === 'roms') (motivosRoms[m] ||= []).push(nomeItem); else foraRoms.push(nomeItem); };
+    if (it.motivo) { fora(it.motivo); continue; }
+    const nome = Object.keys(FEEDS_PS4).find(n => FEEDS_PS4[n](it));
+    if (!nome) { fora('compactado'); continue; }
+    if (Object.hasOwn(listas[nome], it.link)) { fora('repetido'); continue; }       // fica o primeiro da lista, sempre o mesmo
+    if (nome !== 'roms') foraRoms.push(nomeItem);
+    const capa = /^\/(?:catalog|conta)\/capa\//.test(it.capa || '') ? base + it.capa : (it.capa || '');
+    const e = { name: nomeItem, size: it.tamanho || 0 };
     const codigo = it.codigo || (it.grupo && grupos.get(it.grupo)) || '';
     if (codigo) e.title_id = codigo;
+    if (it.grupo) e.group = it.grupo;
     if (it.versao) e.version = it.versao;
-    if (capa && !/\.webp$/i.test(capa)) e.cover_url = capa;      // o PS4 só abre PNG e JPEG
+    if (capa && !/\.webp(?:$|[?#])/i.test(capa)) { e.cover_url = capa; if (it.escolhida) e.cover_own = '1'; } else if (capa) semCapa++;   // o PS4 só abre PNG e JPEG
     if (nome === 'roms') { e.console = it.console || ''; if (it.arquivo) e.file = it.arquivo; }
     if (nome === 'compactados' && it.arquivo) e.file = it.arquivo;   // nome do .zip/.7z a gravar no PS4
-    DATA[it.link] = e;
+    listas[nome][it.link] = e;
   }
-  return { versao: (dados && dados.versao) || 0, DATA };
+  return { listas, motivos, motivosRoms, foraRoms, semCapa };
+}
+export function feedPs4(dados, nome, base = '') {
+  return { versao: (dados && dados.versao) || 0, DATA: montarListas((dados && dados.itens) || [], base).listas[nome] || {} };
 }
 
 // Rotas: devolve true se tratou o pedido. auth/isAdmin/json/rawBody vêm do server.js.

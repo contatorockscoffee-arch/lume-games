@@ -160,3 +160,18 @@ Os dados ficam em `cloud/data.json` e `cloud/saves`. O teste ponta a ponta usado
 - caminhos inválidos;
 - revogação.
 
+
+## Catálogo da conta (`conta-catalogo.js`)
+
+Lista particular de cada pessoa. Todas as rotas exigem a sessão da própria conta. Regras e formato dos registros: `docs/catalogo.md`.
+
+| Rota | O que faz |
+|---|---|
+| `GET /conta/catalogo[?desde=N]` | Registros da conta (todos, ou só os que mudaram depois da versão N). ETag/304 e gzip. |
+| `POST /conta/catalogo {base, mudancas, substituidas}` | Grava mudanças como versão nova. `base` diferente da atual: `409 {versao}`. Aceita gzip. |
+| `GET /conta/catalogo/copias`, `POST /conta/catalogo/voltar {versao}` | Cópias anteriores (5 últimas e 1 por dia, 7 dias) e volta a uma delas. |
+| `GET /conta/catalogo/substituidas` | Edições que perderam um choque entre dois PCs (as 500 últimas). |
+| `POST /conta/catalogo/recebido`, `GET /conta/catalogo/aparelhos` | O aparelho avisa a versão que recebeu; a lista mostra quem está em dia. |
+| `GET /conta/catalogo/resumo` | O que não vai para o PS4 e para o Bartop, com o motivo. |
+| `PUT /conta/capa`, `GET /conta/capa/<sha256>.(jpg\|png)` | Capas escolhidas pela pessoa. |
+| `GET /conta/ps4/estado.json`, `GET /conta/ps4/<lista>.json` | A lista da conta no formato do PS4/Bartop. Sem lista própria, devolve o catálogo geral. |
