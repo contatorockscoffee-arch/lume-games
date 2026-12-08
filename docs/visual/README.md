@@ -67,6 +67,25 @@ perto 20% de opacidade), subindo e descendo devagar (11 a 20 s) e andando um pou
 - Param com jogo aberto, janela escondida, "reduzir movimento" do sistema e na opção "Fundo animado" em Ajustes.
 - A fluidez vem antes: no PS4/Bartop são desenhos prontos na memória; se o quadro passar da meta, usar menos símbolos ou deixá-los parados.
 
+## Sons do menu (pedido do dono, 8/12/2026)
+
+Sons próprios, no estilo do PlayStation, em [sons](sons) (`gerar.mjs` recria os arquivos). Nunca usar os originais da Sony.
+
+| Som | Quando |
+|---|---|
+| mover | o foco mudou (segurando, no máximo um a cada 70 ms) |
+| aba | trocou de aba ou seção |
+| confirmar / voltar | abriu ou escolheu / voltou ou fechou |
+| limite | não há mais nada naquela direção |
+| erro | a ação falhou |
+| abertura | uma vez, com a animação de entrada; para se a pessoa pular |
+
+- Em Ajustes: **Som do menu**, volume de 0 a 10 (começa em 4) e **Mudo**. Vale na hora e fica guardado em cada aparelho.
+- Só em resposta a uma ação da pessoa, nunca por atualização automática. Mouse passando por cima não faz som.
+- Com jogo rodando, o volume do jogo não muda; no menu L3+R3 os sons do menu valem. Janela do Desktop escondida: sem som.
+- O som sai em até 50 ms e nunca segura o quadro: arquivos já abertos na memória, tocados fora do desenho.
+- Sem saída de som ou com erro no som, o menu funciona igual.
+
 ## Menu dentro do jogo (L3+R3)
 
 Painel à esquerda (640 de 1920) com `carvao` a 74%, o jogo pausado visível atrás e um véu de 28% no resto. Capa, nome, "Pausado",

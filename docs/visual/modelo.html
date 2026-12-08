@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lume: modelo do visual novo</title>
 <!-- Modelo de referência (dados inventados). Grade de 1920x1080, a mesma do PS4 e do Bartop; ?43 mostra 1440x1080.
-     Setas movem, Enter confirma, Esc volta, Q/E trocam de aba, M abre o menu do jogo. #biblioteca #jogo #ajustes #abertura -->
+     Setas movem, Enter confirma, Esc volta, Q/E trocam de aba, som em Ajustes, M abre o menu do jogo. #biblioteca #jogo #ajustes #abertura -->
 <style>
 @font-face{font-family:Hind;font-weight:300;src:url(fontes/Hind-Light.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
 @font-face{font-family:Hind;font-weight:400;src:url(fontes/Hind-Regular.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
@@ -176,6 +176,14 @@ function ajusta(){const e=Math.min(innerWidth/L,innerHeight/1080);tv.style.trans
 // símbolos: posição em % da tela, tamanho e camada (0 longe, 1 perto)
 const formas={x:['M5 5 19 19M19 5 5 19','bx'],t:['M12 4 21 19H3Z','bt'],q:['M5 5H19V19H5Z','bq'],o:['M12 4a8 8 0 1 0 .01 0Z','bo']};
 [['t',3,20,120,1],['x',13,74,150,1],['o',27,11,84,0],['q',30,90,64,0],['x',47,15,58,0],['t',64,82,92,0],['q',70,12,124,1],['o',79,73,170,1],['x',90,24,96,0],['t',94,60,66,0],['q',4,50,60,0],['o',44,93,50,0]].forEach(([f,x,y,t,c],i)=>{const e=document.createElement('span'),[d,cor]=formas[f];e.style.cssText=`left:${x}%;top:${y}%;width:${t}px;height:${t}px;color:var(--${cor});--o:${c?.2:.12};--g:${c?1.5:2};--t:${11+i%5*2.3}s;--d:-${i*3.7}s;--x:${i%2?34:-34}px;--r1:${i%2?-14:10}deg;--r2:${i%2?16:-18}deg`;e.innerHTML=`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;$(c?'#perto':'#longe').append(e)});
+// sons do menu (docs/visual/sons): um por ação; segurando o botão, no máximo um a cada 70 ms
+const arquivos={mover:'sons/mover.wav',aba:'sons/aba.wav',confirmar:'sons/confirmar.wav',voltar:'sons/voltar.wav',limite:'sons/limite.wav',abertura:'sons/abertura.wav'};
+let volume=4,mudo=false,ac=null,ganho=null,ultimoSom=0;const bufs={};
+function ligaSom(){if(ac)return;ac=new AudioContext({latencyHint:'interactive'});ganho=ac.createGain();ganho.connect(ac.destination);ajustaSom();for(const[n,u]of Object.entries(arquivos))carrega(u).then(b=>ac.decodeAudioData(b)).then(b=>bufs[n]=b).catch(()=>{})}
+const carrega=u=>u.startsWith('data:')?Promise.resolve(Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0)).buffer):fetch(u).then(r=>r.arrayBuffer());
+function ajustaSom(){if(ganho)ganho.gain.value=mudo?0:(volume/10)**1.6;const e=$('#somValor');if(e)e.textContent=mudo?'Mudo':'◀  '+volume+' de 10  ▶'}
+function toca(n){ligaSom();const t=performance.now();if(mudo||!volume||!bufs[n]||(n==='mover'&&t-ultimoSom<70))return;ultimoSom=t;const f=ac.createBufferSource();f.buffer=bufs[n];f.connect(ganho);f.start()}
+addEventListener('pointerdown',ligaSom,{capture:true});
 // capas inventadas
 const jogos=[['Vale das Pipas','SNES','Jogado ontem',['#1f6f78','#f2b84b','#f4e9d0']],['Farol Azul','PS1','Jogado há 3 dias',['#22345c','#e9604a','#f1d9b0']],['Corrida do Cerrado','Nintendo 64','Jogado hoje',['#a33b1c','#f5a742','#2b1810']],['Ilha de Papel','Mega Drive','Ainda não jogado',['#3c6e47','#f0e2b6','#d9513c']],['Trilho Noturno','PS2','Jogado em novembro',['#2a2140','#8f6fd1','#f3c56b']],['Jardim Mecânico','Game Boy Advance','Jogado em outubro',['#556b2f','#d7c46a','#26301a']],['Maré Alta','Arcade','Ainda não jogado',['#0f5a6e','#7fd0c4','#f6efe0']],['Serra do Vento','PS1','Ainda não jogado',['#6b2f4a','#f0a35e','#f7e6cf']],['Bicho Solto','SNES','Jogado em setembro',['#8a5a12','#f3d27a','#3a2408']],['Lua de Lata','Game Boy','Ainda não jogado',['#27424a','#c9d6c2','#e2834a']],['Praça 9','Mega Drive','Jogado em agosto',['#7a1f2b','#f0b7a0','#2a0d12']]];
 const artes=[c=>`<circle cx="210" cy="130" r="64" fill="${c[1]}"/><path d="M0 330 90 230 180 320 300 190V400H0Z" fill="${c[2]}" opacity=".85"/><path d="m80 70 34 44-34 60-34-60Z" fill="${c[2]}"/>`,c=>`<path d="M120 330 134 120h32l14 210Z" fill="${c[2]}"/><path d="M134 120h32v-34h-32Z" fill="${c[1]}"/><path d="M166 100 300 50v100Z" fill="${c[1]}" opacity=".6"/><path d="M0 320q75-30 150 0t150 0v80H0Z" fill="${c[1]}" opacity=".5"/>`,c=>`<circle cx="150" cy="150" r="90" fill="${c[1]}"/><path d="M110 400 142 210h16l32 190Z" fill="${c[2]}"/><path d="M0 230h300v14H0Z" fill="${c[2]}"/>`];
@@ -191,8 +199,8 @@ $('#letras').innerHTML='#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(x=>x==='C'?'<
 document.querySelectorAll('[data-um]').forEach(g=>g.onclick=e=>{if(e.target.tagName==='BUTTON')[...g.children].forEach(b=>b.classList.toggle('on',b===e.target))});
 document.querySelectorAll('[data-liga]').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
 $('#abreFiltros').onclick=()=>$('#gaveta').classList.add('on');$('#fechaFiltros').onclick=()=>$('#gaveta').classList.remove('on');
-const linhas=[['Tela','Resolução e proporção'],['Controles','Parear e trocar botões'],['Emuladores','Opções de cada console'],['Catálogo e capas','Sincronizado com a sua conta'],['Conta','Perfil e aparelhos ligados'],['Atualizações','O Lume está em dia']];
-linhas.forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span>${b}</span>`;d.onclick=()=>{foco=i;pinta()};$('#linhas').append(d)});
+const linhas=[['Tela','Resolução e proporção'],['Som do menu',''],['Controles','Parear e trocar botões'],['Emuladores','Opções de cada console'],['Catálogo e capas','Sincronizado com a sua conta'],['Conta','Perfil e aparelhos ligados'],['Atualizações','O Lume está em dia']];
+linhas.forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span${a==='Som do menu'?' id="somValor"':''}>${b}</span>`;d.onclick=()=>{foco=i;if(a==='Som do menu'){mudo=!mudo;ajustaSom()}pinta();toca('confirmar')};$('#linhas').append(d)});
 const ic={play:'M8 5v14l11-7z',save:'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',load:'M4 7h6l2 2h8v10H4zM12 12v5m-2-2 2 2 2-2',pad:'M7 8h10a5 5 0 0 1 4 8c-2 2-4-2-6-2H9c-2 0-4 4-6 2a5 5 0 0 1 4-8M8 10v3M6.500 11.500h3M16 11.500h.01',tela:'M3 5h18v12H3zM9 21h6',cheat:'m12 3 2.500 6 6.500.5-5 4 1.500 6.500L12 16.500 6.500 20 8 13.500l-5-4L9.500 9z',re:'M5 12a7 7 0 1 0 2-5M5 4v4h4',sair:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9'};
 const itens=[['Continuar','play'],['Salvar','save','Espaço 1'],['Carregar','load','Espaço 1'],['Controle','pad'],['Imagem e som','tela'],['Trapaças','cheat'],['Reiniciar','re'],['Sair do jogo','sair']];
 itens.forEach(([n,i,v],k)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ic[i]}"/></svg>${n}${v?`<em>${v}</em>`:''}`;b.onclick=()=>{foco=k;pinta();if(k===0||k===7)mostra('biblioteca')};$('#itens').append(b)});
@@ -209,7 +217,8 @@ let fundo=0;function segue(){const semAnima=matchMedia('(prefers-reduced-motion:
   if(ultimo!==sel){const f=$('.ficha'),m=$('.mira');f.style.setProperty('--lado',(sel>ultimo?28:-28)+'px');for(const[e,c]of[[f,'troca'],[m,'brilha']]){e.classList.remove(c);e.offsetWidth;e.classList.add(c)}
     const a=document.querySelectorAll('.ambiente');fundo^=1;a[fundo].style.setProperty('--tom',jogos[sel][3][0]);a[fundo].classList.add('on');a[fundo^1].classList.remove('on');ultimo=sel}
   if(!andando&&pos!==sel){andando=true;antes=performance.now();requestAnimationFrame(quadro)}else if(!andando)desenha()}
-function pinta(){
+let antesFoco='';function somDoFoco(){const f=[tela,sel,foco,aba].join();if(antesFoco&&f!==antesFoco){const a=antesFoco.split(','),b=f.split(',');toca(a[0]!==b[0]?(b[0]==='jogo'?'confirmar':a[0]==='jogo'?'voltar':'aba'):a[3]!==b[3]?'aba':'mover')}antesFoco=f}
+function pinta(){somDoFoco();
   segue();
   tv.classList.toggle('calmo',tela!=='biblioteca');const anda=tela==='biblioteca'?sel-3:aba-2;$('#longe').style.transform=`translateX(${-anda*10}px)`;$('#perto').style.transform=`translateX(${-anda*24}px)`;
   const g=jogos[sel];$('#nome').textContent=g[0];$('#info').textContent=g[1]+', '+g[2].toLowerCase();$('#mini').innerHTML=arte(sel);$('#nomeJogo').textContent=g[0];
@@ -224,13 +233,14 @@ function cena(cv,px){const c=cv.getContext('2d');const r=(x,y,w,h,k)=>{c.fillSty
 cena($('#cena'),0);cena($('#previa'),30);
 const n=()=>tela==='ajustes'?linhas.length:itens.length;
 addEventListener('keydown',e=>{const k=e.key;if(k==='q')return vaiAba(aba-1);if(k==='e')return vaiAba(aba+1);if(k==='m')return mostra(tela==='jogo'?'biblioteca':'jogo');
-  if(tela==='biblioteca'){if(k==='ArrowRight')sel=Math.min(sel+1,jogos.length-1);if(k==='ArrowLeft')sel=Math.max(sel-1,0);if(k==='Enter'){e.preventDefault();return mostra('jogo')}}
+  if(tela==='ajustes'&&foco===1&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();if(k==='Enter')mudo=!mudo;else{mudo=false;volume=Math.max(0,Math.min(10,volume+(k==='ArrowRight'?1:-1)))}ajustaSom();return toca('mover')}
+  if(tela==='biblioteca'){if((k==='ArrowRight'&&sel===jogos.length-1)||(k==='ArrowLeft'&&!sel))return toca('limite');if(k==='ArrowRight')sel=Math.min(sel+1,jogos.length-1);if(k==='ArrowLeft')sel=Math.max(sel-1,0);if(k==='Enter'){e.preventDefault();return mostra('jogo')}}
   else if(tela==='loja'){const m={ArrowRight:1,ArrowLeft:-1,ArrowDown:col,ArrowUp:-col}[k];if(m&&foco+m>=0&&foco+m<col*2)foco+=m;if(k==='Escape')$('#gaveta').classList.remove('on')}
   else{if(k==='ArrowDown')foco=(foco+1)%n();if(k==='ArrowUp')foco=(foco+n()-1)%n();if(k==='Escape')return mostra('biblioteca');if(k==='Enter'&&tela==='jogo'){e.preventDefault();return document.querySelectorAll('.item')[foco].click()}}pinta()});
 document.querySelector('.ambiente').style.setProperty('--tom',jogos[sel][3][0]);
 const h=location.hash.slice(1);mostra(['jogo','ajustes','loja','filtros'].includes(h)?(h==='filtros'?'loja':h):'biblioteca');if(h==='filtros')$('#gaveta').classList.add('on');if(h==='jogo'){foco=1;pinta()}
 if(!h||h==='abertura'){tv.classList.add('ligando');setTimeout(()=>tv.classList.remove('ligando'),2100)}
-{const p=$(".pilula");p.style.transition="none";document.fonts.ready.then(()=>{pinta();requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.transition=""))})}
+{const p=$(".pilula");p.style.transition="none";ajustaSom();document.fonts.ready.then(()=>{pinta();requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.transition=""))})}
 </script>
 </body>
 </html>
