@@ -1,0 +1,59 @@
+# Visual do Lume (Desktop, PS4, Bartop e site)
+
+Aprovado pelo dono em 8/12/2026 ("gostei do visual"). O modelo é o [modelo.html](modelo.html), com jogos inventados:
+abra no navegador (setas, Enter, M = menu do jogo, Q/E = abas; `?43` = tela 4:3). Ele mostra o **estilo**; as funções
+são todas as que já existem. **Nenhuma função, filtro ou atalho pode sumir.**
+
+## Cores (as mesmas nos quatro; nenhuma cor solta fora do arquivo de tema)
+
+| Nome | Valor | Uso |
+|---|---|---|
+| carvao | `#0F0D0B` | fundo |
+| chapa / chapa2 | `#1B1815` / `#2A2520` | linha ou painel / item elevado ou em foco |
+| linha | `#3A332C` | divisória, quando for mesmo preciso |
+| texto / apoio | `#F6F0E8` / `#B5AA9D` | principal / secundário |
+| brasa | `#FF7A1F` | aba atual e ação principal; texto em cima: `#1C0D02` |
+| luz | `#FFC48A` | contorno do que está em foco |
+| ok / erro | `#86CF93` / `#FF7466` | situação |
+| X, círculo, quadrado, triângulo | `#7FB0FF` `#FF6B70` `#F094CF` `#4FD6A5` | símbolos dos botões, como no PlayStation |
+
+Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilho em texto.
+
+## Forma
+
+- Letra: Montserrat Regular e Bold (`ps4/tools/gen-assets/fonts`). Na TV (grade de 1080): nada abaixo de 24, salvo a coluna A–Z (20).
+  No Desktop: corpo 15-16 px, nunca abaixo de 12.
+- Margem na TV: 96 (72 em 4:3). Raios: capa 14-18, linha 16-20, botão em pílula.
+- O foco sempre tem duas pistas: contorno `luz` e tamanho (até 1,05).
+- Uma ação principal laranja por tela. O que é pouco usado vai para "Filtros", "Opções" (triângulo) ou Ajustes.
+- Textos curtos, em português simples.
+
+## Onde fica cada coisa
+
+| Aba | Reúne o que hoje está em |
+|---|---|
+| Jogos | Games, ROMs, Emuladores e Favoritos, com filtro por console; estante de capas e grade |
+| Loja | Loja (PKG, Compactados, ROMs), consoles, busca, A–Z; ordem, tipo, favoritos e seleção em "Filtros" |
+| Downloads | filas, baixados e histórico |
+| Comunidade | igual |
+| Ajustes | Configurações e, para o dono, Administração |
+| Aparelhos (Desktop, à direita) | FTP do PS4, Conectar PS4, Conectar Bartop |
+
+## Nada em cima de nada
+
+Barras, coluna A–Z, dicas de botões, avisos e teclado têm espaço reservado. Texto comprido termina em "…" e aparece inteiro
+no foco ou no detalhe. Conferir por medida (retângulos que se cruzam), não só no olho, em 16:9, 4:3 e nas janelas menores do Desktop.
+
+## Movimento e fluidez
+
+- Foco 160 ms, capas 260 ms, troca de tela 320 ms, sempre por tempo e nunca por contagem de quadros. Curva: rápida no começo, macia no fim.
+- O botão responde no mesmo quadro; um novo aperto interrompe a animação a partir de onde ela está.
+- Meta: 60 quadros por segundo, 16,6 ms no pior quadro da navegação, **medidos** no aparelho.
+- Desktop: animar só `transform` e `opacity`; sem `backdrop-filter`; capas decodificadas fora da tela principal.
+- PS4/Bartop (desenho pelo processador): brilho, cantos e capas reduzidas ficam prontos na memória; só a área que mudou é redesenhada.
+- Abertura: linha de luz, nome e capas subindo, até 1,5 s, pulável com qualquer botão, sem atrasar o carregamento.
+
+## Menu dentro do jogo (L3+R3)
+
+Painel à esquerda (640 de 1920) com `carvao` a 74%, o jogo pausado visível atrás e um véu de 28% no resto. Capa, nome, "Pausado",
+lista com ícones e a foto do save à direita em Salvar/Carregar. Todas as opções atuais continuam.
