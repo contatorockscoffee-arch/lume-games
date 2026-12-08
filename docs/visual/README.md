@@ -63,6 +63,14 @@ Nintendo 64, Master System) viram transparentes, sem mudar o desenho.
 **Emuladores no Desktop é tela cheia dentro do Lume** (modo emulação, como hoje): o menu de cima e o rodapé somem e fica "Sair do modo emulação";
 com um console aberto, "Consoles" volta um passo. O jogo abre em tela cheia. É diferente do Big Picture, que põe o aplicativo todo no modo TV.
 
+**Entrar e sair do modo emulação** (pedido do dono, 8/12/2026):
+- Entrar pergunta "Entrar no modo emulação?" (Entrar / Cancelar). No sim, o Lume descarrega o resto: grade e capas da Loja e de Jogos, Comunidade, Aparelhos,
+  fundo animado e consultas repetidas. Fica só o que o modo emulação usa.
+- Sair pergunta "Sair do modo emulação?" (Sair / Cancelar). No sim, o resto é carregado **antes** de aparecer, com a logo na tela enquanto isso: nunca tela vazia ou montando na frente da pessoa.
+- Voltar de um console para a lista de consoles, ou de um jogo para o console, não pergunta nada.
+- Downloads, envios e o save na nuvem continuam por trás; a pergunta de entrada avisa se houver algum em andamento. Texto digitado, filtros, seleção e posição das listas voltam como estavam.
+- O ganho é medido: memória e uso do processador antes, dentro e depois, e o tempo para sair.
+
 **Aparelhos são três ferramentas completas**, não só atalhos: FTP com dois painéis (enviar, baixar, criar, renomear, apagar, arrastar, fila); Conectar PS4
 e Conectar Bartop com a imagem ao vivo, controle, som, tela cheia e encerrar. A imagem do PS4 é uma janela própria do Windows: nada pode precisar aparecer por cima dela.
 
