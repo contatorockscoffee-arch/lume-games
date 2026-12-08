@@ -17,6 +17,21 @@ são todas as que já existem. **Nenhuma função, filtro ou atalho pode sumir.*
 | ok / erro | `#86CF93` / `#FF7466` | situação |
 | X, círculo, quadrado, triângulo | `#7FB0FF` `#FF6B70` `#F094CF` `#4FD6A5` | símbolos dos botões, como no PlayStation |
 
+### Temas: Escuro, Claro e Automático (pedido do dono, 8/12/2026)
+
+Em Ajustes > Tema; começa no Escuro, troca na hora e fica guardado em cada aparelho. Automático segue o Windows; no PS4 e no Bartop só há
+Escuro e Claro. O tema só troca valores (classe `.claro` no modelo): nenhuma tela tem desenho próprio por tema.
+
+| Claro | Valor |
+|---|---|
+| carvao (fundo) / chapa / linha | `#F3F1EE` / `#FFFFFF` / `#D8D2CA` |
+| texto / apoio | `#1B1714` / `#655B51` |
+| brasa / luz (foco) | `#FF7A1F` / `#D95300` |
+| X, círculo, quadrado, triângulo | `#2C69D6` `#CF333D` `#B23A8B` `#0B8259` |
+| ok / erro | `#207A37` / `#C22D20` |
+
+Contraste mínimo: texto 4,5:1; foco e símbolos 3:1. O menu dentro do jogo é escuro nos dois temas. Tudo é conferido nos dois.
+
 Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilho em texto.
 
 ## Forma
@@ -40,6 +55,20 @@ Sem azul/ciano/roxo de antes, sem linhas de TV, sem letra de máquina, sem brilh
 | Ajustes | Configurações e, para o dono, Administração |
 | Aparelhos (Desktop, à direita) | FTP do PS4, Conectar PS4, Conectar Bartop |
 
+## Logo e abertura
+
+Marca: um **L que termina num ponto de luz** ([lume-marca.svg](logo/lume-marca.svg)); ícone do aplicativo em [lume-icone.svg](logo/lume-icone.svg).
+Substitui a logo antiga em tudo: cabeçalho, login, ícone do Windows, ícone e fundo do PS4, Bartop ligando e site. O nome é só **Lume**.
+
+Abertura no ritmo de `sons/abertura.wav`: 0,30 s o ponto cai e pousa; até 0,75 s o L nasce dele; 0,80 s sai o nome; 1,40 s a logo some e uma onda
+de luz abre a tela; as capas sobem e só então o contorno acende. Cerca de 2 s; qualquer botão pula e corta o som; o carregamento corre junto.
+
+## Tudo no centro (cobrança do dono)
+
+Letra e ícone ficam no centro do botão, e ícone no centro do contorno: no máximo **1 px** fora, **medido**. Para a letra vale o centro da maiúscula, não
+o da caixa do texto. [conferir-centro.js](conferir-centro.js) faz a conta em qualquer página; no PS4/Bartop, medir nos pixels da imagem gerada.
+Roda nos testes, em todas as telas, tamanhos e temas. Botão novo sem essa conferência não está pronto.
+
 ## Nada em cima de nada
 
 Barras, coluna A–Z, dicas de botões, avisos e teclado têm espaço reservado. Texto comprido termina em "…" e aparece inteiro
@@ -56,7 +85,7 @@ no foco ou no detalhe. Conferir por medida (retângulos que se cruzam), não só
 - Meta: 60 quadros por segundo, 16,6 ms no pior quadro da navegação, **medidos** no aparelho.
 - Desktop: animar só `transform` e `opacity`; sem `backdrop-filter`; capas decodificadas fora da tela principal.
 - PS4/Bartop (desenho pelo processador): brilho, cantos e capas reduzidas ficam prontos na memória; só a área que mudou é redesenhada.
-- Abertura: linha de luz, nome e capas subindo, até 1,5 s, pulável com qualquer botão, sem atrasar o carregamento.
+- Abertura: ver "Logo e abertura".
 
 ## Símbolos flutuando no fundo (pedido do dono, 8/12/2026)
 

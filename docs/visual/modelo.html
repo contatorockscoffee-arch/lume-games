@@ -16,20 +16,28 @@
   --texto:#f6f0e8; --apoio:#b5aa9d; --brasa:#ff7a1f; --luz:#ffc48a; --sobre-brasa:#1c0d02;
   --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5;
   --ok:#86cf93; --erro:#ff7466;
+  --sombra-capa:#0f0d0b; --brilho:rgba(255,122,31,.42); --fundo-luz:.34; --simbolo:1;
   --rapido:160ms; --tela:320ms; --sai:cubic-bezier(.2,.8,.2,1);
 }
+/* tema claro: só troca os valores. O menu dentro do jogo fica escuro nos dois, para ler bem em cima de qualquer jogo */
+.claro{--carvao:#f3f1ee; --chapa:#ffffff; --chapa2:#ffffff; --linha:#d8d2ca; --texto:#1b1714; --apoio:#655b51; --luz:#d95300;
+  --bx:#2c69d6; --bo:#cf333d; --bq:#b23a8b; --bt:#0b8259; --ok:#207a37; --erro:#c22d20; --sombra-capa:#f3f1ee; --brilho:rgba(255,122,31,.5); --fundo-luz:.16; --simbolo:1.25}
+.claro #jogo{--carvao:#0f0d0b; --chapa:#1b1815; --chapa2:#2a2520; --texto:#f6f0e8; --apoio:#b5aa9d; --luz:#ffc48a; --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5}
+.claro .dicas b,.claro .grupo button.on,.claro .opcoes button:not(.on){background:#e6e1da}.claro #jogo .dicas b{background:var(--chapa2)}
+.claro .mP{fill:var(--brasa)}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;background:#000;overflow:hidden}
 body{font:400 28px/1.35 Hind,"Segoe UI",sans-serif;color:var(--texto)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
-#tv{--w:1920px;position:absolute;left:50%;top:50%;width:var(--w);height:1080px;transform-origin:0 0;overflow:hidden;background:var(--carvao)}
+#tv{--w:1920px;position:absolute;left:50%;top:50%;width:var(--w);height:1080px;transform-origin:0 0;overflow:hidden;background:var(--carvao);color:var(--texto)}
+#jogo{color:var(--texto)}
 #tv.q43{--w:1440px}
 /* luz do jogo escolhido no fundo */
-.ambiente{position:absolute;inset:0;background:radial-gradient(70% 80% at 50% 55%,var(--tom,#5a2a10) 0,transparent 100%);opacity:0;transition:opacity 520ms ease-out}.ambiente.on{opacity:.34}
+.ambiente{position:absolute;inset:0;background:radial-gradient(70% 80% at 50% 55%,var(--tom,#5a2a10) 0,transparent 100%);opacity:0;transition:opacity 520ms ease-out}.ambiente.on{opacity:var(--fundo-luz)}
 /* símbolos do controle flutuando no fundo: só transform; andam um pouco para o lado quando o foco muda */
 .flutua{position:absolute;inset:0;transition:transform 900ms var(--sai),opacity 600ms}
 .calmo .flutua{opacity:.3}
-.flutua span{position:absolute;opacity:var(--o);animation:boia var(--t) ease-in-out var(--d) infinite alternate}
+.flutua span{position:absolute;opacity:calc(var(--o)*var(--simbolo));animation:boia var(--t) ease-in-out var(--d) infinite alternate}
 .flutua svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:var(--g);stroke-linecap:round;stroke-linejoin:round}
 @keyframes boia{from{transform:translate(0,46px) rotate(var(--r1))}to{transform:translate(var(--x),-46px) rotate(var(--r2))}}
 .tela{position:absolute;inset:0;visibility:hidden;opacity:0;transform:translateY(18px);transition:opacity var(--tela) var(--sai),transform var(--tela) var(--sai),visibility 0s var(--tela)}
@@ -37,7 +45,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 /* cabeçalho */
 .topo{position:absolute;z-index:2;left:96px;right:96px;top:48px;height:64px;display:flex;align-items:center;gap:40px}
 .marca{font-weight:500;font-size:36px;display:flex;align-items:center;gap:16px}
-.marca i{width:14px;height:40px;border-radius:7px;background:var(--brasa)}
+.marca svg{width:38px;height:42px}.mL{fill:none;stroke:var(--brasa);stroke-width:22;stroke-linecap:round}.mP{fill:var(--luz)}
 .abas{position:relative;display:flex;gap:4px}
 .abas button{position:relative;height:60px;padding:0 28px;border-radius:30px;color:var(--apoio);white-space:nowrap;transition:color var(--rapido)}
 .abas button{display:inline-grid;align-content:center;justify-items:center}.abas button::after{content:attr(data-n);font-weight:500;height:0;overflow:hidden;visibility:hidden}
@@ -51,18 +59,18 @@ h1{position:absolute;left:96px;top:148px;font-weight:300;font-size:64px;line-hei
 .estante{position:absolute;left:0;right:0;top:250px;height:520px}
 .capa{position:absolute;left:50%;top:0;width:360px;height:480px;margin-left:-180px;border-radius:18px;will-change:transform}
 .capa .arte{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:var(--chapa)}
-.capa .arte::after{content:"";position:absolute;inset:0;background:var(--carvao);opacity:var(--sombra,0)}
+.capa .arte::after{content:"";position:absolute;inset:0;background:var(--sombra-capa);opacity:var(--sombra,0)}
 .capa .arte svg{width:100%;height:100%;display:block}
 .capa .chao{position:absolute;left:0;right:0;top:100%;margin-top:8px;height:64px;overflow:hidden;border-radius:18px;opacity:.28;-webkit-mask:linear-gradient(#000,transparent)}
 .capa .chao svg{width:100%;height:480px;transform:scaleY(-1);transform-origin:50% 50%;display:block;margin-top:0}
 /* o contorno anda colado na capa: apaga na que sai e acende na que chega. Um reflexo corre na borda a cada troca */
 .mira{position:absolute;left:50%;top:-10px;width:380px;height:500px;margin-left:-190px;border-radius:27px;pointer-events:none;z-index:200;transform-origin:50% 250px;will-change:transform,opacity}
-.mira::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 90px 6px rgba(255,122,31,.42)}
+.mira::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 90px 6px var(--brilho)}
 .mira i{position:absolute;inset:0;border-radius:inherit;border:5px solid var(--luz)}
 .mira u{position:absolute;inset:0;border-radius:inherit;border:5px solid #fff;opacity:0;-webkit-mask:linear-gradient(115deg,transparent 35%,#000 50%,transparent 65%) 0 0/300% 100% no-repeat}
 .mira.brilha u{animation:reflexo 620ms ease-out}
 @keyframes reflexo{0%{opacity:1;-webkit-mask-position:100% 0}80%{opacity:1}100%{opacity:0;-webkit-mask-position:0 0}}
-.ligando .mira{animation:surge 400ms 1500ms backwards}@keyframes surge{from{opacity:0}}
+.ligando .mira{animation:surge 300ms 2050ms backwards}@keyframes surge{from{opacity:0}}
 .ficha{position:absolute;left:0;right:0;top:812px;text-align:center}
 .ficha h2{font-weight:300;font-size:58px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 160px}
 .ficha.troca h2,.ficha.troca p{animation:texto 300ms 70ms var(--sai) backwards}
@@ -105,9 +113,9 @@ h1{position:absolute;left:96px;top:148px;font-weight:300;font-size:64px;line-hei
 .opcoes{display:flex;flex-wrap:wrap;gap:10px}.opcoes button{height:56px;padding:0 22px;border-radius:28px;background:var(--chapa2);font-size:24px}.opcoes button.on{background:var(--brasa);color:var(--sobre-brasa);font-weight:500}
 .gaveta .acao{position:absolute;left:56px;right:56px;bottom:56px;text-align:center}
 /* ajustes */
-.linhas{position:absolute;left:96px;right:96px;top:250px;display:grid;gap:12px}
+.linhas{position:absolute;left:96px;right:96px;top:250px;display:grid;gap:10px}
 .q43 .linhas{left:72px;right:72px}
-.linha{display:flex;align-items:center;gap:40px;height:92px;padding:0 36px;border-radius:20px;background:var(--chapa);transition:transform var(--rapido) var(--sai),background var(--rapido)}
+.linha{display:flex;align-items:center;gap:40px;height:80px;padding:0 36px;border-radius:20px;background:var(--chapa);transition:transform var(--rapido) var(--sai),background var(--rapido)}
 .linha strong{white-space:nowrap;font-weight:500}
 .linha span{margin-left:auto;color:var(--apoio);font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .linha.foco{background:var(--chapa2);outline:4px solid var(--luz);transform:scale(1.012)}
@@ -129,25 +137,42 @@ h1{position:absolute;left:96px;top:148px;font-weight:300;font-size:64px;line-hei
 .salvo canvas{width:100%;display:block;border-radius:18px;outline:4px solid var(--luz)}
 .salvo p{margin-top:20px;padding:12px 20px;border-radius:14px;background:rgba(15,13,11,.74)}
 #jogo .dicas{left:56px;right:auto;font-size:24px;gap:26px}
-/* abertura: um ponto de luz vira a linha de onde as capas sobem */
-#abertura{position:absolute;inset:0;z-index:5;background:var(--carvao);display:grid;place-items:center;pointer-events:none;visibility:hidden}
-#abertura div{position:absolute;left:50%;top:732px;height:6px;width:1400px;margin-left:-700px;border-radius:3px;background:var(--brasa);box-shadow:0 0 70px 8px rgba(255,122,31,.6)}
-#abertura b{font-weight:300;font-size:140px;line-height:1}
-.ligando #abertura{visibility:visible;animation:some 1500ms linear forwards}
-.ligando #abertura div{animation:risca 1100ms var(--sai) both}
-.ligando #abertura b{animation:nome 900ms 250ms var(--sai) both}
-.ligando .capa{animation:sobe 520ms calc(1050ms + var(--ordem)*45ms) var(--sai) backwards}
-@keyframes risca{from{transform:scaleX(.005)}}
-@keyframes nome{from{opacity:0;transform:translateY(60px)}}
-@keyframes some{0%,72%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+/* abertura (2 s, no ritmo de sons/abertura.wav): o ponto de luz cai (0,30 s), o L nasce dele (até 0,75 s),
+   o nome sai de trás da marca (0,80 s), uma onda de luz abre a tela (1,30 s) e as capas sobem. Qualquer botão pula. */
+#abertura{position:absolute;inset:0;z-index:5;background:var(--carvao);visibility:hidden;overflow:hidden}
+#abertura .cena{position:absolute;left:50%;top:50%;width:676px;height:220px;margin:-110px 0 0 -338px}
+#abertura svg{position:absolute;left:0;top:0;width:199px;height:220px;overflow:visible}
+#abertura .mL{stroke-dasharray:1 2;stroke-dashoffset:0}
+#abertura .nome{position:absolute;left:250px;top:0;height:280px;width:470px;overflow:hidden}
+#abertura b{display:block;font-weight:300;font-size:190px;line-height:220px;transform:translateY(43px)}
+#abertura u{position:absolute;left:169px;top:191px;width:120px;height:120px;margin:-60px;border-radius:60px;background:radial-gradient(circle,rgba(255,196,138,.9),rgba(255,122,31,.35) 45%,transparent 70%);opacity:0}
+.ligando #abertura{visibility:visible;animation:some 2100ms linear forwards}
+.ligando #abertura .cena>svg,.ligando #abertura .nome{animation:sai 240ms 1400ms ease-in forwards}
+.ligando #abertura .cena{animation:centro 520ms 760ms var(--sai) backwards}
+.ligando #abertura .mP{animation:cai 300ms cubic-bezier(.5,0,.9,.6) backwards,quica 240ms 300ms ease-out;transform-box:fill-box;transform-origin:50% 100%}
+.ligando #abertura .mL{animation:nasce 430ms 330ms cubic-bezier(.3,.1,.2,1) backwards}
+.ligando #abertura b{animation:nome 560ms 800ms var(--sai) backwards}
+.ligando #abertura .b1{animation:clarao 500ms 300ms ease-out}
+.ligando #abertura .b2{animation:onda 800ms 1300ms ease-in}
+.ligando .capa{animation:sobe 520ms calc(1640ms + var(--ordem)*45ms) var(--sai) backwards}
+@keyframes cai{from{transform:translateY(-320px) scale(.7,1.5);opacity:0}}
+@keyframes quica{0%{transform:scale(1.35,.65)}55%{transform:scale(.92,1.1) translateY(-5px)}100%{transform:none}}
+@keyframes nasce{0%{stroke-dashoffset:1.14;opacity:0}12%{opacity:1}}
+@keyframes centro{from{transform:translateX(238px)}}
+@keyframes nome{from{opacity:0;transform:translate(-150px,43px)}}
+@keyframes clarao{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(4)}}
+@keyframes onda{0%{opacity:0;transform:scale(1)}30%{opacity:.9}100%{opacity:0;transform:scale(30)}}
+@keyframes sai{to{opacity:0;transform:scale(1.06)}}
+@keyframes some{0%,77%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
 @keyframes sobe{from{opacity:0;translate:0 120px}}
+#comeca{position:absolute;inset:0;z-index:6;width:100%;background:var(--carvao);text-align:center;font-size:34px;color:var(--apoio)}#comeca[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <div id="tv">
   <div class="ambiente on"></div><div class="ambiente"></div><div class="flutua" id="longe"></div><div class="flutua" id="perto"></div>
-  <header class="topo"><div class="marca"><i></i>Lume</div><nav class="abas" id="abas"><span class="pilula"></span></nav><time class="hora">21:40</time></header>
+  <header class="topo"><div class="marca"><svg viewBox="16 6 75 83" aria-hidden="true"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17" pathLength="1"/><circle class="mP" cx="80" cy="78" r="11"/></svg>Lume</div><nav class="abas" id="abas"><span class="pilula"></span></nav><time class="hora">21:40</time></header>
   <section class="tela" id="biblioteca"><h1>Seus jogos</h1><div class="estante" id="estante"><div class="mira"><i></i><u></u></div></div>
     <div class="ficha"><h2 id="nome"></h2><p id="info"></p><button class="acao" id="jogar">Jogar</button></div>
     <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Jogar</span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Opções</span><span><b style="color:var(--bq)"><svg viewBox="0 0 24 24"><path d="M5 5H19V19H5Z"/></svg></b>Buscar</span></div></section>
@@ -166,7 +191,8 @@ h1{position:absolute;left:96px;top:148px;font-weight:300;font-size:64px;line-hei
     <aside class="painel"><div class="agora"><div class="mini" id="mini"></div><div><strong id="nomeJogo"></strong><small>Pausado</small></div></div><div id="itens"></div></aside>
     <div class="salvo" id="salvo"><canvas id="previa" width="480" height="270"></canvas><p>Espaço 1, salvo hoje às 21:12</p></div>
     <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Escolher</span><span><b style="color:var(--bo)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b>Voltar ao jogo</span></div></section>
-  <div id="abertura"><div></div><b>Lume</b></div>
+  <div id="abertura"><div class="cena"><u class="b2"></u><u class="b1"></u><svg viewBox="16 6 75 83" aria-hidden="true"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17" pathLength="1"/><circle class="mP" cx="80" cy="78" r="11"/></svg><div class="nome"><b>Lume</b></div></div></div>
+  <button id="comeca" data-sem-centro hidden>Clique para ver a abertura</button>
 </div>
 <script>
 const $=s=>document.querySelector(s),tv=$('#tv');
@@ -183,6 +209,9 @@ function ligaSom(){if(ac)return;ac=new AudioContext({latencyHint:'interactive'})
 const carrega=u=>u.startsWith('data:')?Promise.resolve(Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0)).buffer):fetch(u).then(r=>r.arrayBuffer());
 function ajustaSom(){if(ganho)ganho.gain.value=mudo?0:(volume/10)**1.6;const e=$('#somValor');if(e)e.textContent=mudo?'Mudo':'◀  '+volume+' de 10  ▶'}
 function toca(n){ligaSom();const t=performance.now();if(mudo||!volume||!bufs[n]||(n==='mover'&&t-ultimoSom<70))return;ultimoSom=t;const f=ac.createBufferSource();f.buffer=bufs[n];f.connect(ganho);f.start()}
+const temas=['Escuro','Claro','Automático'],claroDoSistema=matchMedia('(prefers-color-scheme:light)');let tema=location.search.includes('claro')?1:0;
+function ajustaTema(){tv.classList.toggle('claro',tema===1||(tema===2&&claroDoSistema.matches));const e=$('#temaValor');if(e)e.textContent='◀  '+temas[tema]+'  ▶'}claroDoSistema.onchange=ajustaTema;
+function trocaTema(d){tema=(tema+d+3)%3;ajustaTema()}
 addEventListener('pointerdown',ligaSom,{capture:true});
 // capas inventadas
 const jogos=[['Vale das Pipas','SNES','Jogado ontem',['#1f6f78','#f2b84b','#f4e9d0']],['Farol Azul','PS1','Jogado há 3 dias',['#22345c','#e9604a','#f1d9b0']],['Corrida do Cerrado','Nintendo 64','Jogado hoje',['#a33b1c','#f5a742','#2b1810']],['Ilha de Papel','Mega Drive','Ainda não jogado',['#3c6e47','#f0e2b6','#d9513c']],['Trilho Noturno','PS2','Jogado em novembro',['#2a2140','#8f6fd1','#f3c56b']],['Jardim Mecânico','Game Boy Advance','Jogado em outubro',['#556b2f','#d7c46a','#26301a']],['Maré Alta','Arcade','Ainda não jogado',['#0f5a6e','#7fd0c4','#f6efe0']],['Serra do Vento','PS1','Ainda não jogado',['#6b2f4a','#f0a35e','#f7e6cf']],['Bicho Solto','SNES','Jogado em setembro',['#8a5a12','#f3d27a','#3a2408']],['Lua de Lata','Game Boy','Ainda não jogado',['#27424a','#c9d6c2','#e2834a']],['Praça 9','Mega Drive','Jogado em agosto',['#7a1f2b','#f0b7a0','#2a0d12']]];
@@ -199,9 +228,9 @@ $('#letras').innerHTML='#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(x=>x==='C'?'<
 document.querySelectorAll('[data-um]').forEach(g=>g.onclick=e=>{if(e.target.tagName==='BUTTON')[...g.children].forEach(b=>b.classList.toggle('on',b===e.target))});
 document.querySelectorAll('[data-liga]').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
 $('#abreFiltros').onclick=()=>$('#gaveta').classList.add('on');$('#fechaFiltros').onclick=()=>$('#gaveta').classList.remove('on');
-const linhas=[['Tela','Resolução e proporção'],['Som do menu',''],['Controles','Parear e trocar botões'],['Emuladores','Opções de cada console'],['Catálogo e capas','Sincronizado com a sua conta'],['Conta','Perfil e aparelhos ligados'],['Atualizações','O Lume está em dia']];
-linhas.forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span${a==='Som do menu'?' id="somValor"':''}>${b}</span>`;d.onclick=()=>{foco=i;if(a==='Som do menu'){mudo=!mudo;ajustaSom()}pinta();toca('confirmar')};$('#linhas').append(d)});
-const ic={play:'M8 5v14l11-7z',save:'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',load:'M4 7h6l2 2h8v10H4zM12 12v5m-2-2 2 2 2-2',pad:'M7 8h10a5 5 0 0 1 4 8c-2 2-4-2-6-2H9c-2 0-4 4-6 2a5 5 0 0 1 4-8M8 10v3M6.500 11.500h3M16 11.500h.01',tela:'M3 5h18v12H3zM9 21h6',cheat:'m12 3 2.500 6 6.500.5-5 4 1.500 6.500L12 16.500 6.500 20 8 13.500l-5-4L9.500 9z',re:'M5 12a7 7 0 1 0 2-5M5 4v4h4',sair:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9'};
+const linhas=[['Tema',''],['Tela','Resolução e proporção'],['Som do menu',''],['Controles','Parear e trocar botões'],['Emuladores','Opções de cada console'],['Catálogo e capas','Sincronizado com a sua conta'],['Conta','Perfil e aparelhos ligados'],['Atualizações','O Lume está em dia']];
+linhas.forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span${a==='Som do menu'?' id="somValor"':a==='Tema'?' id="temaValor"':''}>${b}</span>`;d.onclick=()=>{foco=i;if(a==='Tema')trocaTema(1);if(a==='Som do menu'){mudo=!mudo;ajustaSom()}pinta();toca('confirmar')};$('#linhas').append(d)});
+const ic={play:'M6.500 5v14l11-7z',save:'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',load:'M4 5.500h6l2 2h8v11H4zM12 10.500v5m-2-2 2 2 2-2',pad:'M7 8h10a5 5 0 0 1 4 8c-2 2-4-2-6-2H9c-2 0-4 4-6 2a5 5 0 0 1 4-8M8 10v3M6.500 11.500h3M16 11.500h.01',tela:'M3 4h18v12H3zM9 20h6',cheat:'m12 3.500 2.500 6 6.500.5-5 4 1.500 6.500L12 17 6.500 20.500 8 14l-5-4L9.500 9.500z',re:'M5 12.200a7 7 0 1 0 2-5M5 4.200v4h4',sair:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9'};
 const itens=[['Continuar','play'],['Salvar','save','Espaço 1'],['Carregar','load','Espaço 1'],['Controle','pad'],['Imagem e som','tela'],['Trapaças','cheat'],['Reiniciar','re'],['Sair do jogo','sair']];
 itens.forEach(([n,i,v],k)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ic[i]}"/></svg>${n}${v?`<em>${v}</em>`:''}`;b.onclick=()=>{foco=k;pinta();if(k===0||k===7)mostra('biblioteca')};$('#itens').append(b)});
 // Movimento da estante: a posição persegue o jogo escolhido. Como parte sempre de onde está, apertar rápido ou segurar
@@ -232,15 +261,18 @@ $('#jogar').onclick=()=>mostra('jogo');
 function cena(cv,px){const c=cv.getContext('2d');const r=(x,y,w,h,k)=>{c.fillStyle=k;c.fillRect(x,y,w,h)};r(0,0,480,270,'#79c2e0');r(0,120,480,60,'#b9dfe0');for(let i=0;i<9;i++){c.fillStyle=i%2?'#4f9a63':'#3f8555';c.beginPath();c.arc(i*64-px%64,205,58,0,7);c.fill()}r(0,200,480,70,'#c98645');r(0,200,480,10,'#6fb04c');for(let i=0;i<5;i++)r(210+i*44,150-(i%2)*14,16,16,'#f7c843');r(150,168,20,32,'#d8452e');r(153,158,14,12,'#f3cfa4');r(330,172,34,28,'#7a4a2a')}
 cena($('#cena'),0);cena($('#previa'),30);
 const n=()=>tela==='ajustes'?linhas.length:itens.length;
-addEventListener('keydown',e=>{const k=e.key;if(k==='q')return vaiAba(aba-1);if(k==='e')return vaiAba(aba+1);if(k==='m')return mostra(tela==='jogo'?'biblioteca':'jogo');
-  if(tela==='ajustes'&&foco===1&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();if(k==='Enter')mudo=!mudo;else{mudo=false;volume=Math.max(0,Math.min(10,volume+(k==='ArrowRight'?1:-1)))}ajustaSom();return toca('mover')}
+addEventListener('keydown',e=>{const k=e.key;if(!$('#comeca').hidden){if(k==='Enter'||k===' '){e.preventDefault();$('#comeca').click()}return}if(tv.classList.contains('ligando')){clearTimeout(fimAbertura);tv.classList.remove('ligando');return}if(k==='l')return abre();if(k==='q')return vaiAba(aba-1);if(k==='e')return vaiAba(aba+1);if(k==='m')return mostra(tela==='jogo'?'biblioteca':'jogo');
+  if(tela==='ajustes'&&foco===0&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();trocaTema(k==='ArrowLeft'?-1:1);return toca('mover')}
+  if(tela==='ajustes'&&foco===2&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();if(k==='Enter')mudo=!mudo;else{mudo=false;volume=Math.max(0,Math.min(10,volume+(k==='ArrowRight'?1:-1)))}ajustaSom();return toca('mover')}
   if(tela==='biblioteca'){if((k==='ArrowRight'&&sel===jogos.length-1)||(k==='ArrowLeft'&&!sel))return toca('limite');if(k==='ArrowRight')sel=Math.min(sel+1,jogos.length-1);if(k==='ArrowLeft')sel=Math.max(sel-1,0);if(k==='Enter'){e.preventDefault();return mostra('jogo')}}
   else if(tela==='loja'){const m={ArrowRight:1,ArrowLeft:-1,ArrowDown:col,ArrowUp:-col}[k];if(m&&foco+m>=0&&foco+m<col*2)foco+=m;if(k==='Escape')$('#gaveta').classList.remove('on')}
   else{if(k==='ArrowDown')foco=(foco+1)%n();if(k==='ArrowUp')foco=(foco+n()-1)%n();if(k==='Escape')return mostra('biblioteca');if(k==='Enter'&&tela==='jogo'){e.preventDefault();return document.querySelectorAll('.item')[foco].click()}}pinta()});
 document.querySelector('.ambiente').style.setProperty('--tom',jogos[sel][3][0]);
 const h=location.hash.slice(1);mostra(['jogo','ajustes','loja','filtros'].includes(h)?(h==='filtros'?'loja':h):'biblioteca');if(h==='filtros')$('#gaveta').classList.add('on');if(h==='jogo'){foco=1;pinta()}
-if(!h||h==='abertura'){tv.classList.add('ligando');setTimeout(()=>tv.classList.remove('ligando'),2100)}
-{const p=$(".pilula");p.style.transition="none";ajustaSom();document.fonts.ready.then(()=>{pinta();requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.transition=""))})}
+// o navegador só libera som depois de um clique; nos aplicativos a abertura toca sozinha
+let fimAbertura;function abre(){clearTimeout(fimAbertura);tv.classList.remove('ligando');tv.offsetWidth;ligaSom();const z=()=>{tv.classList.add('ligando');toca('abertura');fimAbertura=setTimeout(()=>tv.classList.remove('ligando'),2700)};bufs.abertura?z():setTimeout(z,250)}
+if(!h||h==='abertura'){const b=$('#comeca');b.hidden=false;b.onclick=()=>{b.hidden=true;abre()}}
+{const p=$(".pilula");p.style.transition="none";ajustaSom();ajustaTema();document.fonts.ready.then(()=>{pinta();requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.transition=""))})}
 </script>
 </body>
 </html>
