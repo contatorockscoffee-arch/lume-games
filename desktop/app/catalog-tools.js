@@ -125,6 +125,26 @@ settingsDialog.addEventListener('close',()=>{
   if(previousKey!==preferences.gamesKey)refreshMetadata();
 });
 
+async function refreshDownloadOption(item,file){
+  if(!item||!file||typeof synchronizeSource!=='function')return {item,file};
+  const source=sources?.get?.(item.sourceId);
+  if(!source)return {item,file};
+  try{
+    await synchronizeSource(item.sourceId,source.type||'auto',{deferRender:true});
+    const candidates=state.items.filter(candidate=>
+      sourceId(candidate)===item.sourceId &&
+      ((item.serial&&candidate.serial===item.serial)||
+       String(candidate.title||'').toLowerCase()===String(item.title||'').toLowerCase()));
+    const fresh=candidates[0];
+    if(!fresh)return {item,file};
+    const freshFile=(fresh.files||[]).find(candidate=>candidate.name===file.name)||
+      (fresh.files||[]).find(candidate=>candidate.url===file.url)||
+      (fresh.files||[])[0];
+    return freshFile?{item:fresh,file:freshFile}:{item,file};
+  }catch{
+    return {item,file};
+  }
+}
 const downloadOne=downloadDesktop;
 downloadDesktop=async function(item,file){
   // 2.9.7: a caixa "Extrair ao terminar o download" do painel (compactados-ui.js) decide; sem ela, a preferência.
