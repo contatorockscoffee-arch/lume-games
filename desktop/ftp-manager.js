@@ -7,7 +7,20 @@ const fs=require('node:fs');
 const fsp=fs.promises;
 const os=require('node:os');
 const {randomUUID}=require('node:crypto');
-const {remotePath,remoteName}=require('./ftp-explorer');
+
+function remotePath(input){
+  if(typeof input!=='string'||!input.startsWith('/')||/[\u0000-\u001f\\]/.test(input)){
+    throw new Error('Informe um caminho absoluto do PS4, como /data/pkg.');
+  }
+  return path.posix.normalize(input).replace(/\/+$/,'')||'/';
+}
+
+function remoteName(input){
+  if(typeof input!=='string'||!input.trim()||input==='.'||input==='..'||/[/\\\u0000-\u001f]/.test(input)){
+    throw new Error('Informe um nome válido sem barras.');
+  }
+  return input;
+}
 
 const localName=input=>{
   if(typeof input!=='string'||!input.trim()||/[<>:"/\\|?*\u0000-\u001f]/.test(input)||input==='.'||input==='..')throw new Error('Nome inválido para o Windows.');
@@ -77,11 +90,18 @@ function registerFtpManager({ipcMain,shell,app,connect,send}){
     const dir=remotePath(folder);
     return {folder:dir,parent:dir==='/'?null:path.posix.dirname(dir),entries:entriesFrom(await client.list(dir))};
   }));
-  ipcMain.handle('ftpm-remote-edit',(_e,{config,folder,action,name,nextName})=>withClient(config,async client=>{
+  ipcMain.handle('ftpm-remote-edit',(_e,{config,folder,action,name,nextName,destination})=>withClient(config,async client=>{
     const dir=remotePath(folder);
     if(action==='mkdir'){await client.send('MKD '+path.posix.join(dir,remoteName(name)));return {ok:true}}
     const target=path.posix.join(dir,remoteName(name));
     if(action==='rename'){await client.rename(target,path.posix.join(dir,remoteName(nextName)));return {ok:true}}
+    if(action==='move'){                                                              // nunca por cima de outro nem para dentro de si
+      const outra=remotePath(destination),novo=path.posix.join(outra,remoteName(name));
+      if(novo===target)return {ok:true};
+      if(outra===target||outra.startsWith(target+'/'))throw new Error('Escolha uma pasta fora do próprio item.');
+      if(entriesFrom(await client.list(outra)).some(e=>e.name===name))throw new Error('Já existe um item com esse nome no destino.');
+      await client.rename(target,novo);return {ok:true};
+    }
     if(action==='delete-file'){await client.remove(target);return {ok:true}}
     if(action==='delete-folder'){await client.removeDir(target);return {ok:true}}   // apaga a pasta e o que tem dentro
     throw new Error('Operação desconhecida.');

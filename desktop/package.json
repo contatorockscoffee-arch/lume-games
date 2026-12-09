@@ -61,7 +61,7 @@
       "emu-setup.js",
       "retro-preload.js",
       "cloud-sync.js",
-      "ftp-explorer.js",
+      "aparencia.js",
       "ftp-manager.js",
       "extract.js",
       "wiki-metadata.js",

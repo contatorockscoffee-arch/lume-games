@@ -1,4 +1,3 @@
-const settingsDialog=$('#settingsDialog');
 const metadataDialog=$('#metadataDialog');
 const settingsKey='meu-acervo-settings';
 let preferences={};
@@ -27,7 +26,7 @@ function hasMultipart(item){
   return (item.files||[]).some(file=>/\.part\d+\.rar$|\.(?:7z|zip)\.\d{3,}$|\.r\d{2,}$/i.test(file.name));
 }
 
-const category=$('#catalogCategory'), order=$('#catalogOrder'), multipart=$('#multipartOnly');
+const multipart=$('#multipartOnly');
 filteredItems=function(){
   const terms=normalizeSearch(state.query).split(/\s+/).filter(Boolean);
   const items=state.items.filter(item=>{
@@ -37,17 +36,12 @@ filteredItems=function(){
     return (state.filter==='todos'||(state.filter==='loja'?item.type!=='filmes':item.type===state.filter)) &&
       (!multipart.checked||hasMultipart(item)) && terms.every(word=>searchable.includes(word));
   });
-  const compare=(a,b)=>titleCollator.compare(a.title,b.title);
-  if(order.value==='az')items.sort(compare);
-  if(order.value==='za')items.sort((a,b)=>compare(b,a));
-  if(order.value==='size')items.sort((a,b)=>b.totalSize-a.totalSize);
-  return items;
+  return items;                                      // a ordem é da Loja (shell.js)
 };
 
 const renderCatalog=render;
 render=function(){
   renderCatalog();
-  category.value=state.filter;
   $('#noResults').hidden=!state.items.length||el.grid.childElementCount>0;
   document.body.classList.toggle('has-catalog',state.items.length>0);
   const itemsById=new Map(state.items.map(item=>[item.id,item]));
@@ -62,21 +56,13 @@ function ensureCover(image,item){
   if(!item.cover||(image.complete&&!image.naturalWidth))image.src=fallback();
 }
 
-category.addEventListener('change',()=>{
-  state.filter=category.value;
-  render();
-});
-for(const control of [order,multipart])control.addEventListener('change',()=>render());
-$('#searchToggle').addEventListener('click',event=>{
-  event.stopImmediatePropagation();
-  el.search.focus();
-},true);
+multipart.addEventListener('change',()=>render());
 
 $('#autoExtract').checked=preferences.autoExtract!==false;
 $('#gamesKey').value=preferences.gamesKey||'';
 function renderDownloadFolder(){
   const node=$('#downloadFolderPath');
-  if(node)node.textContent=preferences.downloadDirectory||'Nenhuma pasta definida — será usada a pasta Downloads do Windows.';
+  if(node)node.textContent=preferences.downloadDirectory||'Pasta padrão do Lume';
 }
 renderDownloadFolder();
 $('#chooseDownloadFolder').onclick=async()=>{
@@ -91,10 +77,9 @@ $('#clearDownloadFolder').onclick=()=>{
   delete preferences.downloadDirectory;
   savePreferences();
   renderDownloadFolder();
-  showToast('A pasta Downloads do Windows será usada.');
+  showToast('Os downloads voltam para a pasta padrão.');
 };
-$('#openSettings').onclick=()=>settingsDialog.showModal();
-async function refreshArchiveAuth(){try{const state=await window.desktop.archiveAuthStatus();$('#archiveAuthStatus').textContent=state.authenticated?'Sessão do Archive ativa neste computador.':'Sessão do Archive não detectada.'}catch{$('#archiveAuthStatus').textContent='Não foi possível verificar a sessão.'}}
+async function refreshArchiveAuth(){try{const state=await window.desktop.archiveAuthStatus();$('#archiveAuthStatus').textContent=state.authenticated?'Conectado ao Internet Archive.':'Você ainda não entrou no Internet Archive.'}catch{$('#archiveAuthStatus').textContent='Não foi possível verificar a sessão.'}}
 async function entrarNoArchive(){
   await window.desktop.archiveLogin();
   await refreshArchiveAuth();
@@ -114,15 +99,12 @@ async function entrarNoArchive(){
 }
 $('#archiveLogin').onclick=entrarNoArchive;
 $('#archiveLogout').onclick=async()=>{await window.desktop.archiveLogout();refreshArchiveAuth()};
-settingsDialog.addEventListener('focusin',refreshArchiveAuth);   // Configurações é uma página: o evento 'open' nunca acontecia
 refreshArchiveAuth();
-settingsDialog.addEventListener('close',()=>{
-  const previousKey=preferences.gamesKey;
-  preferences.autoExtract=$('#autoExtract').checked;
-  preferences.gamesKey=$('#gamesKey').value.trim();
-  renderDownloadFolder();
-  savePreferences();
-  if(previousKey!==preferences.gamesKey)refreshMetadata();
+// Os dois valem na hora em que mudam (antes só ao fechar uma janela que não abre mais, e nunca eram guardados).
+$('#autoExtract').addEventListener('change',event=>{preferences.autoExtract=event.target.checked;savePreferences()});
+$('#gamesKey').addEventListener('change',event=>{
+  const chave=event.target.value.trim();if(chave===(preferences.gamesKey||''))return;
+  preferences.gamesKey=chave;savePreferences();refreshMetadata();
 });
 
 const downloadOne=downloadDesktop;
@@ -139,7 +121,7 @@ downloadDesktop=async function(item,file){
   }catch(error){showToast(error.message);return}
   if(!names)return downloadOne(item,file);
   if(!await allowRepeatDownload(item))return;
-  if(!startTransfer('Baixando e extraindo '+item.title,undefined,{item,file}))return;
+  if(!startTransfer(item.title,'Preparando para baixar e extrair…',{item,file}))return;
   try{
     const urls=item.sourceId?names.map(name=>fileUrl(item,item.files.find(file=>file.name===name))):undefined;
     const result=await window.desktop.downloadExtract(item.archiveId||item.id,names,urls,{directory:preferences.downloadDirectory});
@@ -149,42 +131,24 @@ downloadDesktop=async function(item,file){
   }catch(error){failTransfer(error)}
 };
 
-const extractedActions=$('#extractedActions');
-let extractedPath='';
 let extractedItem=null;
 function showExtractedResult(path,item=null){
-  extractedPath=path;
   extractedItem=item;
-  finishTransfer('Extração concluída. Arquivos salvos em '+path);
-  extractedActions.hidden=false;
+  finishTransfer('Pronto. Extraído em '+path);
+  if(envio)envio.enviarExtraidos=enviarExtraidos;
+  renderDesktopQueue();
 }
-
-$('#sendExtracted').onclick=async()=>{
+async function enviarExtraidos(){
   const config=loadFtp();
-  if(!config.host){
-    populateFtp();
-    ftpDialog.showModal();
-    setFtpStatus('Configure o endereço do PS4 e salve. Depois selecione Enviar ao PS4.',false);
-    return;
-  }
-  if(!startTransfer('Enviar arquivos extraídos','Escolha arquivos dentro da pasta extraída.',{item:extractedItem,local:true}))return;
+  if(!config.host){window.lumeNav.show('ftp');showToast('Informe o IP do PS4 e clique em Conectar. Depois volte em Downloads e envie.');return}
+  const antes=envio;
+  if(!startTransfer(extractedItem?.title||'Arquivos extraídos','Escolha os arquivos da pasta extraída',{item:extractedItem,local:true,refazer:enviarExtraidos}))return;
   try{
     const result=await window.desktop.sendExtracted(config);
-    if(result.canceled){
-      cancelTransfer();
-      $('#transferCard').hidden=false;
-      $('#transferTitle').textContent='Arquivos extraídos';
-      $('#transferPhase').textContent=extractedPath;
-      setTransferProgress(100,'','Extração concluída');
-    }else{
-      finishTransfer(result.count+' arquivo(s) enviado(s) a '+result.remotePath+'.');
-    }
+    if(result.canceled){cancelTransfer();envio=antes;renderDesktopQueue()}
+    else{finishTransfer(result.count+(result.count===1?' arquivo enviado a ':' arquivos enviados a ')+result.remotePath);if(envio)envio.enviarExtraidos=enviarExtraidos;renderDesktopQueue()}
   }catch(error){failTransfer(error)}
-  finally{
-    extractedActions.hidden=false;
-    renderDownloadHistory();
-  }
-};
+}
 
 const showItemDetails=openDetails;
 const officialPsnes={
@@ -211,9 +175,8 @@ function officialDownloadButton(item,mode){
 function offerOfficialDownload(item,file,error,mode){
   const alternative=officialPackage(item);
   if(!alternative||file.url===alternative.url||!/HTTP (?:403|404|410)\b/.test(error.message))return;
-  const target=$('#downloadRecovery');
-  target.replaceChildren(officialDownloadButton(item,mode));
-  target.hidden=false;
+  if(envio)envio.oficial=[mode==='ps4'?'Enviar a versão oficial':'Baixar a versão oficial',()=>mode==='ps4'?sendDesktop(item,alternative):downloadDesktop(item,alternative)];
+  renderDesktopQueue();
 }
 
 openDetails=function(id){
@@ -414,7 +377,7 @@ function textoCapasConfig(dono){
   if(intro)intro.innerHTML=dono
     ?'<strong>Modo dono.</strong> Em <strong>Capas</strong> o Lume busca em camadas: PlayStation Store pelo código CUSA, depois libretro-thumbnails, depois Wikipédia; sem nada, gera uma capa. Você também escolhe à mão. O pacote que vai no desktop e no PS4 é refeito pelo workflow <em>Capas - atualizar pacote</em> no GitHub (toda segunda ou na hora).'
     :'As capas vêm prontas no <strong>pacote de capas do Lume</strong>, que é atualizado junto com o app. Este PC não busca capas na internet.';
-  if(botao){botao.textContent='Abrir Capas (modo dono)';botao.hidden=!dono}
+  if(botao)botao.hidden=!dono;
   if(chave)chave.hidden=!dono;
   if(stats)stats.hidden=!dono;
 }

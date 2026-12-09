@@ -75,7 +75,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
     assert.ok(/data-page="slots"/.test(html)&&/id="slotsList"/.test(html),'menu tem a lista de espaços');
     const els=new Map();
     const el=key=>{if(els.has(key))return els.get(key);
-      const e={key,dataset:{},style:{},hidden:false,innerHTML:'',textContent:'',classList:{add(){},remove(){}},focus(){doc.activeElement=e},addEventListener(){},append(){},querySelectorAll:()=>[],querySelector:()=>null,closest:()=>null};
+      const e={key,dataset:{},style:{},hidden:false,innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},focus(){doc.activeElement=e},addEventListener(){},append(){},querySelectorAll:()=>[],querySelector:()=>null,closest:()=>null};
       els.set(key,e);return e};
     const pages=['main','video','controls','slots','buttons'].map(p=>{const e=el('page:'+p);e.dataset.page=p;return e});
     el('#menu').querySelectorAll=sel=>sel==='.menu-page'?pages:[];
@@ -90,6 +90,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
       buttonsGet:async()=>null,buttonsSet:async d=>d,listStates:async()=>stored,
       readState:async slot=>{reads.push(slot);return slot===3?new Uint8Array([3,3]):null},writeState:async(data,slot,thumb)=>{writes.push({data,slot,thumb});return true},
       readSram:async()=>null,writeSram:async()=>true,exit:async()=>true,setFullscreen:async()=>true,setVideo:async()=>({}),onFlush(){}};
+    win.getComputedStyle=()=>({getPropertyValue:()=>'#000'});   // cores vêm de tema.css
     vm.createContext(win);
     for(const f of ['botoes.js','estados.js','player.js'])vm.runInContext(fs.readFileSync(path.join(APP,'retro',f),'utf8'),win,{filename:f});
     for(let i=0;i<20&&!win.EJS_onGameStart;i++)await tick();

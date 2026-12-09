@@ -35,7 +35,7 @@ function registerRetroScheme(protocol){
     {scheme:'lume-capa',privileges:{standard:true,secure:true}}]);   // capas-guardadas.js (o Electron só aceita uma chamada desta)
 }
 
-function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow,onGameClosed=()=>{},packageCover=()=>'',packageOnly=()=>false,libraryRoot:libraryRootProvider=()=>path.join(app.getPath('documents'),'Lume','roms')}){
+function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow,onGameClosed=()=>{},som=()=>({volume:4,mudo:false}),packageCover=()=>'',packageOnly=()=>false,libraryRoot:libraryRootProvider=()=>path.join(app.getPath('documents'),'Lume','roms')}){
   const root=path.join(__dirname,'app','retro');
   const dataDir=()=>path.join(app.getPath('userData'),'retro');
   const configFile=()=>path.join(dataDir(),'config.json');
@@ -347,7 +347,7 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
       if(!game.bios&&c.bios.required)throw new Error(c.name+' precisa da BIOS do próprio console ('+c.bios.files.join(' ou ')+'). Copie o arquivo para a pasta "'+c.id+'" (ou "'+c.id+'\\bios"). O Lume não baixa BIOS.');
     }
     const win=new BrowserWindow({
-      fullscreen:true,backgroundColor:'#000000',title:game.title+' — Lume Homebrew',autoHideMenuBar:true,
+      fullscreen:true,backgroundColor:'black',title:game.title+' — Lume',autoHideMenuBar:true,
       icon:path.join(__dirname,'app','lume.png'),
       webPreferences:{preload:path.join(__dirname,'retro-preload.js'),partition:'persist:lume-retro',
         contextIsolation:true,nodeIntegration:false,sandbox:true,autoplayPolicy:'no-user-gesture-required',backgroundThrottling:false}
@@ -438,8 +438,13 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
   }
   // O que falta para o console funcionar (BIOS do PS2/Xbox, firmware do PS3).
   async function consoleReady(consoleId){
-    const c=byId[consoleId];if(c?.kind!=='external')return {ok:true};
+    const c=byId[consoleId];if(!c)return {ok:true};
     await loadConfig();
+    if(c.kind!=='external'){                                   // núcleo do Lume que só funciona com a BIOS do console
+      if(!c.bios?.required)return {ok:true};
+      for(const name of c.bios.files)for(const dir of [c.id,path.join(c.id,'bios')])try{await fsp.access(path.join(config.romRoot,dir,name));return {ok:true}}catch{}
+      return {ok:false,need:'bios'};
+    }
     const data=c.emulator.bundled?emulatorData(c.emulator.bundled.dir):'';
     return readiness(consoleId,{romRoot:config.romRoot,data});
   }
@@ -619,8 +624,14 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
         romUrl:SCHEME+'://rom/'+game.id+'/'+encodeURIComponent(game.file),
         biosUrl:game.bios?SCHEME+'://bios/'+game.id+'/'+encodeURIComponent(path.basename(game.bios)):'',
         gameNumber:parseInt(game.id.slice(0,7),16),hasState:Boolean(await readOptional(savePath(game,'state'))),
-        video:videoFor(game.console),videoSupport:videoSupport(c),hasBios:Boolean(game.bios)
+        video:videoFor(game.console),videoSupport:videoSupport(c),hasBios:Boolean(game.bios),som:som()
       };
+    });
+    // A capa para o menu do jogo. A do pacote é um arquivo do PC, que a janela do jogo não enxerga: vai como data:.
+    ipcMain.handle('retro-player-cover',async event=>{
+      const url=await cover(gameFor(event).id);
+      if(!url.startsWith('file:'))return url;
+      try{return 'data:image/jpeg;base64,'+(await fsp.readFile(require('url').fileURLToPath(url))).toString('base64')}catch{return ''}
     });
     ipcMain.handle('retro-sram-read',async event=>readOptional(savePath(gameFor(event),'sram')));
     ipcMain.handle('retro-sram-write',async(event,data)=>{if(data?.length)await writeAtomic(savePath(gameFor(event),'sram'),data);return true});

@@ -71,7 +71,7 @@ const B=require(path.join(APP,'retro','botoes.js'));
     const els=new Map();
     const el=(key)=>{
       if(els.has(key))return els.get(key);
-      const e={key,dataset:{},style:{},hidden:false,innerHTML:'',textContent:'',classList:{add(){},remove(){}},
+      const e={key,dataset:{},style:{},hidden:false,innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},
         focus(){doc.activeElement=e},addEventListener(){},append(){},querySelectorAll:()=>[],querySelector:()=>null,closest:()=>null};
       els.set(key,e);return e;
     };
@@ -95,6 +95,7 @@ const B=require(path.join(APP,'retro','botoes.js'));
       buttonsGet:async()=>saved,buttonsSet:async data=>{setCalls++;saved=JSON.parse(JSON.stringify(data));return saved},
       readSram:async()=>null,writeSram:async()=>true,readState:async()=>null,writeState:async()=>true,exit:async()=>true,setFullscreen:async()=>true,setVideo:async()=>({}),onFlush(){}
     };
+    win.lumeEstados=require('../app/retro/estados.js');win.getComputedStyle=()=>({getPropertyValue:()=>'#000'});   // espaços de estado; cores vêm de tema.css
     vm.createContext(win);
     vm.runInContext(fs.readFileSync(path.join(APP,'retro','botoes.js'),'utf8'),win,{filename:'botoes.js'});
     vm.runInContext(fs.readFileSync(path.join(APP,'retro','player.js'),'utf8'),win,{filename:'player.js'});

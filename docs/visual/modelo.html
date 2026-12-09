@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lume: modelo do visual novo</title>
+<!-- Modelo de referência (dados inventados). Grade de 1920x1080, a mesma do PS4 e do Bartop; ?43 mostra 1440x1080.
+     Setas movem, Enter confirma, Esc volta, Q/E trocam de aba, som em Ajustes, M abre o menu do jogo. #biblioteca #jogo #ajustes #abertura -->
+<style>
+@font-face{font-family:Hind;font-weight:300;src:url(fontes/Hind-Light.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:400;src:url(fontes/Hind-Regular.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:500;src:url(fontes/Hind-Medium.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:600;src:url(fontes/Hind-SemiBold.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+:root{
+  --carvao:#0f0d0b; --chapa:#1b1815; --chapa2:#2a2520; --linha:#3a332c;
+  --texto:#f6f0e8; --apoio:#b5aa9d; --brasa:#ff7a1f; --luz:#ffc48a; --sobre-brasa:#1c0d02;
+  --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5;
+  --ok:#86cf93; --erro:#ff7466;
+  --sombra-capa:#0f0d0b; --brilho:rgba(255,122,31,.42); --fundo-luz:.34; --simbolo:1;
+  --rapido:160ms; --tela:320ms; --sai:cubic-bezier(.2,.8,.2,1);
+}
+/* tema claro: só troca os valores. O menu dentro do jogo fica escuro nos dois, para ler bem em cima de qualquer jogo */
+.claro{--carvao:#f3f1ee; --chapa:#ffffff; --chapa2:#ffffff; --linha:#d8d2ca; --texto:#1b1714; --apoio:#655b51; --luz:#d95300;
+  --bx:#2c69d6; --bo:#cf333d; --bq:#b23a8b; --bt:#0b8259; --ok:#207a37; --erro:#c22d20; --sombra-capa:#f3f1ee; --brilho:rgba(255,122,31,.5); --fundo-luz:.16; --simbolo:1.25}
+.claro #jogo{--carvao:#0f0d0b; --chapa:#1b1815; --chapa2:#2a2520; --texto:#f6f0e8; --apoio:#b5aa9d; --luz:#ffc48a; --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5}
+.claro .dicas b,.claro .grupo button.on,.claro .opcoes button:not(.on){background:#e6e1da}.claro #jogo .dicas b{background:var(--chapa2)}
+.claro .mP{fill:var(--brasa)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;overflow:hidden}
+body{font:400 28px/1.35 Hind,"Segoe UI",sans-serif;color:var(--texto)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+#tv{--w:1920px;position:absolute;left:50%;top:50%;width:var(--w);height:1080px;transform-origin:0 0;overflow:clip;background:var(--carvao);color:var(--texto)}
+#jogo{color:var(--texto)}
+#tv.q43{--w:1440px}
+/* luz do jogo escolhido no fundo */
+.ambiente{position:absolute;inset:0;background:radial-gradient(70% 80% at 50% 55%,var(--tom,#5a2a10) 0,transparent 100%);opacity:0;transition:opacity 520ms ease-out}.ambiente.on{opacity:var(--fundo-luz)}
+/* símbolos do controle flutuando no fundo: só transform; andam um pouco para o lado quando o foco muda */
+.flutua{position:absolute;inset:0;transition:transform 900ms var(--sai),opacity 600ms}
+.calmo .flutua{opacity:.3}
+.flutua span{position:absolute;opacity:calc(var(--o)*var(--simbolo));animation:boia var(--t) ease-in-out var(--d) infinite alternate}
+.flutua svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:var(--g);stroke-linecap:round;stroke-linejoin:round}
+@keyframes boia{from{transform:translate(0,46px) rotate(var(--r1))}to{transform:translate(var(--x),-46px) rotate(var(--r2))}}
+.tela{position:absolute;inset:0;visibility:hidden;opacity:0;transform:translateY(18px);transition:opacity var(--tela) var(--sai),transform var(--tela) var(--sai),visibility 0s var(--tela)}
+.tela.on{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+/* cabeçalho */
+.topo{position:absolute;z-index:2;left:96px;right:96px;top:48px;height:64px;display:flex;align-items:center;gap:40px}
+.marca{font-weight:500;font-size:36px;display:flex;align-items:center;gap:16px}
+.marca svg{width:38px;height:42px}.mL{fill:none;stroke:var(--brasa);stroke-width:22;stroke-linecap:round}.mP{fill:var(--luz)}
+.abas{position:relative;display:flex;gap:4px}
+.abas button{position:relative;height:60px;padding:0 22px;border-radius:30px;color:var(--apoio);white-space:nowrap;transition:color var(--rapido)}
+.abas button{display:inline-grid;align-content:center;justify-items:center}.abas button::after{content:attr(data-n);font-weight:500;height:0;overflow:hidden;visibility:hidden}
+.abas button.on{color:var(--sobre-brasa);font-weight:500}
+.abas .pilula{position:absolute;top:0;left:0;height:60px;border-radius:30px;background:var(--brasa);transition:transform 220ms var(--sai),width 220ms var(--sai)}
+.hora{margin-left:auto;color:var(--apoio);font-variant-numeric:tabular-nums}
+.q43 .topo{left:72px;right:72px;gap:24px}.q43 .abas button{padding:0 16px;font-size:25px}
+/* estante */
+h1{position:absolute;left:96px;top:143px;font-weight:300;font-size:64px;line-height:1.1}
+.q43 h1{left:72px}
+.estante{position:absolute;left:0;right:0;top:250px;height:520px}
+.capa{position:absolute;left:50%;top:0;width:360px;height:480px;margin-left:-180px;border-radius:18px;will-change:transform}
+.capa .arte{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:var(--chapa)}
+.capa .arte::after{content:"";position:absolute;inset:0;background:var(--sombra-capa);opacity:var(--sombra,0)}
+.capa .arte svg{width:100%;height:100%;display:block}
+.capa .chao{position:absolute;left:0;right:0;top:100%;margin-top:8px;height:64px;overflow:hidden;border-radius:18px;opacity:.28;-webkit-mask:linear-gradient(#000,transparent)}
+.capa .chao svg{width:100%;height:480px;transform:scaleY(-1);transform-origin:50% 50%;display:block;margin-top:0}
+/* o contorno anda colado na capa: apaga na que sai e acende na que chega. Um reflexo corre na borda a cada troca */
+.mira{position:absolute;left:50%;top:-10px;width:380px;height:500px;margin-left:-190px;border-radius:27px;pointer-events:none;z-index:200;transform-origin:50% 250px;will-change:transform,opacity}
+.mira::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 90px 6px var(--brilho)}
+.mira i{position:absolute;inset:0;border-radius:inherit;border:5px solid var(--luz)}
+.mira u{position:absolute;inset:0;border-radius:inherit;border:5px solid #fff;opacity:0;-webkit-mask:linear-gradient(115deg,transparent 35%,#000 50%,transparent 65%) 0 0/300% 100% no-repeat}
+.mira.brilha u{animation:reflexo 620ms ease-out}
+@keyframes reflexo{0%{opacity:1;-webkit-mask-position:100% 0}80%{opacity:1}100%{opacity:0;-webkit-mask-position:0 0}}
+.ligando .mira{animation:surge 300ms 2050ms backwards}@keyframes surge{from{opacity:0}}
+.ficha{position:absolute;left:0;right:0;top:812px;text-align:center}
+.ficha h2{font-weight:300;font-size:58px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 160px}
+.ficha.troca h2,.ficha.troca p{animation:texto 300ms 70ms var(--sai) backwards}
+@keyframes texto{from{opacity:0;transform:translateX(var(--lado,24px))}}
+.ficha p{color:var(--apoio);margin:6px 0 20px}
+.acao{display:inline-block;height:68px;padding:0 56px;border-radius:34px;background:var(--brasa);color:var(--sobre-brasa);font-weight:500;transition:transform var(--rapido) var(--sai)}
+.acao:hover{transform:scale(1.05)}.acao:active{transform:scale(.96)}
+.dicas{position:absolute;left:96px;right:96px;bottom:40px;display:flex;gap:36px;color:var(--apoio);font-size:24px}
+.q43 .dicas{left:72px;right:72px}
+.dicas span{display:flex;align-items:center}.dicas svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round}
+.dicas b{display:inline-grid;place-items:center;min-width:36px;height:36px;padding:0 9px;margin-right:10px;border-radius:18px;background:var(--chapa2);color:var(--texto);font-size:20px}
+/* loja: uma linha de filtros; o resto abre em "Filtros" */
+.barra{position:absolute;left:96px;right:96px;top:146px;height:64px;display:flex;align-items:center;gap:12px}
+.barra h1{position:static;margin-right:20px}
+.q43 .barra{left:72px;right:72px;gap:8px}
+.grupo{display:flex;padding:4px;border-radius:32px;background:var(--chapa)}
+.grupo button,.botao{height:56px;padding:0 24px;border-radius:28px;font-size:24px;color:var(--apoio);white-space:nowrap;transition:background var(--rapido),color var(--rapido),transform var(--rapido) var(--sai)}
+.grupo button.on{background:var(--chapa2);color:var(--texto);font-weight:500}
+.botao{background:var(--chapa);color:var(--texto);display:flex;align-items:center;gap:12px}.botao:active{transform:scale(.96)}
+.botao.on{background:var(--brasa);color:var(--sobre-brasa);font-weight:500}
+.barra .fim{margin-left:auto;display:flex;gap:12px}
+.q43 .grupo button,.q43 .botao{padding:0 16px;font-size:24px}
+.consoles{position:absolute;left:96px;right:96px;top:228px;display:flex;gap:8px}.q43 .consoles{left:72px;right:72px}
+.consoles button{height:52px;padding:0 22px;border-radius:26px;font-size:24px;color:var(--apoio);white-space:nowrap}
+.consoles button.on{background:var(--texto);color:var(--carvao);font-weight:500}
+.grade{position:absolute;left:152px;right:96px;top:306px;bottom:100px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:26px 24px;align-content:start;overflow:hidden;padding:20px 12px}
+.q43 .grade{left:128px;right:72px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.cartao{position:relative;transition:transform var(--rapido) var(--sai)}
+.cartao .arte{aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:var(--chapa)}.cartao svg{width:100%;height:100%;display:block}
+.cartao span{display:block;margin-top:10px;font-size:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--apoio)}
+.cartao.foco{transform:scale(1.05)}.cartao.foco .arte{outline:4px solid var(--luz);outline-offset:3px;box-shadow:0 0 50px rgba(255,122,31,.4)}.cartao.foco span{color:var(--texto);font-weight:500}
+.marca-sel,.estrela{position:absolute;top:10px;width:44px;height:44px;border-radius:22px;display:grid;place-items:center;background:rgba(15,13,11,.78)}
+.marca-sel{left:10px;background:var(--brasa);color:var(--sobre-brasa)}.estrela{right:10px;color:var(--brasa)}
+.marca-sel svg,.estrela svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.estrela svg{fill:currentColor}
+.letras{position:absolute;left:84px;top:318px;height:606px;line-height:1;width:44px;display:flex;flex-direction:column;justify-content:space-between;color:var(--apoio);font-size:20px;text-align:center}
+.q43 .letras{left:64px}.letras b{color:var(--brasa)}
+.gaveta{position:absolute;right:0;top:0;bottom:0;width:620px;z-index:4;padding:56px;background:var(--chapa);transform:translateX(100%);visibility:hidden;transition:transform 240ms var(--sai),visibility 0s 240ms}
+.gaveta.on{transform:none;visibility:visible;transition-delay:0s}
+.gaveta h2{font-weight:300;font-size:40px;margin-bottom:28px}.gaveta h3{font-weight:500;font-size:26px;margin:28px 0 12px}
+.opcoes{display:flex;flex-wrap:wrap;gap:10px}.opcoes button{height:56px;padding:0 22px;border-radius:28px;background:var(--chapa2);font-size:24px}.opcoes button.on{background:var(--brasa);color:var(--sobre-brasa);font-weight:500}
+.gaveta .acao{position:absolute;left:56px;right:56px;bottom:56px;text-align:center}
+/* ajustes */
+.linhas{position:absolute;left:96px;right:96px;top:250px;display:grid;gap:10px}
+.q43 .linhas{left:72px;right:72px}
+.linha{display:flex;align-items:center;gap:40px;height:80px;padding:0 36px;border-radius:20px;background:var(--chapa);transition:transform var(--rapido) var(--sai),background var(--rapido)}
+.linha strong{white-space:nowrap;font-weight:500}
+.linha span{margin-left:auto;color:var(--apoio);font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.linha.foco{background:var(--chapa2);outline:4px solid var(--luz);transform:scale(1.012)}
+/* downloads: lista, nunca estante. Cada linha tem andamento e ações próprias */
+.lista{position:absolute;left:96px;right:96px;top:250px;display:none;gap:12px}.lista.on{display:grid}.q43 .lista{left:72px;right:72px}
+.baixa{position:relative;display:flex;align-items:center;gap:28px;height:132px;padding:0 28px 0 18px;border-radius:20px;background:var(--chapa);transition:background var(--rapido)}
+.baixa.foco{background:var(--chapa2);outline:4px solid var(--luz)}
+.baixa .mini{width:72px;height:96px;border-radius:10px;overflow:hidden;flex:none}.baixa .mini svg{width:100%;height:100%;display:block}
+.baixa .meio{flex:1;min-width:0}.baixa strong,.baixa small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.baixa strong{font-weight:500;font-size:30px;line-height:1.25}.baixa small{font-size:24px;line-height:1.3;color:var(--apoio)}.baixa small.ruim{color:var(--erro)}.baixa small.bom{color:var(--ok)}
+.trilho{height:8px;border-radius:4px;background:var(--linha);margin-top:10px;overflow:hidden}.trilho i{display:block;height:100%;border-radius:4px;background:var(--brasa);transform-origin:0 50%}.parado .trilho i{background:var(--apoio)}
+.baixa .conta{width:92px;text-align:right;font-size:30px;font-variant-numeric:tabular-nums}
+.baixa .faz{display:flex;gap:10px;justify-content:flex-end;min-width:386px}.baixa .faz button,.lado button{height:56px;padding:0 24px;border-radius:28px;background:var(--chapa2);font-size:24px;white-space:nowrap}.baixa.foco .faz button{background:var(--linha)}
+.q43 .baixa{gap:20px}.q43 .baixa .faz{min-width:350px}.q43 .baixa .faz button{padding:0 18px}
+/* emuladores: grade de consoles */
+.consolesG{position:absolute;left:96px;right:96px;top:250px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}.q43 .consolesG{left:72px;right:72px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.console{height:220px;padding:0 16px;border-radius:20px;background-color:var(--chapa);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transition:transform var(--rapido) var(--sai),background var(--rapido)}
+.console strong{font-weight:500;font-size:32px;line-height:1.25}.console small{font-size:24px;line-height:1.35;color:var(--apoio)}.console small.ruim{color:var(--luz)}
+.console.foco{background-color:var(--chapa2);outline:4px solid var(--luz);transform:scale(1.03)}.console{background-image:radial-gradient(150px 80px at 50% 36%,var(--palco,rgba(255,236,214,.3)),transparent)}.claro .console{--palco:transparent}.console img{height:108px;width:200px;object-fit:contain;margin-bottom:8px}.q43 .console{height:168px}.q43 .console img{height:72px;margin-bottom:4px}.q43 .console strong{font-size:28px}
+/* Desktop: Emuladores ocupa o Lume inteiro, sem o menu de cima */
+.sairEmu{position:absolute;left:96px;top:52px}.q43 .sairEmu{display:none}#tv.emu:not(.q43) .topo{visibility:hidden}
+/* comunidade: salas à esquerda, conversa no meio, quem está à direita */
+.papo{position:absolute;left:96px;right:96px;top:250px;bottom:108px;display:grid;grid-template-columns:400px minmax(0,1fr) 320px;gap:20px}.q43 .papo{left:72px;right:72px;grid-template-columns:340px minmax(0,1fr)}.q43 .papo .lado:last-child{display:none}
+.lado{display:flex;flex-direction:column;gap:8px}.lado h3{font-weight:500;font-size:26px;margin:8px 0 4px}.lado button{display:flex;align-items:center;background:none;color:var(--apoio)}.lado button.on{background:var(--chapa2);color:var(--texto);font-weight:500}.lado button em{margin-left:auto;font-style:normal;color:var(--luz)}
+.conversa{display:flex;flex-direction:column;border-radius:20px;background:var(--chapa);padding:32px}.conversa p{margin-bottom:22px}.conversa p b{display:block;font-weight:500;font-size:24px;color:var(--luz)}
+.escreve{margin-top:auto;height:68px;border-radius:34px;background:var(--carvao);color:var(--apoio);display:flex;align-items:center;padding:0 32px;font-size:26px}
+.atalhos{margin-left:auto;display:flex;gap:10px}.atalhos+.hora{margin-left:0}.q43 .atalhos{display:none}.q43 .atalhos+.hora{margin-left:auto}.topo{gap:28px}
+/* menu dentro do jogo */
+#cena{position:absolute;inset:0;width:100%;height:100%}
+.painel{position:absolute;left:0;top:0;bottom:0;width:640px;padding:56px 40px 110px 56px;background:rgba(15,13,11,.74);transform:translateX(-100%);transition:transform 260ms var(--sai)}
+.aberto .painel{transform:none}
+.veu{position:absolute;inset:0;background:rgba(15,13,11,.28);opacity:0;transition:opacity 260ms}.aberto .veu{opacity:1}
+.agora{display:flex;gap:24px;align-items:center;margin-bottom:32px}
+.agora .mini{width:96px;height:128px;border-radius:10px;overflow:hidden;flex:none}.agora .mini svg{width:100%;height:100%}
+.agora strong{display:block;font-size:34px;line-height:1.15}.agora small{font-size:24px;color:var(--apoio)}
+.item{display:flex;align-items:center;gap:22px;width:100%;height:72px;padding:0 24px;border-radius:16px;transition:background var(--rapido),transform var(--rapido) var(--sai)}
+.item svg{width:34px;height:34px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.item em{margin-left:auto;font-style:normal;color:var(--apoio);font-size:24px}
+.item.foco{background:var(--brasa);color:var(--sobre-brasa);font-weight:500;transform:translateX(8px)}.item.foco em{color:inherit}
+.salvo{position:absolute;right:96px;top:300px;width:560px;opacity:0;transform:translateX(30px);transition:opacity var(--tela),transform var(--tela) var(--sai)}
+.q43 .salvo{right:72px}
+.aberto .salvo.on{opacity:1;transform:none}
+.salvo canvas{width:100%;display:block;border-radius:18px;outline:4px solid var(--luz)}
+.salvo p{margin-top:20px;padding:12px 20px;border-radius:14px;background:rgba(15,13,11,.74)}
+#jogo .dicas{left:56px;right:auto;font-size:24px;gap:26px}
+/* abertura (2 s, no ritmo de sons/abertura.wav): o ponto de luz cai (0,30 s), o L nasce dele (até 0,75 s),
+   o nome sai de trás da marca (0,80 s), uma onda de luz abre a tela (1,30 s) e as capas sobem. Qualquer botão pula. */
+#abertura{position:absolute;inset:0;z-index:5;background:var(--carvao);visibility:hidden;overflow:hidden}
+#abertura .cena{position:absolute;left:50%;top:50%;width:676px;height:220px;margin:-110px 0 0 -338px}
+#abertura svg{position:absolute;left:0;top:0;width:199px;height:220px;overflow:visible}
+#abertura .mL{stroke-dasharray:1 2;stroke-dashoffset:0}
+#abertura .nome{position:absolute;left:250px;top:0;height:280px;width:470px;overflow:hidden}
+#abertura b{display:block;font-weight:300;font-size:190px;line-height:220px;transform:translateY(43px)}
+#abertura u{position:absolute;left:169px;top:191px;width:120px;height:120px;margin:-60px;border-radius:60px;background:radial-gradient(circle,rgba(255,196,138,.9),rgba(255,122,31,.35) 45%,transparent 70%);opacity:0}
+.ligando #abertura{visibility:visible;animation:some 2100ms linear forwards}
+.ligando #abertura .cena>svg,.ligando #abertura .nome{animation:sai 240ms 1400ms ease-in forwards}
+.ligando #abertura .cena{animation:centro 520ms 760ms var(--sai) backwards}
+.ligando #abertura .mP{animation:cai 300ms cubic-bezier(.5,0,.9,.6) backwards,quica 240ms 300ms ease-out;transform-box:fill-box;transform-origin:50% 100%}
+.ligando #abertura .mL{animation:nasce 430ms 330ms cubic-bezier(.3,.1,.2,1) backwards}
+.ligando #abertura b{animation:nome 560ms 800ms var(--sai) backwards}
+.ligando #abertura .b1{animation:clarao 500ms 300ms ease-out}
+.ligando #abertura .b2{animation:onda 800ms 1300ms ease-in}
+.ligando .capa{animation:sobe 520ms calc(1640ms + var(--ordem)*45ms) var(--sai) backwards}
+@keyframes cai{from{transform:translateY(-320px) scale(.7,1.5);opacity:0}}
+@keyframes quica{0%{transform:scale(1.35,.65)}55%{transform:scale(.92,1.1) translateY(-5px)}100%{transform:none}}
+@keyframes nasce{0%{stroke-dashoffset:1.14;opacity:0}12%{opacity:1}}
+@keyframes centro{from{transform:translateX(238px)}}
+@keyframes nome{from{opacity:0;transform:translate(-150px,43px)}}
+@keyframes clarao{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(4)}}
+@keyframes onda{0%{opacity:0;transform:scale(1)}30%{opacity:.9}100%{opacity:0;transform:scale(30)}}
+@keyframes sai{to{opacity:0;transform:scale(1.06)}}
+@keyframes some{0%,77%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@keyframes sobe{from{opacity:0;translate:0 120px}}
+#comeca{position:absolute;inset:0;z-index:6;width:100%;background:var(--carvao);text-align:center;font-size:34px;color:var(--apoio)}#comeca[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="tv">
+  <div class="ambiente on"></div><div class="ambiente"></div><div class="flutua" id="longe"></div><div class="flutua" id="perto"></div>
+  <header class="topo"><div class="marca"><svg viewBox="16 6 75 83" aria-hidden="true"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17" pathLength="1"/><circle class="mP" cx="80" cy="78" r="11"/></svg>Lume</div><nav class="abas" id="abas"><span class="pilula"></span></nav><div class="atalhos"><button class="botao" id="irAparelhos">Aparelhos</button><button class="botao" id="irBig">Big Picture</button></div><time class="hora">21:40</time></header>
+  <section class="tela" id="biblioteca"><h1>Seus jogos</h1><div class="estante" id="estante"><div class="mira"><i></i><u></u></div></div>
+    <div class="ficha"><h2 id="nome"></h2><p id="info"></p><button class="acao" id="jogar">Jogar</button></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Jogar</span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Opções</span><span><b style="color:var(--bq)"><svg viewBox="0 0 24 24"><path d="M5 5H19V19H5Z"/></svg></b>Buscar</span></div></section>
+  <section class="tela" id="loja"><div class="barra"><h1>Loja</h1>
+      <div class="grupo" data-um><button class="on">PKG</button><button>Compactados</button><button>ROMs</button></div>
+      <div class="fim"><button class="botao">Buscar</button><button class="botao" id="abreFiltros">Filtros</button><button class="botao on" id="baixarSel">Baixar 2</button></div></div>
+    <div class="consoles" data-um><button class="on">Todos</button><button>PS4</button><button>PS2</button><button>PS1</button><button>SNES</button><button>Mega Drive</button><button>Nintendo 64</button></div>
+    <div class="letras" id="letras"></div><div class="grade" id="grade"></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Abrir</span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Filtros</span><span><b style="color:var(--bq)"><svg viewBox="0 0 24 24"><path d="M5 5H19V19H5Z"/></svg></b>Buscar</span><span><b>L2</b><b>R2</b>Letra</span></div>
+    <aside class="gaveta" id="gaveta"><h2>Filtros</h2><h3>Ordem</h3><div class="opcoes" data-um><button class="on">A a Z</button><button>Z a A</button><button>Mais novos</button><button>Maior tamanho</button><button>Ordem da lista</button></div>
+      <h3>Tipo</h3><div class="opcoes" data-um><button class="on">Jogos</button><button>Homebrew e emuladores</button></div>
+      <h3>Mostrar</h3><div class="opcoes"><button data-liga>Só favoritos</button><button data-liga>Selecionar vários</button></div><button class="acao" id="fechaFiltros">Ver jogos</button></aside></section>
+  <section class="tela" id="emuladores"><button class="botao sairEmu" id="sairEmu">Sair do modo emulação</button><div class="barra"><h1>Emuladores</h1><div class="fim"><button class="botao">Procurar jogos</button><button class="botao">Pastas</button></div></div><div class="consolesG" id="consolesG"></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Ver jogos</span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Opções do console</span><span><b style="color:var(--bq)"><svg viewBox="0 0 24 24"><path d="M5 5H19V19H5Z"/></svg></b>Buscar</span></div></section>
+  <section class="tela" id="downloads"><div class="barra"><h1>Downloads</h1><div class="grupo" id="secoes"><button>Em andamento</button><button>Baixados</button><button>Histórico</button></div><div class="fim"><button class="botao">Pausar tudo</button></div></div>
+    <div class="lista"></div><div class="lista"></div><div class="lista"></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b><i id="dicaX" style="font-style:normal"></i></span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Opções</span><span><b>L2</b><b>R2</b>Seção</span></div></section>
+  <section class="tela" id="comunidade"><h1>Comunidade</h1><div class="papo"><div class="lado" data-um><h3>Salas</h3><button data-esquerda class="on">Geral</button><button data-esquerda>Dicas de jogos<em>3</em></button><button data-esquerda>Ajuda com o Lume</button><button data-esquerda>Criar sala</button></div>
+      <div class="conversa"><p><b>Pipa</b>Alguém já terminou o Farol Azul?</p><p><b>Tucano</b>Terminei ontem. A última fase é a melhor!</p><p><b>Pipa</b>Boa, vou tentar hoje à noite.</p><div class="escreve">Escreva uma mensagem</div></div>
+      <div class="lado"><h3>Nesta sala</h3><button data-esquerda>Pipa</button><button data-esquerda>Tucano</button><button data-esquerda>Jabuti</button></div></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Escrever</span><span><b style="color:var(--bt)"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></b>Opções</span><span><b style="color:var(--bo)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b>Voltar</span></div></section>
+  <section class="tela" id="aparelhos"><h1>Aparelhos</h1><div class="linhas" id="aps"></div><div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Abrir</span><span><b style="color:var(--bo)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b>Voltar</span></div></section>
+  <section class="tela" id="ajustes"><h1>Ajustes</h1><div class="linhas" id="linhas"></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Abrir</span><span><b style="color:var(--bo)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b>Voltar</span></div></section>
+  <section class="tela" id="jogo" style="z-index:3"><canvas id="cena" width="480" height="270"></canvas><div class="veu"></div>
+    <aside class="painel"><div class="agora"><div class="mini" id="mini"></div><div><strong id="nomeJogo"></strong><small>Pausado</small></div></div><div id="itens"></div></aside>
+    <div class="salvo" id="salvo"><canvas id="previa" width="480" height="270"></canvas><p>Espaço 1, salvo hoje às 21:12</p></div>
+    <div class="dicas"><span><b style="color:var(--bx)"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b>Escolher</span><span><b style="color:var(--bo)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b>Voltar ao jogo</span></div></section>
+  <div id="abertura"><div class="cena"><u class="b2"></u><u class="b1"></u><svg viewBox="16 6 75 83" aria-hidden="true"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17" pathLength="1"/><circle class="mP" cx="80" cy="78" r="11"/></svg><div class="nome"><b>Lume</b></div></div></div>
+  <button id="comeca" data-sem-centro hidden>Clique para ver a abertura</button>
+</div>
+<script>
+const $=s=>document.querySelector(s),tv=$('#tv');
+if(location.search.includes('43'))tv.classList.add('q43');
+const L=tv.classList.contains('q43')?1440:1920;
+function ajusta(){const e=Math.min(innerWidth/L,innerHeight/1080);tv.style.transform=`scale(${e}) translate(-50%,-50%)`}addEventListener('resize',ajusta);ajusta();
+// símbolos: posição em % da tela, tamanho e camada (0 longe, 1 perto)
+const formas={x:['M5 5 19 19M19 5 5 19','bx'],t:['M12 4 21 19H3Z','bt'],q:['M5 5H19V19H5Z','bq'],o:['M12 4a8 8 0 1 0 .01 0Z','bo']};
+[['t',3,20,120,1],['x',13,74,150,1],['o',27,11,84,0],['q',30,90,64,0],['x',47,15,58,0],['t',64,82,92,0],['q',70,12,124,1],['o',79,73,170,1],['x',90,24,96,0],['t',94,60,66,0],['q',4,50,60,0],['o',44,93,50,0]].forEach(([f,x,y,t,c],i)=>{const e=document.createElement('span'),[d,cor]=formas[f];e.style.cssText=`left:${x}%;top:${y}%;width:${t}px;height:${t}px;color:var(--${cor});--o:${c?.2:.12};--g:${c?1.5:2};--t:${11+i%5*2.3}s;--d:-${i*3.7}s;--x:${i%2?34:-34}px;--r1:${i%2?-14:10}deg;--r2:${i%2?16:-18}deg`;e.innerHTML=`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;$(c?'#perto':'#longe').append(e)});
+// sons do menu (docs/visual/sons): um por ação; segurando o botão, no máximo um a cada 70 ms
+const arquivos={mover:'sons/mover.wav',aba:'sons/aba.wav',confirmar:'sons/confirmar.wav',voltar:'sons/voltar.wav',limite:'sons/limite.wav',abertura:'sons/abertura.wav'};
+let volume=4,mudo=false,ac=null,ganho=null,ultimoSom=0;const bufs={};
+function ligaSom(){if(ac)return;ac=new AudioContext({latencyHint:'interactive'});ganho=ac.createGain();ganho.connect(ac.destination);ajustaSom();for(const[n,u]of Object.entries(arquivos))carrega(u).then(b=>ac.decodeAudioData(b)).then(b=>bufs[n]=b).catch(()=>{})}
+const carrega=u=>u.startsWith('data:')?Promise.resolve(Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0)).buffer):fetch(u).then(r=>r.arrayBuffer());
+function ajustaSom(){if(ganho)ganho.gain.value=mudo?0:(volume/10)**1.6;const e=$('#somValor');if(e)e.textContent=mudo?'Mudo':'◀  '+volume+' de 10  ▶'}
+function toca(n){ligaSom();const t=performance.now();if(mudo||!volume||!bufs[n]||(n==='mover'&&t-ultimoSom<70))return;ultimoSom=t;const f=ac.createBufferSource();f.buffer=bufs[n];f.connect(ganho);f.start()}
+const temas=['Escuro','Claro','Automático'],claroDoSistema=matchMedia('(prefers-color-scheme:light)');let tema=location.search.includes('claro')?1:0;
+function ajustaTema(){tv.classList.toggle('claro',tema===1||(tema===2&&claroDoSistema.matches));const e=$('#temaValor');if(e)e.textContent='◀  '+temas[tema]+'  ▶'}claroDoSistema.onchange=ajustaTema;
+function trocaTema(d){tema=(tema+d+3)%3;ajustaTema()}
+addEventListener('pointerdown',ligaSom,{capture:true});
+// capas inventadas
+const jogos=[['Vale das Pipas','SNES','Jogado ontem',['#1f6f78','#f2b84b','#f4e9d0']],['Farol Azul','PS1','Jogado há 3 dias',['#22345c','#e9604a','#f1d9b0']],['Corrida do Cerrado','Nintendo 64','Jogado hoje',['#a33b1c','#f5a742','#2b1810']],['Ilha de Papel','Mega Drive','Ainda não jogado',['#3c6e47','#f0e2b6','#d9513c']],['Trilho Noturno','PS2','Jogado em novembro',['#2a2140','#8f6fd1','#f3c56b']],['Jardim Mecânico','Game Boy Advance','Jogado em outubro',['#556b2f','#d7c46a','#26301a']],['Maré Alta','Arcade','Ainda não jogado',['#0f5a6e','#7fd0c4','#f6efe0']],['Serra do Vento','PS1','Ainda não jogado',['#6b2f4a','#f0a35e','#f7e6cf']],['Bicho Solto','SNES','Jogado em setembro',['#8a5a12','#f3d27a','#3a2408']],['Lua de Lata','Game Boy','Ainda não jogado',['#27424a','#c9d6c2','#e2834a']],['Praça 9','Mega Drive','Jogado em agosto',['#7a1f2b','#f0b7a0','#2a0d12']]];
+const artes=[c=>`<circle cx="210" cy="130" r="64" fill="${c[1]}"/><path d="M0 330 90 230 180 320 300 190V400H0Z" fill="${c[2]}" opacity=".85"/><path d="m80 70 34 44-34 60-34-60Z" fill="${c[2]}"/>`,c=>`<path d="M120 330 134 120h32l14 210Z" fill="${c[2]}"/><path d="M134 120h32v-34h-32Z" fill="${c[1]}"/><path d="M166 100 300 50v100Z" fill="${c[1]}" opacity=".6"/><path d="M0 320q75-30 150 0t150 0v80H0Z" fill="${c[1]}" opacity=".5"/>`,c=>`<circle cx="150" cy="150" r="90" fill="${c[1]}"/><path d="M110 400 142 210h16l32 190Z" fill="${c[2]}"/><path d="M0 230h300v14H0Z" fill="${c[2]}"/>`];
+const arte=i=>{const g=jogos[i],c=g[3];return `<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice"><rect width="300" height="400" fill="${c[0]}"/>${artes[i%3](c)}<text x="24" y="376" font-family="Hind" font-weight="600" font-size="25" fill="#fff">${g[0]}</text></svg>`};
+let sel=2,tela='biblioteca',foco=0,aba=0;
+const abas=[['Jogos','biblioteca'],['Loja','loja'],['Emuladores','emuladores'],['Downloads','downloads'],['Comunidade','comunidade'],['Ajustes','ajustes']];
+abas.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.dataset.n=n;b.onclick=()=>vaiAba(i);$('#abas').append(b)});
+function vaiAba(i){aba=(i+abas.length)%abas.length;mostra(abas[aba][1])}
+jogos.forEach((g,i)=>{const d=document.createElement('button');d.className='capa';d.setAttribute('aria-label',g[0]);d.innerHTML=`<div class="arte">${arte(i)}</div><div class="chao">${arte(i)}</div>`;d.style.setProperty('--ordem',Math.abs(i-sel));d.onclick=()=>{i===sel?mostra('jogo'):(sel=i,pinta())};$('#estante').append(d)});
+const ck='<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',es='<svg viewBox="0 0 24 24"><path d="m12 3 2.500 6 6.500.5-5 4 1.500 6.500L12 16.500 6.500 20 8 13.500l-5-4L9.500 9z"/></svg>';
+const col=L===1440?6:8;for(let i=0;i<col*2;i++){const g=i%jogos.length,d=document.createElement('button');d.className='cartao';d.innerHTML=`<div class="arte">${arte(g)}</div><span>${jogos[g][0]}</span>${i===1||i===3?'<i class="marca-sel">'+ck+'</i>':''}${i===2||i===3?'<i class="estrela">'+es+'</i>':''}`;d.onclick=()=>{foco=i;pinta()};$('#grade').append(d)}
+$('#letras').innerHTML='#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(x=>x==='C'?'<b>C</b>':'<span>'+x+'</span>').join('');
+document.querySelectorAll('[data-um]').forEach(g=>g.onclick=e=>{if(e.target.tagName==='BUTTON')[...g.children].forEach(b=>b.classList.toggle('on',b===e.target))});
+document.querySelectorAll('[data-liga]').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+$('#abreFiltros').onclick=()=>$('#gaveta').classList.add('on');$('#fechaFiltros').onclick=()=>$('#gaveta').classList.remove('on');
+const linhas=[['Tema',''],['Tela','Resolução e proporção'],['Som do menu',''],['Controles','Parear e trocar botões'],['Big Picture','Usar na TV, com o controle'],['Catálogo e capas','Sincronizado com a sua conta'],['Conta','Perfil e aparelhos ligados'],['Atualizações','O Lume está em dia']];
+linhas.forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span${a==='Som do menu'?' id="somValor"':a==='Tema'?' id="temaValor"':''}>${b}</span>`;d.onclick=()=>{foco=i;if(a==='Tema')trocaTema(1);if(a==='Som do menu'){mudo=!mudo;ajustaSom()}pinta();toca('confirmar')};$('#linhas').append(d)});
+const ic={play:'M6.500 5v14l11-7z',save:'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',load:'M4 5.500h6l2 2h8v11H4zM12 10.500v5m-2-2 2 2 2-2',pad:'M7 8h10a5 5 0 0 1 4 8c-2 2-4-2-6-2H9c-2 0-4 4-6 2a5 5 0 0 1 4-8M8 10v3M6.500 11.500h3M16 11.500h.01',tela:'M3 4h18v12H3zM9 20h6',cheat:'m12 3.500 2.500 6 6.500.5-5 4 1.500 6.500L12 17 6.500 20.500 8 14l-5-4L9.500 9.500z',re:'M5 12.200a7 7 0 1 0 2-5M5 4.200v4h4',sair:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9'};
+const itens=[['Continuar','play'],['Salvar','save','Espaço 1'],['Carregar','load','Espaço 1'],['Controle','pad'],['Imagem e som','tela'],['Trapaças','cheat'],['Reiniciar','re'],['Sair do jogo','sair']];
+itens.forEach(([n,i,v],k)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ic[i]}"/></svg>${n}${v?`<em>${v}</em>`:''}`;b.onclick=()=>{foco=k;pinta();if(k===0||k===7)mostra('biblioteca')};$('#itens').append(b)});
+// Movimento da estante: a posição persegue o jogo escolhido. Como parte sempre de onde está, apertar rápido ou segurar
+// o botão emenda um deslize no outro, sem tranco. A conta usa o tempo real: igual a 30, 60 ou 120 quadros.
+const caps=[...document.querySelectorAll('.capa')],sombras=caps.map(c=>c.querySelector('.arte'));let pos=sel,vel=0,antes=0,andando=false,ultimo=sel;
+function desenha(){caps.forEach((c,i)=>{const d=i-pos,a=Math.abs(d),s=Math.sign(d),t=Math.min(a,1),x=s*(t*340+Math.max(0,a-1)*286),e=1-.26*t;
+  c.style.transform=`translate3d(${x}px,${40*t}px,0) scale(${e})`;c.style.zIndex=100-Math.round(a*10);sombras[i].style.setProperty('--sombra',Math.min(.75,t*.15+a*.15))})
+  const d=Math.round(pos)-pos,t=Math.abs(d),m=$('.mira');m.style.transform=`translate3d(${d*340}px,${40*t}px,0) scale(${1-.26*t})`;m.style.opacity=Math.max(0,1-t*2.2)}
+function quadro(agora){let dt=Math.min(.05,(agora-antes)/1000||.016);antes=agora;const k=190,c=2*Math.sqrt(k);
+  for(let n=4,h=dt/n;n--;){vel+=(-k*(pos-sel)-c*vel)*h;pos+=vel*h}
+  if(Math.abs(pos-sel)<.0008&&Math.abs(vel)<.01){pos=sel;vel=0;andando=false}desenha();if(andando)requestAnimationFrame(quadro)}
+let fundo=0;function segue(){const semAnima=matchMedia('(prefers-reduced-motion:reduce)').matches;if(semAnima)pos=sel;
+  if(ultimo!==sel){const f=$('.ficha'),m=$('.mira');f.style.setProperty('--lado',(sel>ultimo?28:-28)+'px');for(const[e,c]of[[f,'troca'],[m,'brilha']]){e.classList.remove(c);e.offsetWidth;e.classList.add(c)}
+    const a=document.querySelectorAll('.ambiente');fundo^=1;a[fundo].style.setProperty('--tom',jogos[sel][3][0]);a[fundo].classList.add('on');a[fundo^1].classList.remove('on');ultimo=sel}
+  if(!andando&&pos!==sel){andando=true;antes=performance.now();requestAnimationFrame(quadro)}else if(!andando)desenha()}
+let antesFoco='';function somDoFoco(){const f=[tela,sel,foco,aba].join();if(antesFoco&&f!==antesFoco){const a=antesFoco.split(','),b=f.split(',');toca(a[0]!==b[0]?(b[0]==='jogo'?'confirmar':a[0]==='jogo'?'voltar':'aba'):a[3]!==b[3]?'aba':'mover')}antesFoco=f}
+function pinta(){somDoFoco();
+  segue();
+  tv.classList.toggle('calmo',tela!=='biblioteca');tv.classList.toggle('emu',tela==='emuladores');const anda=tela==='biblioteca'?sel-3:aba-2;$('#longe').style.transform=`translateX(${-anda*10}px)`;$('#perto').style.transform=`translateX(${-anda*24}px)`;
+  const g=jogos[sel];$('#nome').textContent=g[0];$('#info').textContent=g[1]+', '+g[2].toLowerCase();$('#mini').innerHTML=arte(sel);$('#nomeJogo').textContent=g[0];
+  document.querySelectorAll('.cartao').forEach((e,i)=>e.classList.toggle('foco',i===foco));document.querySelectorAll('.tela.on .linha').forEach((e,i)=>e.classList.toggle('foco',i===foco));document.querySelectorAll('.item').forEach((e,i)=>e.classList.toggle('foco',i===foco));
+  $('#salvo').classList.toggle('on',foco===1||foco===2);
+  const bs=[...$('#abas').querySelectorAll('button')];bs.forEach((b,i)=>b.classList.toggle('on',i===aba));const b=bs[aba]||bs[0],p=$('.pilula');p.style.opacity=aba<0?0:1;$('#irAparelhos').classList.toggle('on',aba<0);for(const q of ['.console','.lista.on .baixa'])document.querySelectorAll(q).forEach((e,i)=>e.classList.toggle('foco',i===foco));$('#dicaX').textContent=document.querySelector('.baixa.foco .faz button')?.textContent||'';p.style.width=b.offsetWidth+'px';p.style.transform=`translateX(${b.offsetLeft}px)`;
+}
+function mostra(t){tela=t;foco=0;$('#gaveta').classList.remove('on');const qa=abas.findIndex(a=>a[1]===t);if(qa>=0)aba=qa;else if(t==='aparelhos')aba=-1;else aba=0;document.querySelectorAll('.tela').forEach(e=>e.classList.toggle('on',e.id===t));$('#jogo').classList.toggle('aberto',t==='jogo');pinta()}
+// dados inventados: [jogo, linha de apoio, andamento (ou nada), ações, classe]
+const baixas=[[[4,'PS2, para este PC. 1,2 de 3,0 GB, 8 MB/s, faltam 4 min',.41,['Pausar','Cancelar']],[1,'PS1, para o PS4. Enviando, 310 de 480 MB, faltam 20 s',.65,['Pausar','Cancelar']],[6,'Arcade, para este PC. Pausado em 12 de 60 MB',.2,['Continuar','Cancelar'],'parado'],[3,'A internet caiu. O que já baixou está guardado.',0,['Tentar de novo','Cancelar'],'ruim'],[8,'SNES, para o Bartop. Na fila, é o próximo',0,['Passar na frente','Cancelar']]],
+ [[2,'Nintendo 64, 24 MB, neste PC',0,['Jogar','Enviar']],[0,'SNES, 2 MB, neste PC',0,['Jogar','Enviar']],[5,'O arquivo não está mais na pasta',0,['Baixar de novo'],'ruim']],
+ [[2,'Baixado hoje às 20:14',0,['Ver jogo'],'bom'],[0,'Enviado ao Bartop ontem',0,['Ver jogo'],'bom'],[9,'Cancelado por você em 5 de dezembro',0,['Baixar de novo']]]];
+const listas=[...document.querySelectorAll('.lista')],secs=[...$('#secoes').children];let secao=0;
+baixas.forEach((l,k)=>l.forEach(([g,t,p,a,c],i)=>{const d=document.createElement('div');d.className='baixa '+(c==='parado'?c:'');d.innerHTML=`<div class="mini">${arte(g)}</div><div class="meio"><strong>${jogos[g][0]}</strong><small class="${c==='ruim'||c==='bom'?c:''}">${t}</small>${p?`<div class="trilho"><i style="transform:scaleX(${p})"></i></div>`:''}</div>${p?`<div class="conta">${Math.round(p*100)}%</div>`:''}<div class="faz">${a.map(x=>`<button>${x}</button>`).join('')}</div>`;d.onclick=()=>{foco=i;pinta()};listas[k].append(d)}));
+function vaiSecao(i){secao=i;foco=0;listas.forEach((e,k)=>e.classList.toggle('on',k===i));secs.forEach((e,k)=>e.classList.toggle('on',k===i));pinta()}secs.forEach((b,i)=>b.onclick=()=>{vaiSecao(i);toca('aba')});listas[0].classList.add('on');secs[0].classList.add('on');
+// os desenhos dos consoles são os que o Lume já tem (pedido do dono: manter todos)
+const CI={ps1:'../../desktop/app/retro/consoles/ps1.png',ps2:'../../desktop/app/retro/consoles/ps2.png',ps3:'../../desktop/app/retro/consoles/ps3.png',snes:'../../desktop/app/retro/consoles/snes.png',megadrive:'../../desktop/app/retro/consoles/megadrive.png',n64:'../../desktop/app/retro/consoles/n64.png',gb:'../../desktop/app/retro/consoles/gb.png',gba:'../../desktop/app/retro/consoles/gba.png',arcade:'../../desktop/app/retro/consoles/arcade.png',xbox:'../../desktop/app/retro/consoles/xbox.png',nes:'../../desktop/app/retro/consoles/nes.png',mastersystem:'../../desktop/app/retro/consoles/mastersystem.png'};
+[['PS1','2 jogos, pronto',0,'ps1'],['PS2','Falta a BIOS',1,'ps2'],['PS3','Falta o firmware',1,'ps3'],['SNES','2 jogos, pronto',0,'snes'],['Mega Drive','2 jogos, pronto',0,'megadrive'],['Nintendo 64','1 jogo, pronto',0,'n64'],['Game Boy','1 jogo, pronto',0,'gb'],['Game Boy Advance','1 jogo, pronto',0,'gba'],['Arcade','1 jogo, pronto',0,'arcade'],['Xbox','Escolher programa',1,'xbox'],['NES','Nenhum jogo ainda',0,'nes'],['Master System','Nenhum jogo ainda',0,'mastersystem']].forEach(([a,b,r,c],i)=>{const d=document.createElement('button');d.className='console';d.dataset.bloco='';d.innerHTML=`<img src="${CI[c]}" alt=""><strong>${a}</strong><small class="${r?'ruim':''}">${b}</small>`;d.onclick=()=>{foco=i;pinta()};$('#consolesG').append(d)});
+[['Arquivos do PS4','Enviar, baixar e organizar por FTP'],['Conectar PS4','Ver e jogar o PS4 neste PC'],['Conectar Bartop','Ver e controlar o Bartop neste PC'],['Enviar para meus aparelhos','Catálogo e capas']].forEach(([a,b],i)=>{const d=document.createElement('button');d.className='linha';d.innerHTML=`<strong>${a}</strong><span>${b}</span>`;d.onclick=()=>{foco=i;pinta()};$('#aps').append(d)});
+$('#sairEmu').onclick=()=>mostra('biblioteca');$('#irAparelhos').onclick=()=>mostra('aparelhos');$('#irBig').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.onfullscreenchange=()=>$('#irBig').textContent=document.fullscreenElement?'Sair do Big Picture':'Big Picture';
+$('#jogar').onclick=()=>mostra('jogo');
+// cena de jogo inventada, só para ver a transparência
+function cena(cv,px){const c=cv.getContext('2d');const r=(x,y,w,h,k)=>{c.fillStyle=k;c.fillRect(x,y,w,h)};r(0,0,480,270,'#79c2e0');r(0,120,480,60,'#b9dfe0');for(let i=0;i<9;i++){c.fillStyle=i%2?'#4f9a63':'#3f8555';c.beginPath();c.arc(i*64-px%64,205,58,0,7);c.fill()}r(0,200,480,70,'#c98645');r(0,200,480,10,'#6fb04c');for(let i=0;i<5;i++)r(210+i*44,150-(i%2)*14,16,16,'#f7c843');r(150,168,20,32,'#d8452e');r(153,158,14,12,'#f3cfa4');r(330,172,34,28,'#7a4a2a')}
+cena($('#cena'),0);cena($('#previa'),30);
+const n=()=>document.querySelectorAll({ajustes:'#linhas .linha',aparelhos:'#aps .linha',downloads:'.lista.on .baixa',emuladores:'.console',comunidade:'.sem'}[tela]||'.item').length||1;
+addEventListener('keydown',e=>{const k=e.key;if(!$('#comeca').hidden){if(k==='Enter'||k===' '){e.preventDefault();$('#comeca').click()}return}if(tv.classList.contains('ligando')){clearTimeout(fimAbertura);tv.classList.remove('ligando');return}if(k==='l')return abre();if(k==='q')return vaiAba(aba-1);if(k==='e')return vaiAba(aba+1);if(k==='m')return mostra(tela==='jogo'?'biblioteca':'jogo');
+  if(tela==='ajustes'&&foco===0&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();trocaTema(k==='ArrowLeft'?-1:1);return toca('mover')}
+  if(tela==='ajustes'&&foco===2&&/Arrow(Left|Right)|Enter/.test(k)){e.preventDefault();if(k==='Enter')mudo=!mudo;else{mudo=false;volume=Math.max(0,Math.min(10,volume+(k==='ArrowRight'?1:-1)))}ajustaSom();return toca('mover')}
+  if(tela==='biblioteca'){if((k==='ArrowRight'&&sel===jogos.length-1)||(k==='ArrowLeft'&&!sel))return toca('limite');if(k==='ArrowRight')sel=Math.min(sel+1,jogos.length-1);if(k==='ArrowLeft')sel=Math.max(sel-1,0);if(k==='Enter'){e.preventDefault();return mostra('jogo')}}
+  else if(tela==='loja'){const m={ArrowRight:1,ArrowLeft:-1,ArrowDown:col,ArrowUp:-col}[k];if(m&&foco+m>=0&&foco+m<col*2)foco+=m;if(k==='Escape')$('#gaveta').classList.remove('on')}
+  else if(tela==='emuladores'){const c=L===1440?3:4,m={ArrowRight:1,ArrowLeft:-1,ArrowDown:c,ArrowUp:-c}[k];if(m&&foco+m>=0&&foco+m<n())foco+=m;else if(m)return toca('limite');if(k==='Escape')return mostra('biblioteca')}
+  else{if(tela==='downloads'&&/Arrow(Left|Right)/.test(k)){toca('aba');return vaiSecao((secao+(k==='ArrowRight'?1:2))%3)}if(k==='ArrowDown')foco=(foco+1)%n();if(k==='ArrowUp')foco=(foco+n()-1)%n();if(k==='Escape')return mostra('biblioteca');if(k==='Enter'&&tela==='jogo'){e.preventDefault();return document.querySelectorAll('.item')[foco].click()}}pinta()});
+document.querySelector('.ambiente').style.setProperty('--tom',jogos[sel][3][0]);
+const h=location.hash.slice(1);mostra(['jogo','ajustes','loja','filtros','emuladores','downloads','comunidade','aparelhos'].includes(h)?(h==='filtros'?'loja':h):'biblioteca');if(h==='filtros')$('#gaveta').classList.add('on');if(h==='jogo'){foco=1;pinta()}
+// o navegador só libera som depois de um clique; nos aplicativos a abertura toca sozinha
+let fimAbertura;function abre(){clearTimeout(fimAbertura);tv.classList.remove('ligando');tv.offsetWidth;ligaSom();const z=()=>{tv.classList.add('ligando');toca('abertura');fimAbertura=setTimeout(()=>tv.classList.remove('ligando'),2700)};bufs.abertura?z():setTimeout(z,250)}
+if(!h||h==='abertura'){const b=$('#comeca');b.hidden=false;b.onclick=()=>{b.hidden=true;abre()}}
+{const p=$(".pilula");p.style.transition="none";ajustaSom();ajustaTema();document.fonts.ready.then(()=>{pinta();requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.transition=""))})}
+</script>
+</body>
+</html>

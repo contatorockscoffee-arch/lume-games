@@ -1,6 +1,7 @@
-// Abas "Emuladores" e "Jogos" (Lume Retro), no mesmo jeito do app do PS4:
-// - Emuladores: cards dos consoles; ao abrir um console, aparecem os jogos dele.
-// - Jogos: tudo o que você tem (backups de todos os consoles + homebrew baixado), com filtro por console.
+// Jogos › Emuladores, Todos, Games e ROMs (a estante fica em jogos.js):
+// - Emuladores: cartões dos consoles; ao abrir um console, aparecem os jogos dele.
+// - Todos / Games / ROMs: tudo o que você tem (backups de todos os consoles + baixados da Loja), com filtro por console.
+// As grades só desenham o que está na tela (grade.js).
 // O Lume não baixa jogos: os backups são do próprio usuário, lidos das pastas do PC.
 (function(){
   if(!window.desktop?.retroLibrary)return;
@@ -10,76 +11,86 @@
   const contentGrid=q('#contentGrid'),contentFilters=q('#contentFilters'),contentSearch=q('#contentSearch');
   const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
   const bytes=n=>typeof formatBytes==='function'?formatBytes(n):(Number(n)/1048576).toFixed(1)+' MB';
-  const toast=text=>typeof showToast==='function'?showToast(text):console.log(text);
+  const toast=(text,erro)=>typeof showToast==='function'?showToast(text,erro):console.log(text);
   const plural=(n,one,many)=>n+' '+(n===1?one:many);
   let library={games:[],consoles:[],romRoot:''},loaded=false,loading=null;
   let emuConsole=null;            // console aberto na aba Emuladores (null = tela dos consoles)
-  let contentFilter='all';        // filtro da aba Jogos: 'all', id do console ou 'homebrew'
+  let contentFilter='all';        // filtro da grade: 'all', id do console ou 'homebrew'
   let downloaded=[];              // homebrew baixado que ainda está no PC
   const covers=new Map();
   let consoleFilter='all';        // cards da aba Emuladores: 'all' ou 'games' (só os que têm jogo)
   const PHOTOS=new Set(['nes','snes','n64','gb','gbc','gba','nds','virtualboy','megadrive','mastersystem','gamegear','sg1000','segacd','sega32x','saturn','ps1','psp',
     'pcengine','pcenginecd','supergrafx','pcfx','ngp','ngpc','wonderswan','wonderswancolor','atari2600','atari5200','atari7800','atarilynx','jaguar','colecovision',
     'arcade','fbneo','amstradcpc','zxspectrum','zx81','c64','amiga','ps2','ps3','gamecube','wii','wiiu','3ds','dreamcast','xbox','switch']);
-  const rgba=(hex,a)=>{const n=parseInt(String(hex).slice(1),16)||0x32a8ff;return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'};
+  const rgba=(hex,a)=>{const n=parseInt(String(hex).slice(1),16)||0;return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'};
   const emuName=c=>c.emulator?.name||'emulador instalado';
 
-  function placeholder(game){
-    const palettes=[['#32a8ff','#7744ff'],['#63e6ff','#1676ff'],['#ff6ec7','#7b2cff'],['#50fa7b','#008f7a'],['#ffbe44','#ff6b35']];
-    let h=0;for(const ch of game.console)h=(h*31+ch.charCodeAt(0))|0;
-    const p=palettes[Math.abs(h)%palettes.length];
-    const words=game.title.split(/\s+/),lines=[];let line='';
-    for(const word of words){if((line+' '+word).trim().length>16&&line){lines.push(line);line=word}else line=(line+' '+word).trim()}
-    if(line)lines.push(line);
-    const text=lines.slice(0,4).map((l,i)=>'<text x="40" y="'+(300+i*56)+'" fill="white" font-family="Arial,sans-serif" font-size="40" font-weight="900">'+esc(l)+'</text>').join('');
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="'+p[0]+'"/><stop offset="1" stop-color="'+p[1]+'"/></linearGradient></defs><rect width="600" height="750" fill="#07101f"/><circle cx="500" cy="90" r="230" fill="url(#g)" opacity=".5"/>'+text+'</svg>';
-    return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg);
-  }
+  const placeholder=game=>window.lumeTema.capa(game.title,game.consoleName||game.consoleLabel);
   const coverOf=game=>covers.get(game.id)||placeholder(game);
   const subtitle=game=>[game.year,game.genre,bytes(game.size)].filter(Boolean).join(' · ');
-  const countOf=id=>library.games.filter(g=>g.console===id).length;
+  let contagem=new Map();
+  const countOf=id=>contagem.get(id)||0;
+  function conta(){contagem=new Map();for(const g of library.games)contagem.set(g.console,(contagem.get(g.console)||0)+1)}
   const consoleOf=id=>library.consoles.find(c=>c.id===id);
   const matches=(text,...fields)=>!text||fields.some(f=>String(f||'').toLowerCase().includes(text));
 
-  const observer=new IntersectionObserver(entries=>{
-    for(const entry of entries){
-      if(!entry.isIntersecting)continue;
-      observer.unobserve(entry.target);
-      const id=entry.target.dataset.retroId;
-      if(covers.has(id))continue;
+  // Capas das ROMs: pede só as dos cartões desenhados, poucas por vez; as mais novas passam na frente (rolagem rápida).
+  const pedidas=new Set(),espera=[];let buscando=0;
+  function pedeCapa(id){if(covers.has(id)||pedidas.has(id))return;pedidas.add(id);espera.push(id);busca()}
+  function busca(){
+    while(buscando<6&&espera.length){
+      const id=espera.pop();buscando++;
       window.desktop.retroCover(id).then(url=>{
-        if(!url)return;
-        covers.set(id,url);
+        if(!url)return;covers.set(id,url);
         for(const img of document.querySelectorAll('img[data-cover-for="'+CSS.escape(id)+'"]'))img.src=url;
-      }).catch(()=>{});
+      }).catch(()=>pedidas.delete(id)).finally(()=>{buscando--;busca()});
     }
-  },{rootMargin:'400px'});
-  const romCard=g=>'<button class="media-card retro-card focusable" data-retro-id="'+esc(g.id)+'" aria-label="Abrir '+esc(g.title)+'"><img class="card-cover" data-cover-for="'+esc(g.id)+'" src="'+esc(coverOf(g))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">'+esc(g.consoleLabel)+'</span><span class="card-info"><h3>'+esc(g.title)+'</h3><p>'+esc(subtitle(g))+'</p></span></button>';
-  function watchCovers(root){for(const card of root.querySelectorAll('.retro-card'))if(!covers.has(card.dataset.retroId))observer.observe(card)}
+  }
+  const romCard=g=>'<button class="media-card retro-card focusable" data-retro-id="'+esc(g.id)+'" data-k="'+esc(g.id)+'" aria-label="Abrir '+esc(g.title)+'"><img class="card-cover" data-cover-for="'+esc(g.id)+'" src="'+esc(covers.get(g.id)||window.lumeTema.desenho(g.title))+'" alt="" decoding="async"><span class="arte-nome" style="--tom:'+window.lumeTema.tomDe(g.title)+'" aria-hidden="true"><b>'+esc(g.title)+'</b></span><span class="card-type">'+esc(g.consoleLabel)+'</span><span class="card-info"><h3>'+esc(g.title)+'</h3><p>'+esc(subtitle(g))+'</p></span></button>';
+  const hbKey=d=>d.entry.id||d.entry.copy.path;
+  const hbCard=x=>'<button class="media-card hb-card focusable" data-hb-id="'+esc(hbKey(x.d))+'" data-k="'+esc(hbKey(x.d))+'" aria-label="Abrir '+esc(x.title)+'"><img class="card-cover" src="'+esc(hbCover(x.d))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">Baixado</span><span class="card-info"><h3>'+esc(x.title)+'</h3><p>'+esc([x.d.entry.serial,bytes(x.d.entry.copy.size)].filter(Boolean).join(' · '))+'</p></span></button>';
+  function aoDesenhar(cartoes){
+    for(const c of cartoes){
+      if(c.dataset.retroId)pedeCapa(c.dataset.retroId);
+      else c.querySelector('img').addEventListener('error',e=>{const d=downloaded.find(x=>hbKey(x)===c.dataset.hbId);if(d)e.target.src=window.lumeTema.capa(d.entry.title,d.entry.serial||'')},{once:true});
+    }
+  }
+  const gradeConsole=window.lumeGrade.criar(grid,{html:romCard,chave:g=>g.id,aoDesenhar});
+  const gradeConteudo=window.lumeGrade.criar(contentGrid,{html:x=>x.kind==='rom'?romCard(x.g):hbCard(x),chave:x=>x.kind==='rom'?x.g.id:hbKey(x.d),aoDesenhar});
 
   // ---------------------------------------------------------------- aba Emuladores
+  // O que falta em cada console (BIOS, firmware): perguntado uma vez por leitura da biblioteca.
+  let prontos=new Map();
+  function situacao(c,n){
+    const falta=prontos.get(c.id);
+    if(c.kind==='external'&&!c.emulator?.exe&&!c.emulator?.bundled)return ['Escolher programa',true];
+    if(falta&&!falta.ok)return [c.id==='ps3'?'Falta o firmware':'Falta a BIOS',true];
+    return [n?plural(n,'jogo','jogos')+', pronto':'Nenhum jogo ainda',false];
+  }
+  async function confereProntos(){
+    const lista=library.consoles.filter(c=>['ps2','ps3','xbox'].includes(c.id)||c.bios?.required),novo=new Map();
+    await Promise.all(lista.map(async c=>{try{novo.set(c.id,await window.desktop.retroReady(c.id))}catch{}}));
+    prontos=novo;
+    for(const c of lista){const card=consolesGrid.querySelector('[data-console="'+CSS.escape(c.id)+'"]');if(!card)continue;const [texto,falta]=situacao(c,countOf(c.id));card.querySelector('.count').textContent=texto;card.classList.toggle('falta',falta)}
+  }
   function renderConsoles(){
     const total=library.games.length;
-    q('#emuKicker').textContent='EMULADORES · '+plural(library.consoles.length,'CONSOLE','CONSOLES');
     q('#retroHeading').textContent='Emuladores';
-    q('#emuIntro').textContent='Escolha um console para ver e jogar os seus backups aqui mesmo no PC. O Lume não baixa jogos: coloque os arquivos na pasta de cada console.';
+    q('#emuIntro').textContent='Escolha um console para ver e jogar os jogos que você tem no PC.';
     q('#retroCount').textContent=plural(total,'jogo no total','jogos no total');
+    q('#retroRoot').textContent=library.romRoot?'Pasta: '+library.romRoot:'';
     q('#retroEmpty').hidden=total>0;
     const withGames=library.consoles.filter(c=>countOf(c.id));
     if(consoleFilter==='games'&&!withGames.length)consoleFilter='all';
     const list=consoleFilter==='games'?withGames:library.consoles;
     q('#emuFilters').innerHTML=[['all','Todos os consoles',library.consoles.length],['games','Com jogos',withGames.length]]
       .map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-console-filter="'+id+'" aria-pressed="'+(id===consoleFilter)+'">'+label+' <span>'+n+'</span></button>').join('');
-    // Cartão em retrato, igual ao do PS4: foto do console, sigla, nome, fabricante · ano e quantidade de jogos.
+    // Cartão: o desenho do console, o nome e a situação em palavras.
     consolesGrid.innerHTML=list.map(c=>{
-      const n=countOf(c.id),external=c.kind==='external';
+      const n=countOf(c.id),[texto,falta]=situacao(c,n);
       const art=PHOTOS.has(c.id)?'<span class="ph"><img src="retro/consoles/'+esc(c.id)+'.png" alt="" decoding="async"></span>':'<span class="ph ph-text">'+esc(c.short)+'</span>';
-      return '<button class="console-card focusable'+(n?'':' empty')+'" data-console="'+esc(c.id)+'" style="--c:'+esc(c.color)+';--cg:'+rgba(c.color,.55)+';--cs:'+rgba(c.color,.14)+'" aria-label="'+esc(c.name)+', '+plural(n,'jogo','jogos')+'">'+
-        '<span class="wm" aria-hidden="true">'+esc(c.short)+'</span>'+art+
-        '<span class="tag">'+esc(c.short)+'</span>'+
-        (external?'<span class="ext" title="Abre no emulador instalado no PC">'+esc(emuName(c).toUpperCase())+'</span>':'')+
-        '<span class="info"><strong class="name">'+esc(c.name)+'</strong><span class="meta">'+esc([c.maker,c.year].filter(Boolean).join(' · '))+'</span>'+
-        '<span class="count">'+(n?plural(n,'jogo','jogos'):'Sem jogos')+'</span></span></button>';
+      return '<button type="button" class="console-card focusable'+(n?'':' empty')+(falta?' falta':'')+'" data-console="'+esc(c.id)+'" '+(PHOTOS.has(c.id)?'data-bloco':'data-sem-centro')+' style="--c:'+esc(c.color)+'" title="'+esc([c.name,c.maker,c.year].filter(Boolean).join(', '))+'">'+art+
+        '<span class="name">'+esc(c.name)+'</span><span class="count">'+esc(texto)+'</span></button>';
     }).join('');
   }
   // Aviso do console aberto: BIOS (embutidos) ou o emulador instalado (PS2, GameCube, Wii, PS3...).
@@ -113,25 +124,20 @@
     const c=consoleOf(emuConsole);if(!c){emuConsole=null;return renderEmu()}
     const all=library.games.filter(g=>g.console===c.id),text=fold(search.value.trim());
     const games=all.filter(g=>!text||fold(g.title).includes(text)||fold(g.file).includes(text)).sort(byTitle);
-    q('#emuKicker').textContent='EMULADORES · '+c.label;
     q('#retroHeading').textContent=c.name;
     q('#retroCount').textContent=plural(all.length,'jogo','jogos');
-    q('#emuIntro').textContent='Seus jogos de '+c.name+'. Clique num jogo para ver os detalhes e jogar.';
-    q('#emuConsoleInfo').textContent=plural(games.length,'jogo','jogos')+(c.core?' · núcleo '+c.core:' · abre no '+emuName(c));
-    q('#retroEmpty').hidden=true;
-    q('#emuFilters').hidden=true;
+    q('#emuIntro').textContent=c.core?'Abre dentro do Lume, com o núcleo '+c.core+'.':c.emulator?.name||c.emulator?.exe?'Abre no '+emuName(c)+'.':'Escolha o programa deste console.';
     renderConsoleNote(c);
     const empty=q('#emuConsoleEmpty');
     empty.hidden=games.length>0;
-    empty.textContent=all.length?'Nenhum jogo com esse nome.':'Nenhum jogo de '+c.name+' ainda. Coloque seus backups na pasta "'+c.id+'" e clique em Atualizar biblioteca.';
-    grid.innerHTML=games.map(romCard).join('');
-    watchCovers(grid);
+    empty.textContent=all.length?'Nenhum jogo com esse nome.':'Nenhum jogo de '+c.name+' ainda. Copie os arquivos para a pasta "'+c.id+'" (botão Abrir pasta) e volte para atualizar a biblioteca.';
+    gradeConsole.mostra(games);
   }
   function renderEmu(){
-    consolesGrid.hidden=Boolean(emuConsole);consoleView.hidden=!emuConsole;q('#emuFilters').hidden=Boolean(emuConsole);
+    const aberto=Boolean(emuConsole);q('#emuGeral').hidden=aberto;consoleView.hidden=!aberto;for(const id of ['#emuBack','#retroSearchBox','#emuConsoleFolder'])q(id).hidden=!aberto;
     if(emuConsole)renderConsoleGames();else renderConsoles();
   }
-  function openConsole(id){emuConsole=id;search.value='';renderEmu();window.scrollTo({top:0});setTimeout(()=>(grid.querySelector('.retro-card')||q('#emuBack')).focus(),0)}
+  function openConsole(id){emuConsole=id;search.value='';renderEmu();window.scrollTo({top:0});setTimeout(()=>(gradeConsole.focar(0)||q('#emuBack')).focus({preventScroll:true}),0)}
   function backToConsoles(){const last=emuConsole;emuConsole=null;renderEmu();setTimeout(()=>consolesGrid.querySelector('[data-console="'+CSS.escape(last||'')+'"]')?.focus(),0)}
 
   // ---------------------------------------------------------------- aba Jogos (tudo o que você tem)
@@ -144,16 +150,17 @@
     }
     let present=entries.map(()=>false);
     if(entries.length){try{present=await window.desktop.checkLocalCopies(entries.map(e=>e.copy))}catch{}}
-    const items=typeof state!=='undefined'?state.items:[];
-    downloaded=entries.filter((_,i)=>present[i]).map(entry=>({entry,item:items.find(i=>i.id===entry.id)||(entry.serial?items.find(i=>i.serial===entry.serial):null)||null}));
-    renderContent();
+    const items=typeof state!=='undefined'?state.items:[],porId=new Map(items.map(i=>[i.id,i]));
+    downloaded=entries.filter((_,i)=>present[i]).map(entry=>({entry,item:porId.get(entry.id)||(entry.serial?items.find(i=>i.serial===entry.serial):null)||null}));
+    if(!q('#contentPage').hidden)renderContent();
+    window.lumeJogos?.atualiza();
   }
-  function hbCover(d){return (d.item?.cover&&(typeof capaLocal==='function'?capaLocal(d.item.cover):d.item.cover))||(typeof retroCover==='function'?retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0):'')}
-  // 1.9.0: a página de conteúdos serve duas abas, igual ao PS4:
-  //   Games = o que você baixou da Loja; ROMs = seus backups de todos os consoles (filtro por console).
+  function hbCover(d){return (d.item?.cover&&(typeof capaLocal==='function'?capaLocal(d.item.cover):d.item.cover))||window.lumeTema.capa(d.entry.title,d.entry.serial||'')}
+  // A mesma página serve três telas de Jogos:
+  //   Todos = tudo; Games = o que você baixou da Loja; ROMs = seus backups de todos os consoles (filtro por console).
   let contentMode='games';
   const fold=v=>String(v||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  const byTitle=(a,b)=>a.title.localeCompare(b.title,'pt-BR',{sensitivity:'base',numeric:true});
+  const ordena=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true}),byTitle=(a,b)=>ordena.compare(a.title,b.title);
   function sortList(list,order){
     if(order==='za')return list.sort((a,b)=>byTitle(b,a));
     if(order==='size')return list.sort((a,b)=>(b.size||0)-(a.size||0)||byTitle(a,b));
@@ -162,43 +169,42 @@
   function contentItems(filter){
     const text=fold(contentSearch.value.trim()),order=q('#contentSort')?.value||'az';
     const has=(...fields)=>!text||fields.some(f=>fold(f).includes(text));
-    if(contentMode==='roms')return sortList(library.games.filter(g=>(filter==='all'||g.console===filter)&&has(g.title,g.file)).map(g=>({kind:'rom',title:g.title,size:g.size,g})),order);
-    return sortList(downloaded.filter(d=>has(d.entry.title,d.entry.filename,d.entry.serial)).map(d=>({kind:'hb',title:d.entry.title,size:d.entry.copy?.size,d})),order);
+    const lista=[];
+    if(contentMode!=='games'&&filter!=='homebrew')for(const g of library.games)if((filter==='all'||g.console===filter)&&has(g.title,g.file))lista.push({kind:'rom',title:g.title,size:g.size,g});
+    if(contentMode!=='roms'&&(filter==='all'||filter==='homebrew'))for(const d of downloaded)if(has(d.entry.title,d.entry.filename,d.entry.serial))lista.push({kind:'hb',title:d.entry.title,size:d.entry.copy?.size,d});
+    return sortList(lista,order);
   }
+  const TEXTOS={tudo:['Todos os jogos','Suas ROMs e o que você baixou da Loja.','Coloque seus jogos na pasta de cada console, use "Escanear pasta ou disco" em Emuladores ou baixe algo na Loja.'],
+    roms:['ROMs','Seus backups de todos os consoles.','Coloque seus jogos na pasta de cada console ou use "Escanear pasta ou disco" em Emuladores.'],
+    games:['Games','O que você baixou da Loja e ainda está no PC.','Baixe homebrew ou emuladores na Loja: o que estiver no PC aparece aqui.']};
   function renderContent(){
-    const roms=contentMode==='roms';
-    const chips=roms?[['all','Todos os consoles',library.games.length]]:[['all','Baixados',downloaded.length]];
-    if(roms)for(const c of library.consoles){const n=countOf(c.id);if(n)chips.push([c.id,c.name,n])}
+    const [titulo,intro,vazio]=TEXTOS[contentMode],total=(contentMode!=='games'?library.games.length:0)+(contentMode!=='roms'?downloaded.length:0);
+    const chips=[['all',contentMode==='games'?'Baixados':'Todos',total]];
+    if(contentMode!=='games')for(const c of library.consoles){const n=countOf(c.id);if(n)chips.push([c.id,c.name,n])}
+    if(contentMode==='tudo'&&downloaded.length)chips.push(['homebrew','Baixados da Loja',downloaded.length]);
     if(!chips.some(([id])=>id===contentFilter))contentFilter='all';
-    contentFilters.innerHTML=chips.map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-content-filter="'+esc(id)+'" aria-pressed="'+(id===contentFilter)+'">'+esc(label)+' <span>'+n+'</span></button>').join('')+
-      (roms?'':'<button type="button" class="filter-chip focusable" data-content-favorites aria-pressed="false">Favoritos <span id="favoriteCount">'+(window.lumeFavorites?.records?.size??0)+'</span></button>');
-    const items=contentItems(contentFilter),chip=chips.find(([id])=>id===contentFilter);
-    q('#contentKicker').textContent=roms?'ROMS · '+(contentFilter==='all'?'TODOS OS CONSOLES':chip[1].toUpperCase()):'GAMES · BAIXADOS';
-    q('#contentHeading').textContent=roms?'ROMs':'Games';
-    q('#contentIntro').textContent=roms?'Seus backups de todos os consoles. Para jogar num console só, use o modo emulação (aba Emuladores).':'O que você já baixou da Loja e ainda está no PC.';
+    contentFilters.innerHTML=chips.length<3&&contentMode!=='games'?'':chips.map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-content-filter="'+esc(id)+'" aria-pressed="'+(id===contentFilter)+'">'+esc(label)+' <span>'+n+'</span></button>').join('');
+    const items=contentItems(contentFilter);
+    q('#contentHeading').textContent=titulo;q('#contentIntro').textContent=intro;
     q('#contentCount').textContent=plural(items.length,'item','itens');
-    const nothing=roms?!library.games.length:!downloaded.length;
-    q('#contentEmpty').hidden=!nothing;
-    q('#contentEmpty p').textContent=roms?'Coloque seus jogos na pasta de cada console ou use "Escanear pasta ou disco" na aba Emuladores.':'Baixe homebrew ou emuladores na Loja: o que estiver no PC aparece aqui.';
-    contentGrid.innerHTML=items.map(x=>x.kind==='rom'?romCard(x.g):
-      '<button class="media-card hb-card focusable" data-hb-id="'+esc(x.d.entry.id||x.d.entry.copy.path)+'" aria-label="Abrir '+esc(x.title)+'"><img class="card-cover" src="'+esc(hbCover(x.d))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">HOMEBREW</span><span class="card-info"><h3>'+esc(x.title)+'</h3><p>'+esc(['Baixado',x.d.entry.serial,bytes(x.d.entry.copy.size)].filter(Boolean).join(' · '))+'</p></span></button>').join('')+
-      (!nothing&&!items.length?'<p class="empty-state">Nada encontrado com esse nome.</p>':'');
-    for(const img of contentGrid.querySelectorAll('.hb-card img'))img.addEventListener('error',()=>{const d=downloaded.find(x=>(x.entry.id||x.entry.copy.path)===img.closest('.hb-card').dataset.hbId);if(d&&typeof retroCover==='function')img.src=retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0)},{once:true});
-    watchCovers(contentGrid);
+    q('#contentEmpty').hidden=total>0;q('#contentEmpty p').textContent=vazio;
+    q('#contentNada').hidden=!total||items.length>0;
+    gradeConteudo.mostra(items);
   }
+  window.lumeEmulacao.peca({solta(){gradeConteudo.mostra([])},volta(){gradeConsole.mostra([]);consolesGrid.replaceChildren();emuConsole=null}});
   async function sendLocalCopy(entry){
     const config=typeof loadFtp==='function'?loadFtp():{};
     if(!config.host){window.lumeNav?.show('ftp');toast('Informe o IP do PS4 e clique em Conectar; depois envie de novo.');return}
     try{
       const r=await window.desktop.ftpmEnqueue({config,direction:'up',items:[{path:entry.copy.path}],remoteFolder:config.remotePath||'/data/pkg',overwrite:false});
-      toast(r?.added?'Enviando ao PS4: acompanhe na aba FTP.':'Nada para enviar.');
-    }catch(error){toast('Não foi possível enviar ao PS4: '+(error?.message||error))}
+      toast(r?.added?'Enviando ao PS4. Acompanhe em Downloads.':'Nada para enviar.');
+    }catch(error){toast('Não foi possível enviar ao PS4: '+(error?.message||error),true)}
   }
   function openHomebrew(key){
     const d=downloaded.find(x=>(x.entry.id||x.entry.copy.path)===key);if(!d)return;
     const {entry,item}=d,file=item?.files?.find(f=>f.name===entry.filename)||null,cover=hbCover(d);
     const rows=[['Arquivo',entry.filename],['Tamanho',bytes(entry.copy.size)],['Código',entry.serial],['Salvo em',entry.copy.path]].filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
-    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">HOMEBREW BAIXADO</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+'<button class="primary-button focusable" data-send>Enviar ao PS4</button>'+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
+    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">Baixado da Loja</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+'<button class="primary-button focusable" data-send>Enviar ao PS4</button>'+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
     dialog.showModal();
     (q('[data-send]',details)||q('[data-folder]',details)).focus();
     q('[data-close]',details).onclick=()=>dialog.close();
@@ -210,16 +216,17 @@
   }
 
   // ---------------------------------------------------------------- comum
-  function render(){renderEmu();renderContent()}
+  function render(){conta();if(!q('#retroPage').hidden)renderEmu();if(!q('#contentPage').hidden)renderContent();window.lumeJogos?.atualiza()}
   async function refresh(showMessage){
     if(loading)return loading;
     const button=q('#retroRefresh');button.disabled=true;button.textContent='Lendo pastas…';
     loading=(async()=>{
       try{
         library=await window.desktop.retroLibrary();
-        loaded=true;render();renderSources();
+        loaded=true;render();renderSources();confereProntos();
+        window.lumeSettingsExtra?.mudou?.();
         if(showMessage)toast(plural(library.games.length,'jogo','jogos')+' na biblioteca.');
-      }catch(error){toast('Não foi possível ler as pastas: '+(error.message||error))}
+      }catch(error){toast('Não foi possível ler as pastas: '+(error.message||error),true)}
       finally{button.disabled=false;button.textContent='Atualizar biblioteca';loading=null}
     })();
     return loading;
@@ -255,7 +262,7 @@
     if(q('#emuControls')!==box)return;
     const chip=(v,l)=>'<button type="button" class="filter-chip focusable" data-ctl="'+v+'" aria-pressed="'+(s.modo===v)+'">'+l+'</button>';
     box.innerHTML='<p><strong>Jogar com:</strong></p><div class="filter-chips">'+chip('auto','Automático')+chip('controle','Controle')+chip('teclado','Teclado')+'</div>'+
-      '<p class="muted">'+(s.padName?'🎮 Controle reconhecido: '+esc(s.padName)+'. ':'Nenhum controle reconhecido ainda (aperte um botão do controle com o Lume aberto). ')+
+      '<p class="muted">'+(s.padName?'Controle reconhecido: '+esc(s.padName)+'. ':'Nenhum controle reconhecido ainda (aperte um botão do controle com o Lume aberto). ')+
       'Agora: <b>'+(s.efetivo==='controle'?'controle':'teclado')+'</b>.'+(c.id==='ps2'||c.id==='dreamcast'?' Neste console o teclado e o controle funcionam juntos.':'')+'</p>'+
       (s.efetivo==='teclado'&&KEY_HELP[c.id]?'<p class="muted">Teclado: '+KEY_HELP[c.id]+'</p>':'')+
       (c.id==='3ds'&&s.efetivo==='controle'?'<p class="muted">No 3DS o Azahar usa o teclado por padrão. Para o controle: "Abrir o Azahar" › Emulação › Configurar › Controles › "Mapeamento automático".</p>':'');
@@ -263,20 +270,21 @@
   window.desktop.onRetroPs3Status?.(st=>{const p=q('#ps3Status');if(p)p.textContent=st.texto;if(st.fase==='pronto'){const c=consoleOf(emuConsole);if(c)fillReady(c)}});
   window.addEventListener('gamepadconnected',event=>{window.desktop.retroGamepad?.(event.gamepad.id);const c=consoleOf(emuConsole);if(c?.kind==='external')fillControls(c)});
 
-  function enterEmulators(){if(!loaded)refresh(false);else renderEmu();for(const pad of navigator.getGamepads?.()||[])if(pad){window.desktop.retroGamepad?.(pad.id);break}}
+  function enterEmulators(){if(!loaded)refresh(false);renderEmu();for(const pad of navigator.getGamepads?.()||[])if(pad){window.desktop.retroGamepad?.(pad.id);break}}
   function enterContent(){if(!loaded)refresh(false);refreshDownloaded()}
   // Mantido para os testes e para quem chamava a antiga aba "Jogos".
   function showRetro(visible){if(visible)window.lumeNav?.show('emuladores')}
 
   q('#retroRefresh').addEventListener('click',()=>refresh(true));
-  search.addEventListener('input',renderConsoleGames);
-  contentSearch.addEventListener('input',renderContent);
+  let esperaBusca=0;const depois=fn=>()=>{clearTimeout(esperaBusca);esperaBusca=setTimeout(fn,90)};
+  search.addEventListener('input',depois(()=>{if(emuConsole)renderConsoleGames()}));
+  contentSearch.addEventListener('input',depois(renderContent));
   const openFolder=()=>window.desktop.retroOpenFolder(emuConsole||'');
   q('#retroOpenFolder').addEventListener('click',openFolder);
   q('[data-retro-open]').addEventListener('click',openFolder);
   q('#emuConsoleFolder').addEventListener('click',openFolder);
   q('#emuBack').addEventListener('click',backToConsoles);
-  q('#retroPickRoot').addEventListener('click',async()=>{const result=await window.desktop.retroPickRoot();if(result?.ok){covers.clear();await refresh(true)}});
+  q('#retroPickRoot').addEventListener('click',async()=>{const result=await window.desktop.retroPickRoot();if(result?.ok){covers.clear();pedidas.clear();await refresh(true)}});
   consolesGrid.addEventListener('click',event=>{const card=event.target.closest('.console-card');if(card)openConsole(card.dataset.console)});
   q('#emuFilters').addEventListener('click',event=>{const chip=event.target.closest('[data-console-filter]');if(!chip)return;consoleFilter=chip.dataset.consoleFilter;renderConsoles();q('#emuFilters [data-console-filter="'+consoleFilter+'"]')?.focus()});
   // Emulador instalado pelo usuário (PS2, GameCube, Wii, PS3, Wii U, 3DS, Dreamcast, Xbox, Switch).
@@ -292,18 +300,18 @@
       const file=Boolean(event.target.closest('[data-ps3-file]'));
       for(const b of document.querySelectorAll('[data-ps3-fw],[data-ps3-file]'))b.disabled=true;
       try{const r=file?await window.desktop.retroPs3FirmwareFile():await window.desktop.retroPs3Firmware();if(r?.ok)toast('Firmware do PS3 instalado!')}
-      catch(error){const m=String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(m!=='cancelado')toast(m)}
+      catch(error){const m=String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(m!=='cancelado')toast(m,true)}
       await fillReady(c);return;
     }
     if(event.target.closest('[data-emu-open]')){
       try{await window.desktop.retroOpenEmulator(c.id);toast('Abrindo o '+(c.emulator.name||'emulador')+'…')}
-      catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''))}
+      catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''),true)}
       return;
     }
     if(event.target.closest('[data-emu-clear]')){await window.desktop.retroClearEmulator(c.id);c.emulator.exe='';return renderConsoleGames()}
     if(event.target.closest('[data-emu-pick]')){
       try{const r=await window.desktop.retroPickEmulator(c.id);if(r?.ok){c.emulator.exe=r.exe;renderConsoleGames();toast('Emulador de '+c.name+' escolhido.')}}
-      catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''))}
+      catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''),true)}
     }
   });
   // Créditos das fotos dos consoles (licenças do Wikimedia Commons).
@@ -312,7 +320,7 @@
     if(!list.childElementCount){
       try{
         const credits=await window.desktop.retroCredits();
-        list.innerHTML=credits.map(c=>'<li><img src="retro/consoles/'+esc(c.console)+'.png" alt=""><div><strong>'+esc(c.name)+'</strong><span>'+esc(c.artist||'Autor não informado')+' · '+esc(c.license)+'</span><button type="button" class="link-button focusable" data-credit-page="'+esc(c.page)+'">'+esc(c.file)+'</button></div></li>').join('');
+        list.innerHTML=credits.map(c=>'<li><img src="retro/consoles/'+esc(c.console)+'.png" alt=""><div><strong>'+esc(c.name)+'</strong><span>'+esc(c.artist||'Autor não informado')+' · '+esc(c.license)+'</span><button type="button" class="link-button focusable" data-esquerda data-credit-page="'+esc(c.page)+'">'+esc(c.file)+'</button></div></li>').join('');
       }catch{list.innerHTML='<li>Não foi possível ler os créditos.</li>'}
     }
     q('#creditsDialog').showModal();
@@ -372,20 +380,21 @@
     }
   });
   q('#contentSort')?.addEventListener('change',renderContent);
-  contentFilters.addEventListener('click',event=>{if(event.target.closest('[data-content-favorites]')){window.lumeShell?.openFavorites();return}const chip=event.target.closest('[data-content-filter]');if(!chip)return;contentFilter=chip.dataset.contentFilter;renderContent();contentFilters.querySelector('[data-content-filter="'+CSS.escape(contentFilter)+'"]')?.focus()});
+  contentFilters.addEventListener('click',event=>{const chip=event.target.closest('[data-content-filter]');if(!chip)return;contentFilter=chip.dataset.contentFilter;renderContent();contentFilters.querySelector('[data-content-filter="'+CSS.escape(contentFilter)+'"]')?.focus()});
 
   async function play(id){
     try{
       const result=await window.desktop.retroPlay(id);
+      window.lumeJogos?.jogou(id);window.lumeFundo?.jogoAbriu();
       if(result?.external){const g=library.games.find(x=>x.id===id);toast('Abrindo '+(g?g.title:'o jogo')+' no '+emuName(consoleOf(g?.console)||{})+'…')}
     }
-    catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''))}
+    catch(error){toast(String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''),true)}
   }
   function openDetails(id){
     const g=library.games.find(game=>game.id===id);if(!g)return;
     const rows=[['Console',g.consoleName],['Gênero',g.genre],['Desenvolvedora',g.developer],['Ano',g.year],['Jogadores',g.players],['Arquivo',g.file],['Tamanho',bytes(g.size)],['Local',g.location||'Pasta do Lume']]
       .filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
-    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(coverOf(g))+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(coverOf(g))+'" alt="Capa de '+esc(g.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+esc(g.consoleLabel)+'</span><h2>'+esc(g.title)+'</h2>'+(g.fullTitle&&g.fullTitle!==g.title?'<p class="item-count">'+esc(g.fullTitle)+'</p>':'')+'<dl class="retro-meta">'+rows+'</dl>'+(g.summary?'<p class="details-description">'+esc(g.summary)+'</p>':'')+'<div class="details-actions"><button class="primary-button focusable" data-play>▶ Jogar'+(consoleOf(g.console)?.kind==='external'?' no '+esc(emuName(consoleOf(g.console))):'')+'</button><button class="ghost-button focusable" data-folder>Abrir pasta</button></div><p class="item-count retro-help">No jogo: Esc (ou Home / Select+Start no controle) abre o menu com Continuar, Salvar estado, Carregar estado, Reiniciar e Sair.</p></div></div>';
+    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(coverOf(g))+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(coverOf(g))+'" alt="Capa de '+esc(g.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+esc(g.consoleLabel)+'</span><h2>'+esc(g.title)+'</h2>'+(g.fullTitle&&g.fullTitle!==g.title?'<p class="item-count">'+esc(g.fullTitle)+'</p>':'')+'<dl class="retro-meta">'+rows+'</dl>'+(g.summary?'<p class="details-description">'+esc(g.summary)+'</p>':'')+'<div class="details-actions"><button class="primary-button focusable" data-play>Jogar'+(consoleOf(g.console)?.kind==='external'?' no '+esc(emuName(consoleOf(g.console))):'')+'</button><button class="ghost-button focusable" data-folder>Abrir pasta</button></div><p class="item-count retro-help">No jogo, Esc no teclado ou L3+R3 no controle (também Home ou Select+Start) abre o menu: salvar, carregar, imagem, botões e sair.</p></div></div>';
     dialog.showModal();
     q('[data-play]',details).focus();
     q('[data-close]',details).onclick=()=>dialog.close();
@@ -396,14 +405,6 @@
     const card=event.target.closest('.retro-card,.hb-card');if(!card)return;
     if(card.dataset.retroId)openDetails(card.dataset.retroId);else openHomebrew(card.dataset.hbId);
   });
-  // Setas movem o foco entre os cards (como no controle do PS4).
-  for(const [node,selector] of [[grid,'.retro-card'],[contentGrid,'.media-card'],[consolesGrid,'.console-card']])node.addEventListener('keydown',event=>{
-    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
-    const cards=[...node.querySelectorAll(selector)];const index=cards.indexOf(document.activeElement);if(index<0||!cards.length)return;
-    const columns=Math.max(1,Math.round(node.clientWidth/cards[0].clientWidth));
-    const next=cards[Math.max(0,Math.min(cards.length-1,index+{ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[event.key]))];
-    if(next){event.preventDefault();event.stopPropagation();next.focus()}
-  });
   // Backspace volta para a tela dos consoles (como a Bola no PS4).
   document.addEventListener('keydown',event=>{
     if(event.key!=='Backspace'||!emuConsole||q('#retroPage').hidden||document.querySelector('dialog[open]'))return;
@@ -412,10 +413,11 @@
   });
 
   // Lê as pastas ao abrir o app (cria as subpastas de cada console na primeira vez).
-  refresh(false);
-  window.lumeRetroUi={refresh,showRetro,play,openDetails,fillReady,fillControls,startScan,get lastScan(){return lastScan},openConsole,backToConsoles,enterEmulators,enterContent,refreshDownloaded,openHomebrew,
+  refresh(false);refreshDownloaded();
+  window.lumeRetroUi={refresh,showRetro,play,openDetails,fillReady,fillControls,startScan,get lastScan(){return lastScan},openConsole,backToConsoles,enterEmulators,enterContent,refreshDownloaded,openHomebrew,sendLocalCopy,
     get library(){return library},get downloaded(){return downloaded},get emuConsole(){return emuConsole},
+    pedeCapa,capaDe:coverOf,capaBaixado:hbCover,placeholder,
     get contentFilter(){return contentFilter},setContentFilter(id){contentFilter=id;renderContent()},
-    get contentMode(){return contentMode},setContentMode(mode){if(mode!==contentMode){contentMode=mode;contentFilter='all'}if(!loaded)refresh(false);if(mode==='games')refreshDownloaded();else renderContent()},
+    get contentMode(){return contentMode},setContentMode(mode){if(mode!==contentMode){contentMode=mode;contentFilter='all'}if(!loaded)refresh(false);renderContent();if(mode!=='roms')refreshDownloaded()},
     renderContent,renderConsoleGames};
 })();

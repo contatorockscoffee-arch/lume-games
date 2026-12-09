@@ -321,7 +321,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar: c => aplicados.push(c) },
         desktop: { cloudCatalog: async (acao, args) => { chamadas.push([acao, args]); return { versao: 1, total: 0 }; } } },
       document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: { open: () => ({}) }, localStorage: { getItem: () => null, setItem() {} },
-      confirm: () => respostas.shift(), setTimeout: () => 0, clearTimeout() {} };
+      setTimeout: () => 0, clearTimeout() {} };
+    ctx.window.lumeDialogo = { confirmar: async () => respostas.shift() };   // pergunta do Lume no lugar da caixa do Windows
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
     respostas = [true, false];
@@ -347,7 +348,7 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
   const adminUi = async (itens) => {
     const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog: async () => ({ versao: 3, itens }) } },
       document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: idbFalso(), localStorage: { getItem: () => null, setItem() {} },
-      setTimeout, clearTimeout, confirm: () => true };
+      setTimeout, clearTimeout };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
     await ctx.window.lumeAdminUi.carregar(true);
