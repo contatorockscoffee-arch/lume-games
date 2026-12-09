@@ -277,9 +277,12 @@ const profileSelfId=()=>meId;
   async function visible(on){
     onPage=on;
     if(on){
+      const antes=chatWith;
       if(!connected){poe(q('#roomMessages'),'<div class="ftp-state"><span>Entre na sua conta Lume para ver a Comunidade.</span></div>');return}
       if(window.lumeModeration&&!(await window.lumeModeration.gate()))return;   // regras ainda não aceitas ou conta banida
-      await loadRooms();openRoom(room);roomsTick();pollBadge();tick();
+      await loadRooms();
+      if(chatWith===antes)openRoom(room);                                      // já escolheu uma pessoa enquanto carregava: fica nela
+      roomsTick();pollBadge();tick();
     }else{clearTimeout(pollTimer);clearTimeout(roomsTimer);picker.hidden=true}
   }
   // Modo emulação: a Comunidade sai da memória e, na volta, abre na mesma sala ou conversa.

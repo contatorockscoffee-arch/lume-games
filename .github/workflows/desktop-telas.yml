@@ -28,7 +28,7 @@ jobs:
         run: mkdir -p vendor/7zip-full && cp "/c/Program Files/7-Zip/"7z.* vendor/7zip-full/
       - name: Todas as telas só com o controle
         if: ${{ !cancelled() }}
-        run: node test/tela/andar.js
+        run: for t in 1440x900 960x640; do TAM=$t node test/tela/andar.js || ruim=1; done; exit ${ruim:-0}
       - name: Função por função
         if: ${{ !cancelled() }}
         run: node test/real/funcoes.js "$RUNNER_TEMP/real"

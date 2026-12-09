@@ -21,9 +21,9 @@ exports.resto=async t=>{
   });
   await G('2.10','Comunidade',async()=>{
     const apelido=`[...document.querySelectorAll('#communityUsers [data-user]')]`;
-    await T('Clicar numa pessoa da lista abre a conversa privada',async()=>{await aba('comunidade');await ate(apelido+'.length>=2',12000);await clica(`(()=>${apelido}.find(b=>/Ana/.test(b.textContent)))()`);await ate(vis('#chatPanel')+"&&/Ana/.test(document.querySelector('#chatName').textContent)");await dorme(400);await clica('#chatBack')});
+    await T('Clicar numa pessoa da lista abre a conversa privada',async()=>{await aba('comunidade');await ate(apelido+'.length>=2',12000);await dorme(1500);await clica(`(()=>${apelido}.find(b=>/Ana/.test(b.textContent)))()`);await ate(vis('#chatPanel')+"&&/Ana/.test(document.querySelector('#chatName').textContent)");await dorme(400);await clica('#chatBack')});
     await T('Tocar na reação de novo tira a reação',async()=>{if(await js(vis('#chatPanel')))await clica('#chatBack');await js("lumeCommunity.openRoom('geral')");await ate(vis('#roomMessages .react-chip'),9000,'a reação feita antes');if(!await js("Boolean(document.querySelector('#roomMessages .react-chip'))"))throw new Error('sem reação (depende do grupo Comunidade)');const n=await js("document.querySelectorAll('#roomMessages .react-chip').length");await clica('#roomMessages .react-chip');await ate(`document.querySelectorAll('#roomMessages .react-chip').length<${n}`,8000)});
-    await T('Copiar o ID da conta, no perfil',async()=>{await clica('#communityProfile');await ate("document.querySelector('#profileAccountId').textContent.length>4");await A.ctl('/frente');await clica('#profileCopyId');await ate("/copiado/i.test(document.querySelector('#toast').textContent)",5000);await js("document.querySelector('#profileDialog').close()")},'Avatar, no alto à direita');
+    await T('Copiar o ID da conta, no perfil',async()=>{await clica('#communityProfile');await ate("document.querySelector('#profileAccountId').textContent.length>4");await A.ctl('/frente');await dorme(900);await clica('#profileCopyId');await ate("/copiado/i.test(document.querySelector('#toast').textContent)",5000);await js("document.querySelector('#profileDialog').close()")},'Avatar, no alto à direita');
   });
   await G('2.12','Downloads, Em andamento',async()=>{
     await T('Cancelar tudo do FTP para os envios',async()=>{
