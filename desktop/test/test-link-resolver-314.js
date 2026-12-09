@@ -7,7 +7,7 @@ const {createDownloader}=require(path.resolve(process.argv[2]||path.join(__dirna
 
 const conteudo=Buffer.alloc(300000,9);Buffer.from('7f434e54','hex').copy(conteudo);
 let porta=0,emitidos=0;const vencidos=new Set(),pedidos=[],cabecalhos=[];
-let cortou=false,modoMediafire='normal';
+let cortou=false,modoMediafire='normal',blueDl=0,blue404=0;
 const b64=s=>Buffer.from(s).toString('base64');
 const srv=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://x'),base='http://127.0.0.1:'+porta;
@@ -29,6 +29,11 @@ const srv=http.createServer((req,res)=>{
   if(u.pathname==='/ss/file/abc'){
     return html('<a id="download_button" href="'+base+'/direto/jogo-teste.pkg?t=ss">Download</a> <b>File Size:</b> 1 MB');
   }
+  // BlueRoms de mentira: o 1º endereço da página não existe (404), o 2º ("__") tem o botão; a página /download traz
+  // o link de OUTRA versão e o do mesmo arquivo, com validade nova
+  if(u.pathname==='/br/game/ps1/jogo_teste__')return html('<a href="/download/gAAAA-teste" class="btn">Download Now</a>');
+  if(u.pathname==='/br/download/gAAAA-teste'){blueDl++;return html('<a href="'+base+'/ps1/Jogo%20Teste%20%28Europe%29/Jogo%20Teste%20%28Europe%29.7z?expires=9999999999&amp;sig=e">x</a> <a href="'+base+'/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=9999999999&amp;sig=novo">Baixar</a>')}
+  if(u.pathname.startsWith('/br/'))blue404++;
   if(u.pathname==='/ss/file/robo')return html('<html>Verify you are human <div class="cf-turnstile"></div></html>');
   if(u.pathname==='/drive/download'){
     if(u.searchParams.get('id')==='GRANDE'&&!u.searchParams.get('uuid'))
@@ -83,7 +88,16 @@ async function unidades(){
   // archive.org/details: maior arquivo original
   r=await resolvedorLocal('archive').resolver('http://127.0.0.1:'+porta+'/details/item-teste');
   assert.strictEqual(r.url,base+'/ia/download/item-teste/'+'pasta/'+encodeURIComponent('grande arquivo.zip'));
-  console.log('ok: resolvedor (MediaFire, Drive, Pixeldrain, Sendspace, archive.org, captcha, site desconhecido)');
+  // BlueRoms: link assinado vencido -> página do jogo -> /download -> link novo do MESMO arquivo (nunca outra versão)
+  const blue=createResolvedor({hosts:{'127.0.0.1':'blueroms'},apis:{blueroms:base+'/br'}});
+  r=await blue.resolver(base+'/ps1/Jogo%20Teste%20(USA)/Jogo%20Teste%20(USA).7z?expires=1000&sig=velho');
+  assert.strictEqual(r.url,base+'/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=9999999999&sig=novo','blueroms: '+r.url);
+  assert.strictEqual(r.headers?.Referer,base+'/br/download/gAAAA-teste');
+  assert.ok(blue404>=1,'blueroms: tentou primeiro o endereço sem "__"');
+  const antes=blueDl;r=await blue.resolver(base+'/ps1/Jogo%20Teste%20(USA)/Jogo%20Teste%20(USA).7z?expires=9999999999&sig=x');
+  assert.ok(/sig=x$/.test(r.url)&&blueDl===antes,'blueroms: link que ainda vale não abre página');
+  await assert.rejects(blue.resolver(base+'/ps1/Sumiu%20Teste%20(USA)/Sumiu%20Teste%20(USA).7z?expires=1000&sig=1'),/Não achei este jogo no BlueRoms/);
+  console.log('ok: resolvedor (MediaFire, Drive, Pixeldrain, Sendspace, archive.org, BlueRoms, captcha, site desconhecido)');
 }
 
 async function baixar(modo,previo){
