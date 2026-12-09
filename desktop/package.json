@@ -49,6 +49,8 @@
       "main.js",
       "app-updater.js",
       "downloader.js",
+      "link-lista.js",
+      "link-resolver.js",
       "velocidade.js",
       "planilha.js",
       "varredura.js",

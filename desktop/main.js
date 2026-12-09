@@ -15,6 +15,8 @@ const {registerRemotePlay}=require('./remote-play');
 const {registerBartop}=require('./bartop');
 const {registerTorrentEngine}=require('./torrent-engine');
 const {createDownloader,archiveLogado}=require('./downloader');
+const {createRenovador}=require('./link-lista');
+const {createResolvedor}=require('./link-resolver');
 const {registerRetroScheme,createRetro}=require('./retro');
 const {createCloudSync}=require('./cloud-sync');
 const {registerAdminCatalogo}=require('./admin-catalogo-main');
@@ -28,7 +30,7 @@ const {createAcervo}=require('./acervo');
 const {createContaCatalogo}=require('./conta-catalogo');
 const {createCapasFalhas}=require('./capas-falhas');
 const {createCapasExtras,createContasCapa,doAmbiente}=require('./capas-extras');
-let ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
+let cloudRef=null,ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
 // Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
 registerRetroScheme(protocol);
@@ -199,6 +201,7 @@ app.whenReady().then(()=>{
     libraryRoot:()=>path.join(libraryRoot(),'roms'),onGameClosed:()=>cloud?.syncSoon(800,'jogo fechado'),
     som:aparencia.som,packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
   cloud=createCloudSync({imagem:url=>imagemEscolhida({url},capas,owner),app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account),onLogin:()=>contaRef?.logo(500)});
+  cloudRef=cloud;
   retro.register();cloud.register();registrarCatalogoDaConta({cloud,capas,owner});
   // 2.9.4: electron . --gerar-capas-ci  (workflow "Capas - atualizar pacote"; precisa de LUME_CAPAS_CI=1).
   // Abre o app escondido, espera as fontes padrão sincronizarem, busca as capas que faltam (mesma busca do
@@ -233,8 +236,32 @@ function safeFileName(name){return path.basename(name).replace(/[<>:"/\\|?*\x00-
 // Downloads: lógica em downloader.js (tentativas automáticas, retomada pelo .part, fallback pkg-zone).
 const isArchiveHost=url=>{const host=new URL(url).hostname;return host==='archive.org'||host.endsWith('.archive.org')};
 const archiveConectado=async()=>archiveLogado(await archiveSession().cookies.get({domain:'archive.org'}));
+// 3.1.4: link da lista que já responde 401/403/404/410: consulta de novo as listas de onde o item veio (só em memória).
+// Ordem: as listas do próprio item (o app manda), o catálogo oficial (servidor lume-api) e as fontes padrão;
+// item de ROM também consulta a lista de ROMs do repositório (a mesma que o PS4 consulta).
+const LISTA_ROMS='https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json';
+async function lerListaRemota(url){
+  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  return JSON.parse((await response.text()).replace(/^\uFEFF/,''));
+}
+function listasParaRenovar(alvo){
+  const tipoDaLista=nome=>/dlc/i.test(nome)?'dlc':/update/i.test(nome)?'update':/^games$/i.test(nome)?'game':'';
+  const listas=[],vistos=new Set();
+  const poe=(id,rotulo,tipo,ler)=>{if(vistos.has(id))return;vistos.add(id);listas.push({id,rotulo,tipo,ler})};
+  for(const fonte of Array.isArray(alvo?.fontes)?alvo.fontes:[]){
+    const url=githubCatalogUrl(String(fonte||''));
+    if(url)poe(url,new URL(url).hostname+new URL(url).pathname,'',()=>lerListaRemota(url));
+  }
+  if(cloudRef)poe('lume-oficial','catálogo oficial do Lume','',()=>cloudRef.catalog('ler'));
+  if(alvo?.tipo==='rom')poe(LISTA_ROMS,'lista de ROMs do Lume','rom',()=>lerListaRemota(LISTA_ROMS));
+  for(const [nome,url] of Object.entries(require('./app/default-sources')))
+    if(/^https:/.test(url))poe(url,new URL(url).hostname+new URL(url).pathname,tipoDaLista(nome),()=>lerListaRemota(url));
+  return listas;
+}
+const renovador=createRenovador({listas:listasParaRenovar,log:m=>console.log(m),ttl:5*60*1000})   // a consulta de antes de baixar reaproveita a lista por 5 min; depois de um erro, lê de novo;
 const downloader=createDownloader({
-  publicHttps,send,archiveConectado,
+  publicHttps,send,archiveConectado,renovarLink:args=>renovador.renovar(args),resolvedor:createResolvedor(),
   fetchFor:url=>isArchiveHost(url)?(input,init)=>archiveSession().fetch(input,init):fetch
 });
 // 2.8.5: "Cancelar" apaga o parcial (.part e .part.json). Quedas, falhas e "Pausar"
@@ -492,11 +519,14 @@ ipcMain.handle('ftp-test',async(_e,config)=>{
   try{return{ok:true,message:'PS4 conectado com sucesso.'}}finally{client.close()}
 });
 
-ipcMain.handle('download-file',async(_e,{url,name,jobId,directory,titleId,libraryKind,consoleId})=>{
+ipcMain.handle('download-file',async(_e,{url,name,jobId,directory,titleId,libraryKind,consoleId,renova})=>{
+  // renova: o que identifica o item para achar o link novo; o app avisa a fila quando a URL troca
+  const alvo=renova&&typeof renova==='object'?{codigo:String(renova.codigo||titleId||''),nome:String(renova.nome||''),arquivo:String(renova.arquivo||name||''),tipo:String(renova.tipo||''),versao:String(renova.versao||''),fontes:Array.isArray(renova.fontes)?renova.fontes.slice(0,40).map(String):[]}:undefined;
+  const onUrl=novo=>send('link-renovado',{jobId,url:novo});
   if(jobId){
     const {file,key}=await reserveDownloadPath(await downloadFolder(directory,libraryKind,consoleId),name);
     try{
-      await downloadTo(url,file,'pc',name,jobId,{titleId});
+      await downloadTo(url,file,'pc',name,jobId,{titleId,alvo,onUrl});
       return {ok:true,path:file,copy:{path:file,size:(await fsp.stat(file)).size}};
     }finally{reservedPaths.delete(key)}
   }

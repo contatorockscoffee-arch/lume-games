@@ -97,6 +97,7 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
 | O Wi-Fi não lista redes | O `wpa_supplicant` estava sem EAP | `prepare-defconfig.sh` |
 | Imagem cortada no projetor com adaptador HDMI→VGA | Ele confundia o sinal de 800x600 com outro | Resolvido na parede com 1024x768 em Configurações. A correção automática (`lume_modo.cpp`) não foi confirmada |
 | Jogo de SNES a 50 quadros por segundo | Não é defeito: é jogo europeu (PAL). O emulador usa 1,4 ms dos 20 ms de cada quadro | — |
+| Desktop 3.1.4: download da Loja/ROM falha com "HTTP 410. O arquivo não está mais nesse link." (o próprio link da lista venceu) | Só havia renovação quando o link redirecionava | `desktop/link-lista.js`: consulta de novo as listas (oficial, fontes padrão, ROMs, fontes do item) por código, nome exato ou URL antiga e troca só a URL, retomando do .part. `desktop/link-resolver.js`: MediaFire, Drive, Pixeldrain, Sendspace e archive.org/details viram link direto a cada tentativa; a fila guarda o link da lista. Testes `test-link-lista-314.js` e `test-link-resolver-314.js` |
 
 ## 7. Em aberto
 

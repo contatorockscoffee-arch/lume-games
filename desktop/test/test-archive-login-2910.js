@@ -53,6 +53,7 @@ const nega=()=>resp(401,LINK,Buffer.from('x'),'text/html');
     const entrarNoArchive=async()=>{logins++;retomarDepoisDoLogin();return true};
     ${linha('const pedeLoginArchive=')}
     ${funcao('function retomarDepoisDoLogin(')}
+    ${funcao('function renovaDoJob(')}
     ${funcao('async function runDesktopJob(')}
     ${funcao('async function queueAction(')}
     this.q=v=>v?desktopQueue=v:desktopQueue;this.h=()=>downloadHistory;this.run=runDesktopJob;this.acao=queueAction;`,ctx);

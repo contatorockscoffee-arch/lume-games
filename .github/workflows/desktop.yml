@@ -93,6 +93,8 @@ jobs:
           node test/test-consoles-loja-298.js
           node test/test-baixar-2913.js
           node test/test-link-renovado-314.js
+          node test/test-link-lista-314.js
+          node test/test-link-resolver-314.js
           node test/test-capas-pacote.js
           node test/test-acervo.js
           node test/test-conta-catalogo.js
