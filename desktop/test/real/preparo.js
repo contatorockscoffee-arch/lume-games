@@ -21,7 +21,7 @@ app.on('session-created',s=>s.webRequest.onBeforeRequest((d,ok)=>{
 http.createServer(async(req,res)=>{
   let s='';for await(const p of req)s+=p;
   const janelas=()=>BrowserWindow.getAllWindows().map(w=>({titulo:w.getTitle(),cheia:w.isFullScreen(),url:w.webContents.getURL(),zoom:w.webContents.getZoomFactor()}));
-  const r={'/caixa':()=>caixas.push(JSON.parse(s)),'/abertos':()=>abertos.splice(0),'/cortados':()=>[...cortados],'/janelas':janelas,
+  const r={'/caixa':()=>caixas.push(JSON.parse(s)),'/abertos':()=>abertos.splice(0),'/semcaixas':()=>caixas.splice(0).length,'/cortados':()=>[...cortados],'/janelas':janelas,
     '/medidas':()=>app.getAppMetrics().map(m=>({tipo:m.type,pid:m.pid,cpu:m.cpu.percentCPUUsage,segundos:m.cpu.cumulativeCPUUsage,mb:Math.round(m.memory.workingSetSize/1024),privada:Math.round((m.memory.privateBytes||0)/1024)})),
     '/frente':()=>{const w=BrowserWindow.getAllWindows().pop();w.show();w.focus();return true}}[req.url];
   res.end(JSON.stringify(r?r()??null:null));
