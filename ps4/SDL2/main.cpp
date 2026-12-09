@@ -1147,21 +1147,31 @@ static bool refreshCatalogUrl(const Dl* d, const char* oldUrl, char* out, int ou
         if (!json) continue;
         int found = lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
         free(json);
-        if (found && strcmp(out, oldUrl) != 0) { free(romUrls); return true; }
+        if (found && strcmp(out, oldUrl) != 0) {
+            const char* h = strstr(feed, "://"); printf("[lume] renovar link: achado na lista %.60s\n", h ? h + 3 : feed);
+            free(romUrls); return true;
+        }
         out[0] = 0;
     }
     free(romUrls);
     return false;
 }
 
-static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char* out, int outLen) {
-    if (!d || !path || !listed || !*listed || !out || outLen <= 0) return false;
+// antes: 0 = antes de começar ou de retomar; senão, o código HTTP que a URL antiga deu (401/403/404/410).
+static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char* out, int outLen, int antes = 0) {
+    if (!d || !path || !listed || !*listed || !out || outLen <= 0 || !lume_renova_pode(listed)) return false;
     // Magnets/.torrent são identificadores estáveis; Fast usa CDN próprio e
     // não deve ser trocado por um item de outro feed.
     if (isTorrentSource(listed) || isFastPkgUrl(listed)) return false;
     if (!httpInit()) return false;
-    if (!refreshCatalogUrl(d, listed, out, outLen)) return false;
+    if (!refreshCatalogUrl(d, listed, out, outLen)) {
+        if (antes) printf("[lume] renovar link: item nao achado nas listas (HTTP %d antes)\n", antes);
+        return false;
+    }
     char partFile[420]; snprintf(partFile, sizeof partFile, "%s.part", path);
+    printf("[lume] renovar link: url nova de %s (%s; parcial %s)\n", strstr(out, "://") ? strstr(out, "://") + 3 : out,
+           antes ? (antes == 410 ? "HTTP 410" : antes == 404 ? "HTTP 404" : antes == 403 ? "HTTP 403" : "HTTP 401") : "antes de baixar",
+           partBytesOf(path) > 0 ? "retomado" : "novo");
     lume_src_write(partFile, out); // permite retomar o parcial com Range
     SDL_LockMutex(dlMtx);
     snprintf(d->url, sizeof d->url, "%s", out);
@@ -1403,6 +1413,7 @@ static int dlWorker(void*) {
             // Keep one source for the whole task. A retry must not switch an
             // existing .part between the Archive relay and the original URL.
             bool forceDirect = false;
+            bool renovou = false;   // 2.6.4: uma única renovação por erro de link (antes de começar já renovou)
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt > 0) {
@@ -1444,9 +1455,10 @@ static int dlWorker(void*) {
                                            relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
             // URL assinada expirada: consulta novamente o catálogo no próprio
             // PS4 e repete pelo endereço novo, preservando o parcial.
-            if (!fast && (relayStatus == 410 || directStatus == 410 || strstr(why1, "HTTP 410"))) {
-                char renewed[1600] = "";
-                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+            // 2.6.4: 401/403/404/410 -> consulta as listas uma vez; a URL nova vale também para o .part.src.
+            if (int cod = !fast && !renovou ? lume_renova_codigo(relayStatus, directStatus, why1) : 0) {
+                char renewed[1600] = ""; renovou = true;
+                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
                     result = 3;
                     continue;
                 }
@@ -2109,15 +2121,15 @@ static int romWorker(void* soTorrent) {
             const char* source = relay ? relayUrl : listed;
             // Retentativa contínua; cada queda preserva o .part e continua por
             // Range. Cancelar/pausar continua disponível na tela.
-            unsigned long attempt = 0;
+            unsigned long attempt = 0; bool renovou = false;
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt) { SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); next->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
                 int relayStatus = 0, directStatus = 0;
                 result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-                if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
-                    char renewed[1600] = "";
-                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+                if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
+                    char renewed[1600] = ""; renovou = true;
+                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
                         listed = next->url; relay = false; source = listed; result = 3; continue;
                     }
                 }
@@ -2189,15 +2201,15 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
         char relayUrl[1600] = "", relayHeaders[1400] = "";
         bool relay = lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
         const char* source = relay ? relayUrl : src;
-        unsigned long attempt = 0;
+        unsigned long attempt = 0; bool renovou = false;
         for (;;) {   // mesma retentativa da fila de ROMs: cada queda preserva o .part e continua por Range
             if (d->cancel || d->pause) break;
             if (attempt) { SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); d->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
             int relayStatus = 0, directStatus = 0;
             result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-            if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
-                char renewed[1600] = "";
-                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed)) {
+            if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
+                char renewed[1600] = ""; renovou = true;
+                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed, cod)) {
                     src = d->url; relay = false; source = src; result = 3; continue;
                 }
             }
