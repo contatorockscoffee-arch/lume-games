@@ -339,7 +339,7 @@ saida=0" ] && ! grep -q 'SDL_Quit(); exit(0)' "$REPO/ps4/SDL2/main.cpp" && ok "o
     cc -I "$REPO/linux/app/compat" -o "$T/foto" "$REPO/linux/tests/foto/teste-foto.c" $(pkg-config --cflags --libs sdl2) || falha "teste-foto não compilou"
     O=$("$T/foto" | tr '\n' ' ')
     [ "$O" = "sem pedido=0 com pedido=1 foto=1 depois=0 " ] && ok "foto da tela sai mesmo com a tela parada" || falha "foto da tela: $O"
-    grep -q 'lume_tick(dt) || lume_linux_foto_pedida()' "$REPO/ps4/SDL2/main.cpp" && ok "laço principal desenha quando pedem a foto" || falha "main.cpp não atende o pedido de foto"
+    grep -q 'lume_tick(dt) || lume_linux_foto_pedida()' "$REPO/ps4/SDL2/main.cpp" && grep -A6 'static void mostraQuadro()' "$REPO/ps4/SDL2/lume_app_tela.h" | grep -q 'lume_linux_foto(frame);' && ok "laço principal desenha quando pedem a foto" || falha "main.cpp não atende o pedido de foto"
     grep -A3 'static uint32_t menuButtons(' "$REPO/ps4/SDL2/lume_pausa.h" | grep -q 'fotoMenu()' && ok "foto da tela sai no menu de pausa" || falha "menu de pausa não atende o pedido de foto"
     grep -q 'lume_linux_pedido_fechar(&e)' "$REPO/ps4/SDL2/main.cpp" && grep -q 'lume_linux_fechar_pendente()' "$REPO/ps4/SDL2/lume_retro.cpp" \
         && ok "menu e emulador atendem o SIGTERM" || falha "main.cpp/lume_retro.cpp não atendem o SIGTERM"

@@ -8,7 +8,7 @@ static const int GRUPO_N = 1;      // Pentium G2030: dois núcleos
 #else
 static const int GRUPO_N = 3;
 #endif
-static LumeGrupo grupo; static SDL_sem* grupoSem = nullptr; static int grupoDormindo = 0;
+static LumeGrupo grupo; static SDL_sem* grupoSem = nullptr; static int grupoDormindo = 0; static bool grupoLigado = false;
 static int grupoMain(void*) {
     uint32_t ult = SDL_GetTicks();
     for (;;) {
@@ -28,18 +28,36 @@ static int grupoRoda(void (*fn)(int, void*), int n, void* dado) {
 static void grupoInicia() {
     grupoSem = SDL_CreateSemaphore(0); int ok = 0;
     if (grupoSem) for (int i = 0; i < GRUPO_N; i++) if (SDL_CreateThreadWithStackSize(grupoMain, "lume-tela", 512 << 10, nullptr)) ok++;
-    if (ok) lume_set_parallel(grupoRoda);
+    if (ok) { grupoLigado = true; lume_set_parallel(grupoRoda); }
     printf("[lume] tela pintada por %d threads\n", ok + 1);
 }
 
 // ---- mostrar: copia só o que mudou para a tela do sistema
 static LumeTelas telasSis; static LumeTempos tempos; static LumeEconomia economia; static uint32_t temposT0 = 0;
 static float msDe(uint64_t a, uint64_t b) { return (float)((b - a) * 1000.0 / SDL_GetPerformanceFrequency()); }
-static void mostraQuadro(bool tudo) {
-    SDL_Surface* ws = SDL_GetWindowSurface(window); if (!ws) return;
-    if (tudo) telasSis.n = 0;
 #ifdef LUME_LINUX
-    if (ws->w != frame->w || ws->h != frame->h || ws->format->format != frame->format->format) { lume_linux_blit_menu(frame, ws); return; }
+// Tela de outro tamanho: amplia ou reduz só a parte que mudou, dividida entre as threads.
+static LumeEscala escala; static SDL_Surface* escalaWs; static int escalaA[4];
+static void escalaFaixa(int i, void*) {
+    int n = 16, h = escalaA[3] - escalaA[2], a = escalaA[2] + h * i / n, b = escalaA[2] + h * (i + 1) / n;
+    lume_escala_faz(&escala, (const uint32_t*)frame->pixels, frame->pitch / 4, (uint32_t*)escalaWs->pixels, escalaWs->pitch / 4, escalaA[0], escalaA[1], a, b);
+}
+static bool mostraEscalado(SDL_Surface* ws) {
+    const SDL_PixelFormat *f = frame->format, *w = ws->format; if (w->BytesPerPixel != 4 || f->Rmask != w->Rmask || f->Gmask != w->Gmask || f->Bmask != w->Bmask || SDL_MUSTLOCK(ws)) return false;
+    SDL_Rect r = {0, 0, ws->w, ws->h}; if (!lume_linux_esticar) r = lume_linux_fit(frame->w, frame->h, ws->w, ws->h);
+    if (!lume_escala_monta(&escala, frame->w, frame->h, r.x, r.y, r.w, r.h)) return false;
+    LumeArea a = lume_telas_copia(&telasSis, ws->pixels, frame->w, frame->h); if (a.x1 <= a.x0 || a.y1 <= a.y0) return true;
+    if (a.x1 - a.x0 == frame->w && a.y1 - a.y0 == frame->h) SDL_FillRect(ws, nullptr, 0);      // faixas pretas
+    lume_escala_trecho(a.x0, a.x1, frame->w, r.w, &escalaA[0], &escalaA[1]); lume_escala_trecho(a.y0, a.y1, frame->h, r.h, &escalaA[2], &escalaA[3]); escalaWs = ws;
+    if (grupoLigado) grupoRoda(escalaFaixa, 16, nullptr); else for (int i = 0; i < 16; i++) escalaFaixa(i, nullptr);
+    return true;
+}
+#endif
+static void mostraQuadro() {
+    SDL_Surface* ws = SDL_GetWindowSurface(window); if (!ws) return;
+#ifdef LUME_LINUX
+    lume_linux_foto(frame);      // lume-botao foto
+    if (ws->w != frame->w || ws->h != frame->h) { if (!mostraEscalado(ws)) lume_linux_blit_menu(frame, ws); return; }
 #endif
     LumeArea a = lume_telas_copia(&telasSis, ws->pixels, frame->w, frame->h); SDL_Rect r = {a.x0, a.y0, a.x1 - a.x0, a.y1 - a.y0}, d = r;
     if (r.w > 0 && r.h > 0) SDL_BlitSurface(frame, &r, ws, &d);
@@ -57,7 +75,7 @@ static void temposAnota(float ms) {
 static void present() {      // um quadro da interface
     static uint64_t ultimo = 0; uint64_t t0 = SDL_GetPerformanceCounter(); lume_render();
     int x, y, w, h, n = lume_dirty_area(&x, &y, &w, &h); if (n) lume_telas_mudou(&telasSis, x, y, x + w, y + h);
-    mostraQuadro(false); float ms = msDe(t0, SDL_GetPerformanceCounter()); temposAnota(ms);
+    mostraQuadro(); float ms = msDe(t0, SDL_GetPerformanceCounter()); temposAnota(ms);
     if (n > 0 && lume_economia(&economia, ms)) { lume_set_level(economia.nivel); printf("[fluidez] quadros acima de %.0f ms: economia %d\n", LUME_QUADRO_LIMITE, economia.nivel); }
     entrega();
     // se a entrega não espera a TV, o relógio segura em 60 por segundo
@@ -141,7 +159,7 @@ static bool aberturaInteira() {     // Bartop: o Lume reabre sozinho (tela, som,
 #endif
     return true;
 }
-static void aberturaQuadro(int ms, int sai) { lume_opening(ms, sai); int x, y, w, h; if (lume_dirty_area(&x, &y, &w, &h)) lume_telas_mudou(&telasSis, x, y, x + w, y + h); mostraQuadro(false); entrega(); sceKernelUsleep(4000); }
+static void aberturaQuadro(int ms, int sai) { lume_opening(ms, sai); int x, y, w, h; if (lume_dirty_area(&x, &y, &w, &h)) lume_telas_mudou(&telasSis, x, y, x + w, y + h); mostraQuadro(); entrega(); sceKernelUsleep(4000); }
 template <class F> static int carregaMain(void* p) { F& f = *(F*)((void**)p)[0]; f(); __atomic_store_n((int*)((void**)p)[1], 1, __ATOMIC_RELEASE); return 0; }
 template <class F> static void abertura(F carrega) {
     int pronto = 0; void* arg[2] = {&carrega, &pronto}; bool toda = aberturaInteira(), pulou = !toda; if (toda) lume_som_tocar(LSM_ABERTURA);

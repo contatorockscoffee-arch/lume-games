@@ -51,6 +51,9 @@
 #include "lume_som_menu.h"
 #include "lume_hora.h"
 #include "lume_fluidez.h"
+#ifdef LUME_LINUX
+#include "lume_escala.h"
+#endif
 #include "lume_comunidade.h"
 #include "lume_unzip.h"
 #include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
