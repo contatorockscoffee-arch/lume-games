@@ -69,6 +69,16 @@ jobs:
           ls -la "$RUNNER_TEMP/fotos"
           test -s "$RUNNER_TEMP/fotos/lume-800x600.png"
 
+      # O programa de verdade com um jogo inventado: menu do jogo, estados, confirmação de saída e todas as abas.
+      - name: Usar o Lume do começo ao fim (4:3 reduzido e 1080p)
+        run: |
+          P="$PWD/linux/buildroot/external/package/lume-core-snes9x2010"; V=$(sed -n 's/^LUME_CORE_SNES9X2010_VERSION = //p' "$P/lume-core-snes9x2010.mk")
+          git clone -q https://github.com/libretro/snes9x2010 "$RUNNER_TEMP/snes"; git -C "$RUNNER_TEMP/snes" checkout -q "$V"
+          for r in "$P"/*.patch; do patch -d "$RUNNER_TEMP/snes" -p1 < "$r"; done
+          make -C "$RUNNER_TEMP/snes" -j"$(nproc)" platform=unix > "$RUNNER_TEMP/snes.txt" 2>&1 || { tail -n 20 "$RUNNER_TEMP/snes.txt"; exit 1; }
+          cp "$RUNNER_TEMP/snes/snes9x2010_libretro.so" /app0/sce_module/lume_snes9x2010.prx
+          E=0; for tela in 800x600 1920x1080; do sh linux/tests/app/roteiro.sh $tela "$RUNNER_TEMP/fotos/uso-$tela" || E=1; done; exit $E
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
