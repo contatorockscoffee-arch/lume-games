@@ -1,7 +1,7 @@
 # Guia do Lume para quem vai continuar o trabalho (pessoa, ChatGPT, Claude, Codex…)
 
 Leia primeiro as regras em [AGENTS.md](AGENTS.md). Este guia diz onde está cada coisa, como montar, testar e publicar,
-o que já deu errado e o que ainda está em aberto. Situação conferida em 8/12/2026.
+o que já deu errado e o que ainda está em aberto. Situação conferida em 9/12/2026.
 
 **Como falar com o dono do projeto:** sempre em português simples, sem termos técnicos. Ele testa nos aparelhos; quem
 programa faz o resto e diz com clareza o que foi testado e o que não foi.
@@ -10,14 +10,17 @@ programa faz o resto e diz com clareza o que foi testado e o que não foi.
 
 | Aplicativo | Pasta | Publicada | Workflow que publica |
 |---|---|---|---|
-| **Desktop** (Windows, Electron) | `desktop/` | 2.9.11 | Desktop - gerar e publicar |
-| **PS4** (PKG completo) | `ps4/` | 2.5.2 | PS4 - gerar e publicar |
-| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.1.1 | Bartop - publicar |
+| **Desktop** (Windows, Electron) | `desktop/` | 3.1.0 | Desktop - gerar e publicar |
+| **PS4** (PKG completo) | `ps4/` | 2.6.0 | PS4 - gerar e publicar |
+| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.0 | Bartop - publicar |
 
 Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`.
 
 **Atenção:** `ps4/SDL2` é usado pelo PS4 **e** pelo Bartop. O que é só do Bartop fica em `#ifdef LUME_LINUX` ou em
 `linux/app/compat`. Mudou `ps4/SDL2`, confira os dois.
+
+**Visual:** as regras de tela, cores, fontes e sons estão em [docs/visual/README.md](docs/visual/README.md), com o modelo em
+`docs/visual/modelo.html`. O site fica no branch `site` (serviço `lume-site` no Railway) e vai ao ar quando muda.
 
 **Lista e capas:** como a lista da conta chega a cada aparelho, as contas ligadas e a ordem das capas estão em [docs/catalogo.md](docs/catalogo.md).
 
@@ -78,6 +81,9 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
   dois gravam a versão no `main`.
 - **Bartop:** suba `linux/VERSAO`, monte, instale **essa** imagem no aparelho e teste. Depois rode **Bartop - publicar** com o
   número da execução da imagem. Ele não compila: assina o arquivo testado.
+- **Bartop sem o aparelho por perto:** além dos testes, a imagem foi ligada numa máquina virtual (sistema e disco sobem; o
+  Lume não desenha ali porque a máquina virtual não tem a placa de vídeo do Bartop, igual na 1.1.1), e a troca 1.1.1 → 1.2.0
+  foi simulada com o `lume-atualizacao` da 1.1.1 numa pasta separada.
 - Depois, confira se a soma (sha256) do arquivo publicado é a do manifesto `lume-…-update.json`.
 
 ## 6. Problemas já resolvidos (não refazer)
@@ -99,7 +105,9 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
    ela passou por um reinício, 38 minutos parada e 1h41 ligada. **Não recarregue o driver do Wi-Fi (`rtw88`) com a placa
    travada:** isso congelou o Bartop.
 2. **Conexão Wi-Fi de verdade no Bartop:** a lista de redes funciona; conectar com senha e usar sem o cabo não foi testado.
-3. **PS4 2.5.x:** não foi testado em um console de verdade.
+3. **Visual novo (PS4 2.6.0, Bartop 1.2.0, Desktop 3.x):** publicado em 9/12/2026 sem teste num PS4 ou num Bartop de verdade.
+   Conferir: abrir, fluidez, som, menu do jogo, capas, a lista chegando pela conta e instalar por cima com saves e conta.
+   No Desktop ficaram sem teste: torrent de ponta a ponta, conexão com PS4 e Bartop de verdade e os emuladores 3D.
 4. **Reiniciar e Desligar pelo menu do Bartop:** a janela abre e cancela; escolher as opções não foi testado.
 5. **Ideia:** opção para rodar jogos europeus a 60 quadros (ficam mais lisos, porém até 20% mais rápidos).
 6. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
