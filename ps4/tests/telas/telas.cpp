@@ -224,6 +224,20 @@ static void telasComuns() {
     if (zone == Z_GRID) ap(LB_UP); ap(LB_LEFT, 3); ap(LB_CROSS); ap(LB_UP); ap(LB_RIGHT, 30); tela("jogos-fileira-fim"); ap(LB_CROSS); tela("jogos-filtros"); ap(LB_CIRCLE, 2);
     lume_setting_set("vista", 1); tela("jogos-grade"); ap(LB_DOWN, 2); ap(LB_RIGHT, 2); tela("jogos-grade-rolada"); lume_setting_set("grid", 1); tela("jogos-grade-media"); lume_setting_set("grid", 2); tela("jogos-grade-grande"); lume_setting_set("grid", 0);
     ap(LB_R2); lume_tick(16); capas(); tela("jogos-letra", false); lume_setting_set("vista", 0);
+    {   // 2.6.4: ROM da biblioteca tem "Apagar do disco" nas opções; a janela começa em Cancelar e só Apagar pede ao app
+        int r = -1; for (int i = 0; i < nVis; i++) if (games[vis[i]].rom) { r = i; break; }
+        if (r < 0) falha("apagar: nenhuma ROM em Jogos");
+        else {
+            sel = r; zone = Z_GRID; ensureVisible(); ap(LB_TRIANGLE); int k = -1; for (int i = 0; i < nActOpts; i++) if (actOpts[i] == OP_APAGAR) k = i;
+            if (k < 0) falha("ROM sem Apagar do disco nas opções");
+            else {
+                actSel = k; ap(LB_CROSS); if (!apgOn) falha("Apagar do disco não perguntou antes"); tela("apagar-rom");
+                ap(LB_CROSS); if (apgOn || nPed) falha("Cancelar apagou ou não fechou");
+                ap(LB_TRIANGLE); actSel = k; ap(LB_CROSS); ap(LB_LEFT); ap(LB_CROSS);
+                if (nPed != 1 || pedidos[0][0] != LUME_ACT_APAGAR_ROM || pedidos[0][1] != vis[r]) falha("Apagar não pediu ao app para apagar a ROM");
+            }
+        }
+    }
     semApp = true; lume_remove_roms(); pedeJogos(); tela("jogos-abrindo"); semApp = false; app();
     // Loja
     vai(TAB_LOJA); tela("loja"); ap(LB_DOWN); ap(LB_RIGHT, 3); tela("loja-foco"); ap(LB_CROSS); tela("detalhes"); ap(LB_RIGHT); tela("detalhes-favoritar"); ap(LB_CIRCLE);

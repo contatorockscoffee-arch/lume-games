@@ -95,6 +95,7 @@ static const int TAB_LOJA = LOJA_ROMS ? TAB_ROMS : TAB_HOME;
 // Modo emulador (PS4): a aba Emuladores vira uma tela só. Para entrar e sair o Lume pergunta; dentro dele a Loja
 // e o catálogo saem da memória (LUME_ACT_EMU_MODO) e só os consoles e as ROMs ficam. O Bartop já só tem ROMs.
 static const bool MODO_EMU = !LOJA_ROMS;
+static bool apgOn = false; static int apgBtn = 1, apgGame = -1;   // 2.6.4: janela "Apagar do disco?" (foco começa em Cancelar)
 static bool emuModo = false, emuPergunta = false, emuSaindo = false; static int emuBtn = 0, emuDir = 1;
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }

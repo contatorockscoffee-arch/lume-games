@@ -59,7 +59,7 @@ static void menuPress(int b) {
         int a = actOpts[actSel], g = actGame; actMenu = false;
         switch (a) {
             case OP_DETALHES: abreDetalhes(g); break; case OP_FAV: favTroca(g); break; case OP_VISTA: ajusteAnda(setIdx("vista"), 1); break; case OP_FILTROS: abreFiltros(); break;
-            case OP_VERJOGOS: openConsole(actSys); break; case OP_PROCURAR: procuraJogos(); break; case OP_VAZIOS: ajusteAnda(setIdx("emu_empty"), 1); break; default: requestAction(a, g); break;
+            case OP_VERJOGOS: openConsole(actSys); break; case OP_PROCURAR: procuraJogos(); break; case OP_VAZIOS: ajusteAnda(setIdx("emu_empty"), 1); break; case OP_APAGAR: apgOn = true; apgBtn = 1; apgGame = g; break; default: requestAction(a, g); break;
         }
     }
 }
@@ -94,6 +94,12 @@ static void downloadsPress(int b) {
     dlSel = k;
 }
 // Janela do modo emulador. Entrar: solta a Loja; Pular: segue para a aba seguinte. Sair: carrega tudo de novo.
+// "Apagar do disco?": Apagar manda LUME_ACT_APAGAR_ROM; Cancelar ou Bola fecham sem apagar.
+static void apagarPress(int b) {
+    if (b == LB_LEFT || b == LB_UP) apgBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) apgBtn = 1;
+    else if (b == LB_CROSS && apgBtn == 0) { apgOn = false; pushAction(LUME_ACT_APAGAR_ROM, apgGame); }
+    else if (b == LB_CROSS || b == LB_CIRCLE) apgOn = false;
+}
 static void emuPress(int b) {
     if (b == LB_LEFT || b == LB_UP) emuBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) emuBtn = 1;
     else if (b == LB_CROSS && emuBtn == 0) { emuPergunta = false; emuModo = !emuSaindo; pushAction(LUME_ACT_EMU_MODO, emuModo ? 1 : 0); setTab(emuModo ? TAB_LIB : TAB_JOGOS); }
@@ -175,6 +181,7 @@ static void press(int b) {
         else if (b == LB_CROSS || b == LB_CIRCLE) { updOn = false; toast("Tudo bem. Para instalar depois: Ajustes, Atualizações do Lume."); }
         return;
     }
+    if (apgOn) { apagarPress(b); return; }
     if (emuPergunta) { emuPress(b); return; }
     if (b == LB_L1 || b == LB_R1) {
         actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; flOn = false; int d = b == LB_R1 ? 1 : -1, nova = navTabStep(tab, d);
@@ -198,7 +205,7 @@ static void press(int b) {
 // ---------------------------------------------------------------- som de cada toque: compara o foco antes e depois
 static u64 focoSoma() {
     int v[] = {tab, zone, sel, rowSel, secFocus, conSel, libLevel, libSys, dlFoco, ajSel, filterSel, sortMode, tipoSel, jogoSel, consSel, modal, modalBtn, modalOpt, actMenu, actSel, kbOn, kbRow, kbCol, slen(searchQ), slen(commTexto), avOn, avSel,
-               flOn, flSel, updOn, updBtn, emuModo, emuPergunta, emuBtn, pairOn, acctOn, commSel, commAberta, commRolagem, nAct, syncReq, nFav,
+               flOn, flSel, updOn, updBtn, emuModo, emuPergunta, emuBtn, apgOn, apgBtn, pairOn, acctOn, commSel, commAberta, commRolagem, nAct, syncReq, nFav,
 #ifdef LUME_LINUX
                remOn, remBtn, wifiOn, wifiTeclado, wifiSel, wifiRow, wifiCol, wifiPag, slen(wifiSenha), ctlOn, ctlSel, enOn, enSel,
 #endif

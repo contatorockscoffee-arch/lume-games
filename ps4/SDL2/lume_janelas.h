@@ -42,7 +42,7 @@ static void janelaMenu() {    // opções de um jogo, de um console ou de um dow
     else if (q >= 0) { t.s(dlLabelFor(actGame, queue[q].state)); if (queue[q].note[0]) t.s("  •  ").s(queue[q].note); } else if (actGame >= 0) infoJogo(t, actGame);
     const int W = 820; int ln = t.n ? wrapText(LF_R24, 0, 0, t.b, T->apoio, W - 112, 34, 4, false) : 0, ph = nActOpts > 8 ? 66 : 74;
     Jan j = janela(W, 44 + 62 + ln * 34 + 14 + nActOpts * ph + 92, tit, 0, jv()); if (ln) wrapText(LF_R24, j.cx, j.cy, t.b, q >= 0 && queue[q].state == LUME_DL_FAILED ? T->erro : T->apoio, j.cw, 34, 4, true); j.cy += ln * 34 + 14;
-    for (int i = 0; i < nActOpts; i++) acaoJanela(j.cx, j.cy + i * ph, j.cw, ph - 10, opcaoNome(actOpts[i]), i == actSel, actOpts[i] == LUME_ACT_DELETE_PKG || actOpts[i] == LUME_ACT_CANCEL);
+    for (int i = 0; i < nActOpts; i++) acaoJanela(j.cx, j.cy + i * ph, j.cw, ph - 10, opcaoNome(actOpts[i]), i == actSel, actOpts[i] == LUME_ACT_DELETE_PKG || actOpts[i] == LUME_ACT_CANCEL || actOpts[i] == OP_APAGAR);
     dicasLimpa(); dica(B_X, "Confirmar"); dica(B_BOLA, "Fechar"); janelaDicas(j); janelaFim();
 }
 static void janelaAvatar() {
@@ -76,6 +76,11 @@ static void janelaConta() {       // conta obrigatória para baixar
     for (int i = 0; i < 3; i++, j.cy += 54) { fillRound(j.cx, j.cy + 4, 40, 40, 20, itemJanela()); drawIcone(IC_CERTO, j.cx + 20, j.cy + 24, 24, T->ok, 28); drawText(LF_R28, j.cx + 58, textYCenter(LF_R28, j.cy + 4, 40), P[i], T->texto); }
     acaoJanela(j.cx, j.cy + 20, textW(LF_M28, "Entrar ou criar conta") + 72, 68, "Entrar ou criar conta", true);
     dicasLimpa(); dica(B_X, "Entrar ou criar conta"); if (LUME_LINUX_OU(true, false)) dica(B_TRI, "Sem internet? Abrir o Wi-Fi"); janelaDicas(j); janelaFim();
+}
+static void janelaApagar() {
+    SB s; s.clear(); s.s(apgGame >= 0 && apgGame < nGames ? games[apgGame].title : "").s(" sai deste aparelho. Os saves ficam. Não dá para desfazer.");
+    Jan j = janela(1000, 44 + 62 + 3 * 34 + 14 + 68 + 96, "Apagar do disco?", s.b, jv());
+    doisBotoes(j, j.cy + 8, "Apagar", "Cancelar", apgBtn); dicasLimpa(); dica(B_X, "Confirmar"); dica(B_BOLA, "Cancelar"); janelaDicas(j); janelaFim();
 }
 static void janelaEmu() {
     const char* t = emuSaindo ? "Sair do modo emulador?" : "Entrar no modo emulador?";
@@ -196,14 +201,14 @@ static int janelaAberta() {    // qual aparece: a mesma ordem em que os botões 
 #ifdef LUME_LINUX
     if (remOn) return 1; if (wifiOn) return wifiTeclado ? 3 : 2; if (ctlOn) return 4; if (enOn) return 5;
 #endif
-    if (pairOn) return 6; if (acctOn) return 7; if (updOn) return 8; if (emuPergunta) return 13; if (actMenu) return 9; if (modal) return 10; if (kbOn) return 11; if (avOn) return 12; return 0;
+    if (pairOn) return 6; if (acctOn) return 7; if (updOn) return 8; if (apgOn) return 14; if (emuPergunta) return 13; if (actMenu) return 9; if (modal) return 10; if (kbOn) return 11; if (avOn) return 12; return 0;
 }
 static void desenhaJanela(int q) {
     switch (q) {
 #ifdef LUME_LINUX
         case 1: janelaRemoto(); break; case 2: case 3: janelaWifi(); break; case 4: janelaControles(); break; case 5: janelaEnergia(); break;
 #endif
-        case 6: janelaQr(); break; case 7: janelaConta(); break; case 8: janelaAtualiza(); break; case 9: janelaMenu(); break; case 10: janelaDetalhes(); break; case 11: janelaTeclado(); break; case 12: janelaAvatar(); break; case 13: janelaEmu(); break;
+        case 6: janelaQr(); break; case 7: janelaConta(); break; case 8: janelaAtualiza(); break; case 9: janelaMenu(); break; case 10: janelaDetalhes(); break; case 11: janelaTeclado(); break; case 12: janelaAvatar(); break; case 13: janelaEmu(); break; case 14: janelaApagar(); break;
     }
 }
 static void desenhaTudo() {

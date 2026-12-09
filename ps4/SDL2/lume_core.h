@@ -39,7 +39,8 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
        LUME_ACT_ENERGIA,     // Bartop: 0 reiniciar, 1 desligar (já confirmado na janela)
        LUME_ACT_COMM,        // Comunidade (abaixo)
-       LUME_ACT_EMU_MODO };  // PS4: game 1 entrou no modo emulador (soltar a Loja), 0 saiu (carregar de novo)      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
+       LUME_ACT_EMU_MODO,    // PS4: game 1 entrou no modo emulador (soltar a Loja), 0 saiu (carregar de novo)
+       LUME_ACT_APAGAR_ROM };  // 2.6.4: apagar do disco a ROM da biblioteca (game), já confirmado na janela      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,

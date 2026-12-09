@@ -3045,6 +3045,7 @@ static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw();
 static void marco(const char* etapa);   // abertura.txt (perto do main)
+#include "lume_apagar.h"      // 2.6.4: o que "Apagar do disco" pode apagar
 #include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
 static void entrega() {
 #ifdef LUME_LINUX
@@ -3526,6 +3527,19 @@ int main(int, char**) {
                 lume_retro_net_start();   // e relê o servidor em segundo plano
             }
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
+            else if (act == LUME_ACT_APAGAR_ROM) {   // só dentro de ROMS_ROOT: a pasta da ROM extraída, ou o arquivo e os irmãos de mesmo nome
+                char alvo[400], nome[200]; snprintf(nome, sizeof nome, "%s", lume_game_title(game)); int tipo = lume_game_is_rom(game) ? lume_rom_alvo_apagar(ROMS_ROOT, lume_game_path(game), alvo, sizeof alvo) : LUME_APAGAR_NAO;
+                if (tipo == LUME_APAGAR_PASTA) removeTree(alvo);
+                else if (tipo == LUME_APAGAR_ARQUIVO) {
+                    char dir[400]; snprintf(dir, sizeof dir, "%s", alvo); char* s = strrchr(dir, '/'); const char* base = s + 1; *s = 0; char so[200]; snprintf(so, sizeof so, "%s", base);
+                    if (DIR* d = opendir(dir)) { struct dirent* e; char p[700]; while ((e = readdir(d)) != nullptr) if (e->d_name[0] != '.' && lume_rom_mesmo_nome(so, e->d_name)) { snprintf(p, sizeof p, "%s/%s", dir, e->d_name); remove(p); } closedir(d); }
+                    remove(alvo);
+                }
+                printf("[lume] apagar do disco: %s
+", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
+                if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
+                played = true;
+            }
             else if (act == LUME_ACT_EMU_MODO) {   // entrar: solta a Loja e o catálogo; sair: carrega a lista de novo
                 lume_draw_loading(game ? "Entrando no modo emulador" : "Saindo do modo emulador", game ? "Tirando a Loja da memória\xE2\x80\xA6" : "Carregando a Loja\xE2\x80\xA6"); presentRaw();
                 listaTrocar(game != 0); listaPronta = 0; played = true;
