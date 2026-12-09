@@ -15,6 +15,8 @@ jobs:
         run: bash .github/scripts/test_limpar_versoes.sh
       - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
         run: sh ps4/tests/test_torrent_partes.sh
+      - name: Erro numa linha do torrent não fecha o app (torrent inventado, sem rede)
+        run: sh ps4/tests/test_torrent_erro.sh
       - name: ROMs iguais num card só (dados inventados)
         run: sh ps4/tests/test_roms_grupos.sh
       - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
@@ -25,6 +27,10 @@ jobs:
         run: sh ps4/tests/test_capas_url.sh
       - name: Nome do jogo tirado do nome do arquivo e chave da capa iguais no PC e no PS4 (dados inventados)
         run: sh ps4/tests/test_nome_jogo.sh
+      - name: Apagar do disco só dentro da pasta de ROMs (caminhos inventados)
+        run: sh ps4/tests/test_apagar_rom.sh
+      - name: Link vencido é renovado pelas listas (links inventados)
+        run: sh ps4/tests/test_renovar_link.sh
       - name: Segunda abertura e lista nova não pedem capas de novo; a escolhida vence (dados inventados)
         run: sh ps4/tests/test_capas_abertura.sh
       - name: Capa nítida na estante (dados inventados)

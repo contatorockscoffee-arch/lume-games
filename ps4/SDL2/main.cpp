@@ -1097,6 +1097,7 @@ static SDL_mutex* torrentMtx = nullptr;
 // Declarada aqui porque a renovação de links fica junto do worker de downloads,
 // enquanto a implementação do cliente BearSSL aparece mais abaixo no arquivo.
 static char* fetchText(const char* url, int* outLen, char* why, int whyLen);
+static int romListUrls(char urls[][600], int max);   // 2.6.4: renovar link de ROM consulta as listas de ROMs
 
 // 2.5.0: Loja de compactados. O .zip/.7z é baixado em <pasta de PKG>/lume-compactados/<arquivo>; depois de
 // extrair, o PKG de dentro vai para a pasta de PKG e "file" passa a ser o nome dele (daí em diante é um PKG comum).
@@ -1130,26 +1131,47 @@ static bool refreshCatalogUrl(const Dl* d, const char* oldUrl, char* out, int ou
         "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/updates.json",
         "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/dlc.json"
     };
-    for (size_t i = 0; i < sizeof feeds / sizeof feeds[0]; i++) {
+    // 2.6.4: item de lista de ROMs: o link novo vem da própria lista (a do Lume e as que o usuário colou).
+    // Antes só as listas de PKG eram consultadas e a ROM com link vencido (HTTP 410) nunca era renovada.
+    // Fila de ROMs e de PKG rodam ao mesmo tempo: a lista de endereços é de cada chamada, nunca static.
+    char (*romUrls)[600] = (char (*)[600])malloc(65 * 600); int nRom = 0;
+    if (romUrls && lume_game_is_romdl(d->game)) {
+        snprintf(romUrls[nRom++], 600, "%s", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json");
+        nRom += romListUrls(romUrls + nRom, 64);
+    }
+    const int nFeeds = (int)(sizeof feeds / sizeof feeds[0]);
+    for (int i = 0; i < nRom + nFeeds; i++) {
+        const char* feed = i < nRom ? romUrls[i] : feeds[i - nRom];
         int len = 0; char why[120] = "";
-        char* json = fetchText(feeds[i], &len, why, sizeof why);
+        char* json = fetchText(feed, &len, why, sizeof why);
         if (!json) continue;
         int found = lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
         free(json);
-        if (found && strcmp(out, oldUrl) != 0) return true;
+        if (found && strcmp(out, oldUrl) != 0) {
+            const char* h = strstr(feed, "://"); printf("[lume] renovar link: achado na lista %.60s\n", h ? h + 3 : feed);
+            free(romUrls); return true;
+        }
         out[0] = 0;
     }
+    free(romUrls);
     return false;
 }
 
-static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char* out, int outLen) {
-    if (!d || !path || !listed || !*listed || !out || outLen <= 0) return false;
+// antes: 0 = antes de começar ou de retomar; senão, o código HTTP que a URL antiga deu (401/403/404/410).
+static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char* out, int outLen, int antes = 0) {
+    if (!d || !path || !listed || !*listed || !out || outLen <= 0 || !lume_renova_pode(listed)) return false;
     // Magnets/.torrent são identificadores estáveis; Fast usa CDN próprio e
     // não deve ser trocado por um item de outro feed.
     if (isTorrentSource(listed) || isFastPkgUrl(listed)) return false;
     if (!httpInit()) return false;
-    if (!refreshCatalogUrl(d, listed, out, outLen)) return false;
+    if (!refreshCatalogUrl(d, listed, out, outLen)) {
+        if (antes) printf("[lume] renovar link: item nao achado nas listas (HTTP %d antes)\n", antes);
+        return false;
+    }
     char partFile[420]; snprintf(partFile, sizeof partFile, "%s.part", path);
+    printf("[lume] renovar link: url nova de %s (%s; parcial %s)\n", strstr(out, "://") ? strstr(out, "://") + 3 : out,
+           antes ? (antes == 410 ? "HTTP 410" : antes == 404 ? "HTTP 404" : antes == 403 ? "HTTP 403" : "HTTP 401") : "antes de baixar",
+           partBytesOf(path) > 0 ? "retomado" : "novo");
     lume_src_write(partFile, out); // permite retomar o parcial com Range
     SDL_LockMutex(dlMtx);
     snprintf(d->url, sizeof d->url, "%s", out);
@@ -1391,6 +1413,7 @@ static int dlWorker(void*) {
             // Keep one source for the whole task. A retry must not switch an
             // existing .part between the Archive relay and the original URL.
             bool forceDirect = false;
+            bool renovou = false;   // 2.6.4: uma única renovação por erro de link (antes de começar já renovou)
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt > 0) {
@@ -1432,9 +1455,10 @@ static int dlWorker(void*) {
                                            relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
             // URL assinada expirada: consulta novamente o catálogo no próprio
             // PS4 e repete pelo endereço novo, preservando o parcial.
-            if (!fast && (relayStatus == 410 || directStatus == 410 || strstr(why1, "HTTP 410"))) {
-                char renewed[1600] = "";
-                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+            // 2.6.4: 401/403/404/410 -> consulta as listas uma vez; a URL nova vale também para o .part.src.
+            if (int cod = !fast && !renovou ? lume_renova_codigo(relayStatus, directStatus, why1) : 0) {
+                char renewed[1600] = ""; renovou = true;
+                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
                     result = 3;
                     continue;
                 }
@@ -2097,15 +2121,15 @@ static int romWorker(void* soTorrent) {
             const char* source = relay ? relayUrl : listed;
             // Retentativa contínua; cada queda preserva o .part e continua por
             // Range. Cancelar/pausar continua disponível na tela.
-            unsigned long attempt = 0;
+            unsigned long attempt = 0; bool renovou = false;
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt) { SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); next->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
                 int relayStatus = 0, directStatus = 0;
                 result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-                if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
-                    char renewed[1600] = "";
-                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed)) {
+                if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
+                    char renewed[1600] = ""; renovou = true;
+                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
                         listed = next->url; relay = false; source = listed; result = 3; continue;
                     }
                 }
@@ -2177,15 +2201,15 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
         char relayUrl[1600] = "", relayHeaders[1400] = "";
         bool relay = lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
         const char* source = relay ? relayUrl : src;
-        unsigned long attempt = 0;
+        unsigned long attempt = 0; bool renovou = false;
         for (;;) {   // mesma retentativa da fila de ROMs: cada queda preserva o .part e continua por Range
             if (d->cancel || d->pause) break;
             if (attempt) { SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); d->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
             int relayStatus = 0, directStatus = 0;
             result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-            if (relayStatus == 410 || directStatus == 410 || strstr(why, "HTTP 410")) {
-                char renewed[1600] = "";
-                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed)) {
+            if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
+                char renewed[1600] = ""; renovou = true;
+                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed, cod)) {
                     src = d->url; relay = false; source = src; result = 3; continue;
                 }
             }
@@ -3045,6 +3069,7 @@ static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw();
 static void marco(const char* etapa);   // abertura.txt (perto do main)
+#include "lume_apagar.h"      // 2.6.4: o que "Apagar do disco" pode apagar
 #include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
 static void entrega() {
 #ifdef LUME_LINUX
@@ -3302,11 +3327,16 @@ int main(int, char**) {
     SDL_SetSurfaceBlendMode(frame, SDL_BLENDMODE_NONE);
 
     char path[512];
+#ifdef LUME_LINUX
+    const char* FONTS = "fonts";
+#else
+    const char* FONTS = "fonts-ps4";   // 2.6.4: letras 20% menores (gerar-visual.py)
+#endif
     for (int id = 0; id < LF_COUNT; id++) {
         int w = 0, h = 0, len = 0;
-        snprintf(path, sizeof path, ASSETS "fonts/%s.png", lume_font_name(id));
+        snprintf(path, sizeof path, ASSETS "%s/%s.png", FONTS, lume_font_name(id));
         uint8_t* atlas = loadImageFile(path, &w, &h);
-        snprintf(path, sizeof path, ASSETS "fonts/%s.fnt", lume_font_name(id));
+        snprintf(path, sizeof path, ASSETS "%s/%s.fnt", FONTS, lume_font_name(id));
         char* meta = readFile(path, &len);
         if (atlas && meta) lume_add_font(id, atlas, w, h, meta, len); else printf("[lume] fonte ausente: %s\n", lume_font_name(id));
         lume_png_free(atlas); free(meta);
@@ -3521,6 +3551,23 @@ int main(int, char**) {
                 lume_retro_net_start();   // e relê o servidor em segundo plano
             }
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
+            else if (act == LUME_ACT_APAGAR_ROM) {   // só dentro de ROMS_ROOT: a pasta da ROM extraída, ou o arquivo e os irmãos de mesmo nome
+                char alvo[400], nome[200]; snprintf(nome, sizeof nome, "%s", lume_game_title(game)); int tipo = lume_game_is_rom(game) ? lume_rom_alvo_apagar(ROMS_ROOT, lume_game_path(game), alvo, sizeof alvo) : LUME_APAGAR_NAO;
+                if (tipo == LUME_APAGAR_PASTA) removeTree(alvo);
+                else if (tipo == LUME_APAGAR_ARQUIVO) {
+                    char dir[400]; snprintf(dir, sizeof dir, "%s", alvo); char* s = strrchr(dir, '/'); const char* base = s + 1; *s = 0; char so[200]; snprintf(so, sizeof so, "%s", base);
+                    if (DIR* d = opendir(dir)) { struct dirent* e; char p[700]; while ((e = readdir(d)) != nullptr) if (e->d_name[0] != '.' && lume_rom_mesmo_nome(so, e->d_name)) { snprintf(p, sizeof p, "%s/%s", dir, e->d_name); remove(p); } closedir(d); }
+                    remove(alvo);
+                }
+                printf("[lume] apagar do disco: %s\n", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
+                if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
+                played = true;
+            }
+            else if (act == LUME_ACT_EMU_MODO) {   // entrar: solta a Loja e o catálogo; sair: carrega a lista de novo
+                lume_draw_loading(game ? "Entrando no modo emulador" : "Saindo do modo emulador", game ? "Tirando a Loja da memória\xE2\x80\xA6" : "Carregando a Loja\xE2\x80\xA6"); presentRaw();
+                listaTrocar(game != 0); listaPronta = 0; played = true;
+                printf("[lume] modo emulador %s\n", game ? "ligado" : "desligado");
+            }
             else if (act == LUME_ACT_CLOUD && game == 3) { openListKeyboard(); played = true; } // Listas de ROMs
             else if ((act == LUME_ACT_DOWNLOAD || act == LUME_ACT_RETRY) && !lume_cloud_linked()) {
                 // A conta Lume é obrigatória para que o usuário saiba como autorizar

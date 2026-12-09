@@ -16,6 +16,7 @@
 #include <cstring>
 #include <ctime>
 #include <stdexcept>
+#include <thread>
 
 namespace bt {
 
@@ -270,6 +271,14 @@ AnnounceRequest Session::make_announce(const std::string& event) const {
     return req;
 }
 
+// PS4 2.6.4: erro solto numa linha paralela chama std::terminate e fecha o Lume inteiro (CE-34878-0, visto em
+// progress_thread). Toda linha paralela passa por aqui: o erro vai para o registro e só esta linha para.
+template <class F> static void lume_guarda(const char* onde, F&& f) {
+    try { f(); }
+    catch (const std::exception& e) { std::printf("[torrent] erro em %s: %s\n", onde, e.what()); }
+    catch (...) { std::printf("[torrent] erro em %s\n", onde); }
+}
+
 void Session::tracker_thread() {
     std::string event = "started";
     while (should_run()) {
@@ -357,6 +366,8 @@ void Session::progress_thread() {
     int64_t resume_bytes = -1;
 
     while (!stop_requested_.load() && !is_complete()) {
+      bool chegou = false;
+      lume_guarda("progresso", [&] {   // um erro numa volta não derruba a linha: tenta de novo na próxima
         {
             std::unique_lock<std::mutex> lk(wake_mutex_);
             wake_cv_.wait_for(lk, std::chrono::milliseconds(500),
@@ -380,6 +391,9 @@ void Session::progress_thread() {
         }
 
         if (progress_cb_) progress_cb_(snapshot(speed));
+        chegou = true;
+      });
+      if (!chegou) std::this_thread::sleep_for(std::chrono::milliseconds(500));   // a volta não chegou ao fim
     }
 }
 
@@ -633,7 +647,7 @@ void Session::run_peer_pool() {
             PeerAddr a = *addr;
             workers.push_back(WorkerEntry{
                 std::thread([this, a, done]() {
-                    peer_worker(a);
+                    lume_guarda("conexao", [&] { peer_worker(a); });
                     done->store(true, std::memory_order_release);
                 }),
                 done});
@@ -682,9 +696,9 @@ void Session::start() {
             // Resumed magnet: metadata already on disk.
         }
 
-        t_progress = std::thread([this] { progress_thread(); });
-        t_tracker  = std::thread([this] { tracker_thread(); });
-        if (dht_) t_dht = std::thread([this] { dht_thread(); });
+        t_progress = std::thread([this] { lume_guarda("progresso", [this] { progress_thread(); }); });
+        t_tracker  = std::thread([this] { lume_guarda("tracker", [this] { tracker_thread(); }); });
+        if (dht_) t_dht = std::thread([this] { lume_guarda("dht", [this] { dht_thread(); }); });
 
         if (!meta_) {
             resolve_metadata();

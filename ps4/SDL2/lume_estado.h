@@ -53,12 +53,13 @@ static void pedeJogos() {
 }
 
 // ---------------------------------------------------------------- menu de opções (jogo, console ou download)
-enum { OP_DETALHES = 100, OP_FAV, OP_VISTA, OP_FILTROS, OP_VERJOGOS, OP_PROCURAR, OP_VAZIOS };      // as outras são LUME_ACT_*
+enum { OP_DETALHES = 100, OP_FAV, OP_VISTA, OP_FILTROS, OP_VERJOGOS, OP_PROCURAR, OP_VAZIOS, OP_APAGAR };      // as outras são LUME_ACT_*
 static int actSys = -1;            // console do menu, ou -1
 static const char* opcaoNome(int a) {
     switch (a) {
         case OP_DETALHES: return "Detalhes"; case OP_FAV: return ehFavorito(actGame) ? "Tirar dos favoritos" : "Favoritar"; case OP_VISTA: return settingVal("vista") ? "Ver na estante" : "Ver em grade";
         case OP_FILTROS: return "Ordem e filtros"; case OP_VERJOGOS: return "Ver os jogos"; case OP_PROCURAR: return "Procurar jogos novos"; case OP_VAZIOS: return settingVal("emu_empty") ? "Esconder consoles sem jogos" : "Mostrar todos os consoles";
+        case OP_APAGAR: return "Apagar do disco";
         case LUME_ACT_NONE: return "Voltar"; default: return actionLabel(a, actGame);
     }
 }
@@ -66,6 +67,7 @@ static void menuJogo(int g) {
     actGame = g; actSys = -1; actSel = nActOpts = 0; int a = primaryAction(g); if (a != LUME_ACT_NONE) actOpts[nActOpts++] = a;
     actOpts[nActOpts++] = OP_DETALHES; actOpts[nActOpts++] = OP_FAV; if (tab == TAB_JOGOS) actOpts[nActOpts++] = OP_VISTA; actOpts[nActOpts++] = OP_FILTROS;
     int q = games[g].rom ? -1 : queueFind(g); if (q >= 0 && (queue[q].state == LUME_DL_DONE || queue[q].onDisk)) actOpts[nActOpts++] = LUME_ACT_DELETE_PKG;
+    if (games[g].rom && games[g].path && games[g].path[0]) actOpts[nActOpts++] = OP_APAGAR;   // 2.6.4: ROM da biblioteca: apaga o arquivo (pergunta antes)
     actOpts[nActOpts++] = LUME_ACT_NONE; actMenu = true;
 }
 static void menuConsole(int s) {

@@ -39,6 +39,15 @@ int main(void) {
     if (!lume_feed_find_url(renovado, (int)strlen(renovado), "CUSA00001", "Jogo sintético", "https://antigo.test/pkg", url, sizeof url) || strcmp(url, "https://novo.test/pkg")) {
         fprintf(stderr, "falha: renovação de URL pelo código do título\n"); return 1;
     }
+    {   // 2.6.4: ROM com link vencido: a lista de ROMs nova traz o link novo; acha pelo nome do arquivo, sem pegar outra região
+        const char romNova[] = R"J({"DATA":{
+            "https://example.com/novo-1.tsa":{"name":"Alfa Teste, The (USA)","console":"testa"},
+            "https://example.com/novo-2.tsa":{"name":"The Alfa Teste (Japan) [!].zip","console":"testa"}}})J";
+        char u[200] = "";
+        if (!lume_feed_find_url(romNova, (int)strlen(romNova), "", "The Alfa Teste (Japan) [!].zip", "https://example.com/2.tsa", u, sizeof u) || strcmp(u, "https://example.com/novo-2.tsa")) {
+            fprintf(stderr, "falha: renovação do link da ROM pela lista de ROMs (%s)\n", u); return 1;
+        }
+    }
     lume_set_system_count(0, 0); lume_set_system_count(1, 0);
     aperta(LB_R1); aperta(LB_UP); aperta(LB_UP); for (int i = 0; i < 3; i++) aperta(LB_RIGHT); aperta(LB_DOWN); aperta(LB_CROSS);   // Loja, seção ROMs, primeiro console
     // anda pela grade do console A: quantos cards diferentes

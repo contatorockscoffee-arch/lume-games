@@ -92,6 +92,11 @@ static const bool LOJA_ROMS = false;
 static const int NAV_TABS[] = {TAB_JOGOS, TAB_HOME, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS};
 #endif
 static const int TAB_LOJA = LOJA_ROMS ? TAB_ROMS : TAB_HOME;
+// Modo emulador (PS4): a aba Emuladores vira uma tela só. Para entrar e sair o Lume pergunta; dentro dele a Loja
+// e o catálogo saem da memória (LUME_ACT_EMU_MODO) e só os consoles e as ROMs ficam. O Bartop já só tem ROMs.
+static const bool MODO_EMU = !LOJA_ROMS;
+static bool apgOn = false; static int apgBtn = 1, apgGame = -1;   // 2.6.4: janela "Apagar do disco?" (foco começa em Cancelar)
+static bool emuModo = false, emuPergunta = false, emuSaindo = false; static int emuBtn = 0, emuDir = 1;
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }
 static int navTabPos(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return i; return 0; }
@@ -1875,7 +1880,8 @@ int lume_feed_pulados(int motivo) { return motivo >= 0 && motivo < LUME_PULADO_N
 const char* lume_game_capa_console(int i) { int p = i >= 0 && i < nGames ? games[i].plat : -1; return p == PL_PS1 ? "ps1" : p == PL_PS2 ? "ps2" : p == PL_PSP ? "psp" : ""; }
 int lume_cover_own(int i) { return i >= 0 && i < nGames && games[i].capaPropria ? 1 : 0; }
 // Nenhuma janela, menu ou teclado aberto: trocar a lista agora não atrapalha.
-int lume_pode_recarregar(void) { return !janelaAberta() && !flOn; }
+int lume_pode_recarregar(void) { return !janelaAberta() && !flOn && !emuModo; }   // no modo emulador a lista nova espera a saída
+int lume_emu_modo(void) { return emuModo ? 1 : 0; }
 int lume_selecionado(void) { return isGridTab(tab) && zone == Z_GRID && sel >= 0 && sel < nVis ? vis[sel] : -1; }
 // Depois de trocar a lista: volta ao mesmo jogo, se ele continua nela.
 void lume_selecionar(int g) {

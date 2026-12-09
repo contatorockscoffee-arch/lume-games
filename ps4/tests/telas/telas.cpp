@@ -62,12 +62,18 @@ static void app() {        // o app de mentira: lê os jogos do console pedido
 static void espera(int ms) { while (ms > 0) { lume_tick(50); app(); ms -= 50; } }
 static void assenta() { espera(1500); capas(); for (int i = 0; i < 50; i++) { lume_tick(50); app(); lume_render(); if (i == 30) capas(); } }
 static void ap(int b, int n = 1) { int antes = nPed; while (n--) { espera(100); lume_button(b, 1); lume_button(b, 0); app(); } (void)antes; }
-static void vai(int t) { for (int i = 0; i < 8 && tab != t; i++) ap(LB_R1); if (tab != t) falha("a aba %s não é alcançada com R1", TAB_NAME[t]); }
+// R1 até a aba. A pergunta do modo emulador (PS4) aparece ao passar por Emuladores: entra só se for o destino.
+static void vai(int t) { for (int i = 0; i < 12 && tab != t; i++) { ap(LB_R1); if (emuPergunta) ap(emuSaindo || t == TAB_LIB ? LB_CROSS : LB_CIRCLE); } if (tab != t) falha("a aba %s não é alcançada com R1", TAB_NAME[t]); }
 
+#ifdef LUME_LINUX
+static const char* FONTS = "fonts";
+#else
+static const char* FONTS = "fonts-ps4";   // o PS4 usa as letras menores (main.cpp)
+#endif
 static void monta(int W) {
     lume_init(W, 1080); int w, h; std::vector<uint8_t> d;
     for (int i = 0; i < LF_COUNT; i++) {
-        std::string n = lume_font_name(i), m; FILE* f = fopen((IMG + "/" + n + ".fnt").c_str(), "rb"); if (!f || !le("fonts-" + n, w, h, d)) { printf("sem a letra %s\n", n.c_str()); exit(2); }
+        std::string n = lume_font_name(i), m; FILE* f = fopen((IMG + "/" + FONTS + "-" + n + ".fnt").c_str(), "rb"); if (!f || !le(std::string(FONTS) + "-" + n, w, h, d)) { printf("sem a letra %s\n", n.c_str()); exit(2); }
         char b[4096]; size_t k; while ((k = fread(b, 1, sizeof b, f)) > 0) m.append(b, k); fclose(f); lume_add_font(i, d.data(), w, h, m.data(), (int)m.size());
     }
     const char* AV[16] = {"controle", "arcade", "estrela", "robo", "gato", "raposa", "fantasma", "alien", "foguete", "planeta", "lua", "raio", "coroa", "polvo", "panda", "cacto"};
@@ -218,6 +224,20 @@ static void telasComuns() {
     if (zone == Z_GRID) ap(LB_UP); ap(LB_LEFT, 3); ap(LB_CROSS); ap(LB_UP); ap(LB_RIGHT, 30); tela("jogos-fileira-fim"); ap(LB_CROSS); tela("jogos-filtros"); ap(LB_CIRCLE, 2);
     lume_setting_set("vista", 1); tela("jogos-grade"); ap(LB_DOWN, 2); ap(LB_RIGHT, 2); tela("jogos-grade-rolada"); lume_setting_set("grid", 1); tela("jogos-grade-media"); lume_setting_set("grid", 2); tela("jogos-grade-grande"); lume_setting_set("grid", 0);
     ap(LB_R2); lume_tick(16); capas(); tela("jogos-letra", false); lume_setting_set("vista", 0);
+    {   // 2.6.4: ROM da biblioteca tem "Apagar do disco" nas opções; a janela começa em Cancelar e só Apagar pede ao app
+        int r = -1; for (int i = 0; i < nVis; i++) if (games[vis[i]].rom) { r = i; break; }
+        if (r < 0) falha("apagar: nenhuma ROM em Jogos");
+        else {
+            sel = r; zone = Z_GRID; ensureVisible(); ap(LB_TRIANGLE); int k = -1; for (int i = 0; i < nActOpts; i++) if (actOpts[i] == OP_APAGAR) k = i;
+            if (k < 0) falha("ROM sem Apagar do disco nas opções");
+            else {
+                actSel = k; ap(LB_CROSS); if (!apgOn) falha("Apagar do disco não perguntou antes"); tela("apagar-rom");
+                ap(LB_CROSS); if (apgOn || nPed) falha("Cancelar apagou ou não fechou");
+                ap(LB_TRIANGLE); actSel = k; ap(LB_CROSS); ap(LB_LEFT); ap(LB_CROSS);
+                if (nPed != 1 || pedidos[0][0] != LUME_ACT_APAGAR_ROM || pedidos[0][1] != vis[r]) falha("Apagar não pediu ao app para apagar a ROM");
+            }
+        }
+    }
     semApp = true; lume_remove_roms(); pedeJogos(); tela("jogos-abrindo"); semApp = false; app();
     // Loja
     vai(TAB_LOJA); tela("loja"); ap(LB_DOWN); ap(LB_RIGHT, 3); tela("loja-foco"); ap(LB_CROSS); tela("detalhes"); ap(LB_RIGHT); tela("detalhes-favoritar"); ap(LB_CIRCLE);
@@ -233,8 +253,19 @@ static void telasComuns() {
     baixando(); vai(TAB_LOJA); tela("loja-com-estados"); vai(TAB_DOWNLOADS); tela("downloads"); ap(LB_TRIANGLE); tela("downloads-opcoes"); ap(LB_CIRCLE);
     for (int i = 0; i < 12 && queue[queueFind(dlFoco)].state != LUME_DL_FAILED; i++) ap(LB_DOWN); tela("downloads-erro"); ap(LB_TRIANGLE); tela("downloads-opcoes-erro"); ap(LB_CIRCLE); ap(LB_DOWN, 9); tela("downloads-fim"); lume_sync_state(2, 40, 900, 0, ""); tela("downloads-capas"); lume_sync_state(0, 0, 0, 0, "");
     // emuladores
+    ap(LB_L1);   // de Downloads para Emuladores
+    if (MODO_EMU) {
+        if (!emuPergunta || tab != TAB_DOWNLOADS) falha("modo emulador: L1 até Emuladores não perguntou");
+        tela("emulador-entrar"); ap(LB_CIRCLE); if (emuModo || tab != TAB_HOME) falha("modo emulador: Pular não seguiu para a Loja");
+        ap(LB_R1); ap(LB_CROSS); if (!emuModo || tab != TAB_LIB || lume_pode_recarregar()) falha("modo emulador: Entrar não ficou só nos emuladores");
+    }
     vai(TAB_LIB); tela("emuladores"); ap(LB_DOWN); ap(LB_RIGHT, 2); tela("emuladores-foco"); ap(LB_TRIANGLE); tela("emuladores-opcoes"); ap(LB_CIRCLE); ap(LB_DOWN, 6); tela("emuladores-fim"); ap(LB_UP, 9); tela("emuladores-botao");
     ap(LB_DOWN); ap(LB_CROSS); tela("console"); ap(LB_UP); tela("console-fileira"); ap(LB_UP); tela("console-botoes"); ap(LB_CIRCLE, 2);
+    if (MODO_EMU) {
+        ap(LB_CIRCLE); if (!emuPergunta || !emuSaindo) falha("modo emulador: Bola nos consoles não perguntou se sai"); tela("emulador-sair");
+        ap(LB_CIRCLE); if (!emuModo) falha("modo emulador: Ficar saiu do modo");
+        ap(LB_R1); ap(LB_CROSS); if (emuModo || tab != TAB_JOGOS) falha("modo emulador: Sair não voltou para Jogos");
+    }
 }
 #ifdef LUME_LINUX
 static void salas(int e, const char* a = "") {
@@ -302,7 +333,9 @@ static void navegaJogos(int v) {
 }
 static void navega() {
     telaNome = "navegação"; temaT = 0; contagem(20); if (NAV_TABS[0] != TAB_JOGOS) falha("a primeira aba não é Jogos");
-    int t = tab; ap(LB_R1, NAV_TAB_COUNT); if (tab != t) falha("R1 não dá a volta nas abas"); ap(LB_L1, NAV_TAB_COUNT); if (tab != t) falha("L1 não dá a volta nas abas");
+    // No PS4 a volta pula Emuladores (a pergunta do modo emulador responde "Pular" e segue para a aba seguinte).
+    int t = tab, nv = NAV_TAB_COUNT - (MODO_EMU ? 1 : 0); for (int i = 0; i < nv; i++) { ap(LB_R1); if (emuPergunta) ap(LB_CIRCLE); } if (tab != t) falha("R1 não dá a volta nas abas");
+    for (int i = 0; i < nv; i++) { ap(LB_L1); if (emuPergunta) ap(LB_CIRCLE); } if (tab != t) falha("L1 não dá a volta nas abas");
     navegaJogos(0); navegaJogos(1);
     vai(TAB_LIB);
     for (int c = 0; c < nCon; c++) {
@@ -331,6 +364,7 @@ static void trocaLista() {
     for (int i = 0; i < 50; i++) { snprintf(b, sizeof b, "%s\"https://example.com/n%d.t\":{\"name\":\"Novo %d\",\"console\":\"snes\",\"size\":1000}", i ? "," : "", i, i); n += b; } n += "}}";
     for (int t : {(int)TAB_JOGOS, (int)TAB_LOJA, (int)TAB_LIB, (int)TAB_DOWNLOADS}) {
         vai(t); if (t == TAB_JOGOS || t == TAB_LOJA) { ap(LB_OPTIONS); if (!flOn || lume_pode_recarregar()) falha("a lista trocaria com Filtros aberto"); ap(LB_CIRCLE); }
+        if (t == TAB_LIB && MODO_EMU) { espera(500); if (lume_pode_recarregar()) falha("a lista trocaria dentro do modo emulador"); continue; }   // espera a saída
         espera(500); if (!lume_pode_recarregar()) falha("a lista não pode trocar na aba %s", TAB_NAME[t]);
         lume_begin_catalog(); lume_add_feed(n.c_str(), (int)n.size(), LUME_FEED_ROMS); int av = lume_add_avulso("https://example.com/saiu.t", "Saiu da lista", "", 0, "saiu.t"); lume_dl_set(av, LUME_DL_DONE, 1, 0, 0, 1, "");
         lume_end_catalog(); app(); assenta(); lume_render();

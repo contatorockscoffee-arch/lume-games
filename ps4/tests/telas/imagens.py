@@ -59,14 +59,14 @@ def grava(arq, w, h, rgb):
 if __name__ == '__main__':
     if sys.argv[1] == 'abre':
         os.makedirs(sys.argv[3], exist_ok=True)
-        for pasta in ('fonts', 'images', 'consoles'):
+        for pasta in ('fonts', 'fonts-ps4', 'images', 'consoles'):
             for n in sorted(os.listdir(os.path.join(sys.argv[2], pasta))):
                 a = os.path.join(sys.argv[2], pasta, n)
                 if n.endswith('.png'):
                     w, h, d = abre(a)
                     open(os.path.join(sys.argv[3], pasta + '-' + n[:-4] + '.bin'), 'wb').write(struct.pack('<ii', w, h) + d)
                 elif n.endswith('.fnt'):
-                    open(os.path.join(sys.argv[3], n), 'wb').write(open(a, 'rb').read())
+                    open(os.path.join(sys.argv[3], pasta + '-' + n), 'wb').write(open(a, 'rb').read())
     else:
         for n in sorted(os.listdir(sys.argv[2])):
             if not n.endswith('.ppm'): continue

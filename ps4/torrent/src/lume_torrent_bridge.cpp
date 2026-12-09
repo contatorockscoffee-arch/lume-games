@@ -129,6 +129,9 @@ extern "C" int lume_torrent_start(const char* source, const char* save_dir) {
         } catch (const std::exception& e) {
             final_state = LUME_TORRENT_FAILED;
             error = e.what();
+        } catch (...) {   // 2.6.4: qualquer outro erro também só falha o download (antes fechava o Lume)
+            final_state = LUME_TORRENT_FAILED;
+            error = "erro desconhecido no torrent";
         }
         {
             std::lock_guard<std::mutex> lk(g_mutex);
