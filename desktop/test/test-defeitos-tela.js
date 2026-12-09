@@ -24,6 +24,12 @@ let falhas=0;const T=async(nome,f)=>{try{await f();console.log('ok   ',nome)}cat
       solta?.();antes?m.tratadores.set('cloud-catalog',antes):m.tratadores.delete('cloud-catalog');assert.deepEqual(r,[0,'Ainda lendo o catálogo. Espere um pouco.']);
       await p.ate('lumeAdminUi.rascunho');
     });
+    await T('Comunidade: mensagem nova não tira o foco de onde a pessoa está',async()=>{
+      await vai('dono');await p.js("void lumeNav.show('comunidade')");await p.ate("document.querySelectorAll('#roomMessages [data-react-open]').length>5");
+      const foco=()=>p.js("document.activeElement.dataset.reactOpen||''");await p.js("document.querySelectorAll('#roomMessages [data-react-open]')[4].focus()");const antes=await foco();assert.ok(antes);
+      await s.fala('Mensagem que chegou agora');await p.ate("document.querySelector('#roomMessages').textContent.includes('Mensagem que chegou agora')",9000);assert.equal(await foco(),antes);
+      await p.js("window.__no=document.activeElement;0");await dorme(3600);assert.ok(await p.js('__no.isConnected&&document.activeElement===__no'),'refez a lista sem novidade');
+    });
     await T('com download andando, o app pede para o PC não dormir',async()=>{await vai('comum');const m=await s.mundo('comum');await dorme(600); /* o cenário já tem um torrent andando */assert.ok(m.chamadas.some(([c,a])=>c==='queue-activity'&&a[0]===true))});
     await T('modo emulação: Cancelar fica, Entrar descarrega a Loja, Sair volta com a busca',async()=>{
       await vai('dono');await p.js("void lumeNav.show('loja')");await dorme(300);await p.js("(()=>{const i=document.querySelector('#searchInput');i.value='Vale';i.dispatchEvent(new Event('input',{bubbles:true}))})()");await dorme(300);

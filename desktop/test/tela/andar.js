@@ -26,7 +26,9 @@ const ANDA=`(async()=>{
       const n=document.activeElement;if(n&&n!==e&&!vistos.has(n))fila.push(n);
     }
   }
-  return {total:alvos().length,chegou:vistos.size,passos,faltam:alvos().filter(e=>!vistos.has(e)).map(nome)};
+  // lista redesenhada no meio do passeio: vale o item igual que foi visitado antes
+  const chave=e=>nome(e)+JSON.stringify({...e.dataset}),iguais=new Set([...vistos].filter(e=>!e.isConnected).map(chave));
+  return {total:alvos().length,chegou:vistos.size,passos,faltam:alvos().filter(e=>!vistos.has(e)&&!iguais.has(chave(e))).map(nome)};
 })()`;
 (async()=>{
   const s=await cria(),n=await abre(),p=await n.pagina();let ruins=0,telas=0,total=0;

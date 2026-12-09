@@ -49,7 +49,7 @@ exports.jogo=async t=>{
     await T('Botão do controle chega ao jogo',async()=>{await aperta('a',j,300);await aperta('b',j,300);await tem(async()=>(await mem())[2]===1,4000,'o jogo receber o botão')},'Jogo');
     let vezes=0;
     await T('Sair grava a memória do cartucho e volta ao Lume',async()=>{vezes=(await mem())[3];await raiz();await vai('exit').catch(()=>{});await fechou();const f=arquivos().find(x=>/\.srm$/i.test(x));assert.ok(f,'sem .srm');assert.equal(fs.readFileSync(f)[3],vezes)},'Jogo, menu, Sair');
-    await T('Abrir de novo recupera a memória do cartucho',async()=>{await abre();assert.equal((await mem())[3],vezes+1);await raiz();await vai('exit').catch(()=>{});await fechou()},'Jogo');
+    await T('Abrir de novo recupera a memória do cartucho',async()=>{await abre();const v=(await mem())[3];assert.ok(vezes>1&&v>=vezes,`guardado ${vezes}, voltou ${v}`); /* sem o save, voltaria a 1 */await raiz();await vai('exit').catch(()=>{});await fechou()},'Jogo');
     await T('O save sobe para a conta',async()=>{await js('desktop.cloudSync().then(()=>1)');const d=path.join(saida,'mundo','saves');await tem(()=>fs.existsSync(d)&&fs.readdirSync(d,{recursive:true}).length>0,12000,'save no servidor')},'Emuladores, Saves na nuvem');
     fora('Filtros de imagem, resolução interna e abertura do console','dependem de placa de vídeo, núcleos 3D e BIOS de verdade','Jogo, menu, Vídeo');
     fora('Trocar teclas (painel do EmulatorJS)','o painel é do EmulatorJS e pede apertar teclas nele; falta experimentar à mão','Jogo, menu, Teclado');

@@ -73,9 +73,17 @@
     if(!cur||cur===document.body||!list.includes(cur)){focusEl(firstIn(root));return true}
     const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
     let best=null,bestScore=Infinity;
+    // item rolado para fora da caixa dele (uma mensagem antiga, por exemplo) não é vizinho de quem está fora dessa caixa
+    const caixas=new Map(),caixa=el=>{
+      const pai=el.parentElement;if(!pai||pai===document.body||pai===root)return null;
+      if(!caixas.has(pai))caixas.set(pai,/auto|scroll/.test(getComputedStyle(pai).overflowY)&&pai.scrollHeight>pai.clientHeight+1?pai:caixa(pai));
+      return caixas.get(pai);
+    };
     for(const el of list){
       if(el===cur)continue;
-      const b=el.getBoundingClientRect(),bx=b.left+b.width/2,by=b.top+b.height/2;
+      const b=el.getBoundingClientRect(),c=caixa(el);
+      if(c&&!c.contains(cur)){const r=c.getBoundingClientRect();if(b.bottom<=r.top+4||b.top>=r.bottom-4)continue}
+      const bx=b.left+b.width/2,by=b.top+b.height/2;
       let primary,ortho;
       if(dir==='right'||dir==='left'){
         primary=dir==='right'?bx-ax:ax-bx;if(primary<=2)continue;

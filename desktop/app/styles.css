@@ -3,7 +3,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body:not(.owner-on) .owner-only{display:none!important}
-html{scrollbar-gutter:stable;background:var(--carvao);scrollbar-color:var(--linha) transparent}
+html{scroll-padding:calc(var(--topo-h,72px) + 12px) 0 56px;scrollbar-gutter:stable;background:var(--carvao);scrollbar-color:var(--linha) transparent}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;color:var(--texto);font:400 16px/1.45 var(--letra);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 /* altura de linha em número par: a letra fica no meio exato do botão */
