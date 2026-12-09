@@ -38,7 +38,7 @@ tem() { grep -qxF "$1" "$OUT"; }
 nao_tem() { ! grep -qE "$1" "$OUT"; }
 
 tem 'BR2_TARGET_GENERIC_GETTY_PORT="tty3"' && ok "login de emergencia na tela 3" || falha "getty deveria ser tty3"
-tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="1G"' && ok "raiz de 1G (Lume, cores e /data)" || falha "tamanho da raiz deveria ser 1G"
+tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="1536M"' && ok "raiz de 1,5G (Lume, cores, capas e /data)" || falha "tamanho da raiz deveria ser 1536M"
 tem 'BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y' && ok "speaker-test ligado (teste de som)" || falha "speaker-test deveria estar ligado"
 tem 'BR2_PACKAGE_DROPBEAR=y' && ok "dropbear ligado (trocou o 'is not set')" || falha "dropbear deveria estar ligado"
 nao_tem '^# BR2_PACKAGE_DROPBEAR is not set' && ok "sem linha 'is not set' do dropbear" || falha "sobrou 'is not set' do dropbear"

@@ -165,6 +165,8 @@ async function runCapasCi(owner){
     const p=await owner.exportar({alvo:'ps4',saida:path.join(saida,'ps4','capas.pak')});
     log('pacotes gerados (resumo.json, só no Artifacts)');
     fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
+    // capas que o dono trocou: só estas podem mudar num pacote já publicado (tools/capas-pacote.mjs)
+    fs.writeFileSync(path.join(saida,'trocadas.json'),JSON.stringify(Object.entries((await owner.load()).itens||{}).filter(([,e])=>e&&e.id&&(e.dono||e.manual)).map(([k])=>k)));
     // relatório para o dono (vai só para o Artifacts do workflow): itens que ficaram com capa gerada
     const db=await owner.load();
     const sem=Object.entries(db.itens||{}).filter(([,e])=>e&&e.estado==='gerada'&&!e.manual)

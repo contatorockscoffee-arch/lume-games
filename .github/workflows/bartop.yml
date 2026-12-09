@@ -29,7 +29,9 @@ jobs:
           r=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXECUCAO" -q '[.path, .conclusion, .head_repository.full_name] | join(" ")')
           [ "$r" = ".github/workflows/linux.yml success $GITHUB_REPOSITORY" ] || { echo "execução recusada: $r"; exit 1; }
           gh run download "$EXECUCAO" -R "$GITHUB_REPOSITORY" -n lume-diag-imagem -D imagem
-          cd imagem && sha256sum -c lume-sistema.tar.xz.sha256
+          (cd imagem && sha256sum -c lume-sistema.tar.xz.sha256)
+          mkdir -p sistema && tar -xJf imagem/lume-sistema.tar.xz -C sistema ./app0/assets/misc/capas.pak || { echo "::error::A imagem não tem o pacote de capas. Gere outra."; exit 1; }
+          node desktop/tools/capas-pacote.mjs confere --pak sistema/app0/assets/misc/capas.pak
       - name: Assinar e publicar
         env:
           LUME_SIGNING_KEY: ${{ secrets.LUME_SIGNING_KEY }}
