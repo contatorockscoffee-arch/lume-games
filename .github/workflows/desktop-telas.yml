@@ -4,7 +4,7 @@ name: Desktop - testar telas
 on:
   workflow_dispatch:
   push:
-    branches: [reforma-desktop]
+    branches: [reforma-desktop, reforma-catalogo]
     paths: ['desktop/**', 'cloud/**', 'docs/visual/conferir-centro.js', '.github/workflows/desktop-telas.yml', '.github/workflows/desktop.yml']
 concurrency: { group: 'desktop-telas-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
