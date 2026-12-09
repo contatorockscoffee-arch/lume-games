@@ -25,9 +25,9 @@ exports.emuladores=async t=>{
 };
 
 exports.jogo=async t=>{
-  const {js,ate,T,G,A,tem,aba,fora,aperta,dorme,saida}=t;let j;
+  const {js,ate,T,G,A,tem,aba,fora,aperta,dorme,saida}=t;let j,dica='';
   const arquivos=()=>fs.readdirSync(path.join(A.perfil,'retro'),{recursive:true}).map(f=>path.join(A.perfil,'retro',String(f))).filter(f=>fs.statSync(f).isFile());
-  const abre=async()=>{await js("lumeRetroUi.play(lumeRetroUi.library.games.find(g=>/Vale das Mares/i.test(g.title+g.file)).id)");j=await A.janela('player.html',20000);await j.js(t.CONTROLE);await j.ate('window.__lumeRetroStarted',60000,'o jogo começar');await dorme(500)};
+  const abre=async()=>{await js("lumeRetroUi.play(lumeRetroUi.library.games.find(g=>/Vale das Mares/i.test(g.title+g.file)).id)");j=await A.janela('player.html',20000);await j.js(t.CONTROLE);await j.ate('window.__lumeRetroStarted',60000,'o jogo começar');dica=await j.js("(()=>{const h=document.querySelector('#hint');return h.checkVisibility()?h.textContent:''})()");await dorme(500)};
   const mem=()=>j.js('[...EJS_emulator.gameManager.getSaveFile().slice(0,4)]'),conta=async()=>{const m=await mem();return m[0]+m[1]*256},menu=()=>j.js("document.querySelector('#menu').checkVisibility()");
   const opcao=a=>`(()=>[...document.querySelectorAll('#menu [data-action="${a}"]')].find(b=>b.checkVisibility()))()`,vai=async a=>{await j.clica(opcao(a));await dorme(400)};
   const raiz=async()=>{for(let i=0;i<5;i++){if(await j.js(`Boolean(${opcao('continue')})`))return;await j.tecla('Escape');await dorme(250)}throw new Error('o menu não abriu')};
@@ -35,6 +35,7 @@ exports.jogo=async t=>{
   await G('2.9','Janela do jogo',async()=>{
     await aba('jogos');await ate('Boolean(lumeJogos.atual)');
     const rodou=await T('Jogar abre em tela cheia e o jogo roda',async()=>{await abre();const a=await conta();await dorme(1200);const b=await conta();assert.ok(b>a+20,`quadros ${a} -> ${b}`);assert.ok((await A.ctl('/janelas')).some(w=>w.url.includes('player.html')&&w.cheia))},'Jogos ou Emuladores, Jogar');
+    await T('A dica de como abrir o menu aparece ao começar',async()=>assert.match(dica,/menu/i),'Jogo, ao abrir');
     if(!rodou){if(j)await j.foto(path.join(saida,'falhas','jogo.png')).catch(()=>{});return}
     await T('Esc abre o menu e o jogo para; Continuar volta',async()=>{await raiz();const a=await conta();await dorme(700);assert.ok(await conta()-a<4,'o jogo não parou');await vai('continue');await dorme(700);assert.ok(await conta()>a+10)},'Jogo, Esc');
     await T('L3 e R3 juntos abrem o menu; um só não',async()=>{await aperta('l3',j,400);assert.ok(!await menu());await aperta('r3',j,400);assert.ok(!await menu());await aperta(['l3','r3'],j,500);assert.ok(await menu());await aperta('b',j);await dorme(300);assert.ok(!await menu())},'Jogo, L3 e R3');

@@ -121,7 +121,7 @@ downloadDesktop=async function(item,file){
   }catch(error){showToast(error.message);return}
   if(!names)return downloadOne(item,file);
   if(!await allowRepeatDownload(item))return;
-  if(!startTransfer('Baixando e extraindo '+item.title,undefined,{item,file}))return;
+  if(!startTransfer(item.title,'Preparando para baixar e extrair…',{item,file}))return;
   try{
     const urls=item.sourceId?names.map(name=>fileUrl(item,item.files.find(file=>file.name===name))):undefined;
     const result=await window.desktop.downloadExtract(item.archiveId||item.id,names,urls,{directory:preferences.downloadDirectory});
