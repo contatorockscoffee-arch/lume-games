@@ -11,6 +11,7 @@
   const EXT=/\.(?:zip|7z|rar|pkg|iso|bin|cue|chd|cso|pbp|nes|fds|sfc|smc|z64|n64|v64|gb|gbc|gba|nds|3ds|cia|sms|gg|md|gen|smd|32x|pce|a26|a52|a78|lnx|ws|wsc|ngp|ngc|gdi|cdi|wbfs|rvz|gcm|xci|nsp|wud|wux)$/i;
   const stripTags=n=>String(n||'').replace(/\s*[([][^)\]]*[)\]]/g,'').trim();
   function cleanName(raw){
+    if(window.capasChave?.nomeDoJogo)return window.capasChave.nomeDoJogo(raw);   // 3.1.1: só o nome do jogo, sem versão, código e região
     let s=String(raw||'').replace(/(?:\.part\d+\.rar|\.(?:zip|7z)\.\d+)$/i,'').replace(EXT,'');
     s=stripTags(s).replace(/_/g,' ').replace(/\s+-\s*$/,'').replace(/\s{2,}/g,' ').trim();
     return s||String(raw||'').trim();
@@ -23,6 +24,9 @@
   const platformInfo=item=>{try{return (typeof platformOf==='function'?platformOf(item):catalogPlatforms.classify(item))||{}}catch{return {}}};
   const primaryFile=item=>{const f=item.files||[];return f.find(x=>x.source==='original'&&x.size)||f[0]||null};
   const described=new WeakMap();
+  const CANDIDATOS=['ps1','ps2','saturn','dreamcast','pcengine','psp','gamecube','wii','megadrive','snes','nes','n64','gba','nds','arcade'];
+  // a chave que vale para a capa: a do item, ou a primeira candidata que o pacote conhece
+  const chaveDe=d=>d.specKey||(d.candidatas||[]).find(k=>packMap.has(k))||'';
   function describe(item){
     const hit=described.get(item);
     if(hit&&hit.title===item.title&&hit.serial0===item.serial)return hit.value;
@@ -33,17 +37,21 @@
   function describeNow(item){
     const info=platformInfo(item),kind=info.kind||'game';
     const loja=kind==='rom'?'rom':['game','dlc','update','demo'].includes(kind)?'jogo':'';
-    const platform=(info.platforms||[])[0]||'';
     const file=primaryFile(item);
     const name=cleanName(item.title);
-    const serial=String(item.serial||'').toUpperCase();
+    // 3.1.1: sem o campo do código, vale o código escrito no nome do card ou do arquivo (ex.: "Jogo [CUSA90001].pkg")
+    const serial=String(item.serial||window.capasChave?.serialDoTexto(item.title,file?.name)||'').toUpperCase();
+    let platform=(info.platforms||[])[0]||'';
+    if((!platform||platform==='unknown')&&/^CUSA\d{5}$/.test(serial))platform='ps4';
     const infoKey=loja&&platform&&platform!=='unknown'&&loose(name)?platform+':'+loose(name):'';
     // 2.8.0: chave do pacote de capas (a mesma do PS4; ver FORMATO-PACOTE-CAPAS.md)
     const K=window.capasChave;
     const tipoKey=kind==='rom'?'rom':(['homebrew','emulator','app','theme'].includes(kind)?'hb':(loja?'jogo':''));
     const consoleId=K?K.consoleOf(platform):'';
     const specKey=K&&tipoKey?K.keyFor({tipo:tipoKey,plataforma:platform,console:consoleId,nome:name,serial,id:item.title}):'';
-    return {kind,loja,platform,name,serial,file,infoKey,specKey,tipoKey,consoleId};
+    // 3.1.1: imagem de disco (chd, iso, cue…) ou jogo sem console conhecido: o mesmo nome nos consoles possíveis, e vale o que o pacote tiver
+    const candidatas=K&&!specKey&&tipoKey&&tipoKey!=='hb'&&loose(name)?CANDIDATOS.map(c=>K.rom(c,name)).filter(Boolean):[];
+    return {kind,loja,platform,name,serial,file,infoKey,specKey,tipoKey,consoleId,candidatas};
   }
 
   // ---------------------------------------------------------------- ficha técnica
@@ -101,7 +109,7 @@
     const vez=++leitura;
     try{packState=await window.desktop.capasPacoteEstado()||packState}catch{}
     if(!window.desktop.capasLookup)return;
-    const keys=[...new Set(items().map(i=>describe(i).specKey).filter(Boolean))];
+    const keys=[...new Set(items().flatMap(i=>{const d=describe(i);return d.specKey?[d.specKey]:d.candidatas}).filter(Boolean))];
     const next=new Map(),ok=new Set();
     for(let i=0;i<keys.length;i+=2000){
       try{const part=await window.desktop.capasLookup(keys.slice(i,i+2000));for(const [k,v] of Object.entries(part||{}))next.set(k,v);for(const k of keys.slice(i,i+2000))ok.add(k)}catch{}
@@ -119,7 +127,7 @@
   const previous=typeof ensureCover==='function'?ensureCover:null,doPacote=new Set();
   ensureCover=function(image,item){
     if(!image||!item)return;
-    const chave=describe(item).specKey,pk=packMap.get(chave)||'';
+    const chave=chaveDe(describe(item)),pk=packMap.get(chave)||'';
     const pacote=()=>{
       if(!pk||pk==='gerada')return false;
       image.addEventListener('error',()=>{packMap.delete(chave);previous?.(image,{...item,cover:''})},{once:true});
@@ -139,9 +147,9 @@
   };
   function paintKey(key){
     const byId=new Map(items().map(i=>[i.id,i]));
-    for(const card of $$('#grid .media-card')){const item=byId.get(card.dataset.id);if(item&&describe(item).specKey===key)ensureCover($('.card-cover',card),item)}
+    for(const card of $$('#grid .media-card')){const item=byId.get(card.dataset.id);if(item&&chaveDe(describe(item))===key)ensureCover($('.card-cover',card),item)}
     const dlg=document.getElementById('detailsDialog'),item=dlg?.open&&byId.get(state.selected);
-    if(item&&describe(item).specKey===key)ensureCover($('.details-cover',dlg),item);
+    if(item&&chaveDe(describe(item))===key)ensureCover($('.details-cover',dlg),item);
   }
   let progress={running:false};
   let validation={running:false,done:0,total:0,ok:0,fail:0,pending:0};
@@ -159,7 +167,7 @@
       const pk=packMap.get(d.specKey);if(pk&&(pk!=='gerada'||!force))continue;
       seen.add(d.specKey);
       const fileBase=d.file?.name?d.file.name.replace(/(?:\.part\d+\.rar|\.(?:zip|7z)\.\d+)$/i,'').replace(EXT,''):'';
-      out.push({chave:d.specKey,nome:d.name,console:d.consoleId,tipo:d.tipoKey,serial:d.serial,names:[item.title,fileBase].filter(Boolean)});
+      out.push({chave:d.specKey,nome:d.name,console:d.consoleId,tipo:d.tipoKey,serial:d.serial,names:[...new Set([d.name,cleanName(fileBase),item.title,fileBase])].filter(Boolean)});
     }
     return out;
   }
@@ -296,5 +304,5 @@
     window.lumeEmulacao?.cada(5000,()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}});
   })();
   window.lumeNav?.onChange(view=>{if(view==='configuracoes'){mountSettings();paintSettings()}});
-  window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get doPacote(){return doPacote.size},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
+  window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(chaveDe(d))||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get doPacote(){return doPacote.size},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();

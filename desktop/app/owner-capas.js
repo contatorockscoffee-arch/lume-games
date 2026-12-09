@@ -24,7 +24,7 @@
       const d=window.lumeLoja?.describe(item);if(!d||!d.specKey)continue;
       const fileBase=d.file?.name?d.file.name.replace(/\.[A-Za-z0-9]{1,5}$/,''):'';
       const origem=d.tipoKey==='rom'?'loja-roms':d.tipoKey==='hb'?'hb':(/^CUSA\d{5}$/.test(d.serial)?'ps4':'loja-jogos');
-      add({chave:d.specKey,nome:d.name,console:d.consoleId,tipo:d.tipoKey,serial:d.serial,names:[item.title,fileBase].filter(Boolean),origem});
+      add({chave:d.specKey,nome:d.name,console:d.consoleId,tipo:d.tipoKey,serial:d.serial,names:[...new Set([d.name,window.lumeLoja.cleanName(fileBase||''),item.title,fileBase])].filter(Boolean),origem});
     }
     try{
       const lib=await window.desktop.retroLibrary();

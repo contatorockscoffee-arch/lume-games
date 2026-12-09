@@ -192,7 +192,7 @@ openDetails=function(id){
   button.textContent='Buscar capa e dados';
   button.onclick=()=>{
     el.detailsDialog.close();
-    $('#gameQuery').value=item.title;
+    $('#gameQuery').value=window.lumeLoja?.cleanName(item.title)||item.title;   // 3.1.1: só o nome do jogo, não o do arquivo
     $('#metadataResults').replaceChildren();
     metadataDialog.showModal();
     lookupMetadata(item);
