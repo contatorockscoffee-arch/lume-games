@@ -26,8 +26,6 @@ SCRCPY_CONF_OPTS = \
 define SCRCPY_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/build/app/scrcpy $(TARGET_DIR)/usr/bin/scrcpy
 	$(INSTALL) -D -m 0644 $(SCRCPY_DL_DIR)/$(SCRCPY_SERVER) $(TARGET_DIR)/usr/share/scrcpy/scrcpy-server
-	$(INSTALL) -D -m 0644 $(@D)/app/data/scrcpy.png $(TARGET_DIR)/usr/share/icons/hicolor/256x256/apps/scrcpy.png
-	$(INSTALL) -D -m 0644 $(@D)/app/data/disconnected.png $(TARGET_DIR)/usr/share/icons/hicolor/256x256/apps/disconnected.png
 endef
 
 $(eval $(meson-package))
