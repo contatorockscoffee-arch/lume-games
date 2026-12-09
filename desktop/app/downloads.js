@@ -215,12 +215,21 @@ function pumpDesktopQueue(){
 }
 async function runDesktopJob(job){
   job.status='active';job.pauseRequested=false;job.cancelRequested=false;job.message='Baixando';job.startedAt=Date.now();saveDesktopQueue();renderDesktopQueue();syncTransferCards();
-  try{const result=await window.desktop.download(fileUrl(job.item,job.file),job.file.name,{jobId:job.id,directory:job.directory,titleId:job.item?.serial,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''});if(result.canceled){job.status='canceled';job.message='Cancelado.'}else{job.status='done';job.message='Arquivo salvo em '+result.path;recordLocalCopy(job.item,job.file,result);downloadHistory.unshift({...job,status:'done'});downloadHistory=downloadHistory.slice(0,30)}}
+  try{const result=await window.desktop.download(job.urlRenovada||fileUrl(job.item,job.file),job.file.name,{renova:renovaDoJob(job),jobId:job.id,directory:job.directory,titleId:job.item?.serial,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''});if(result.canceled){job.status='canceled';job.message='Cancelado.'}else{job.status='done';job.message='Arquivo salvo em '+result.path;recordLocalCopy(job.item,job.file,result);downloadHistory.unshift({...job,status:'done'});downloadHistory=downloadHistory.slice(0,30)}}
   catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else if(pedeLoginArchive(error)){job.status='paused';job.archiveLogin=true;job.message=metadataError(error);showToast('O Internet Archive pede login. Veja em Downloads.')}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
   finally{job.pauseRequested=false;job.cancelRequested=false}   // 2.9.4: o pedido terminou; não deixa o card travado
   desktopQueue=desktopQueue.filter(entry=>entry.status!=='done'&&entry.status!=='canceled');
   saveDesktopQueue();saveDownloadHistory();renderDownloadHistory();renderDesktopQueue();syncTransferCards();pumpDesktopQueue();
 }
+// 3.1.4: o que o Lume precisa para achar o link novo se o da lista vencer (HTTP 401/403/404/410): código, nome, tipo e as listas do item.
+function renovaDoJob(job){
+  const item=job.item||{},fontes=[item.sourceId];
+  try{if(typeof sources!=='undefined')for(const s of sources.values())if(!s.isDefault&&s.kind!=='oficial')fontes.push(s.id)}catch{}
+  const kind=job.rom?'rom':String(item.contentKind||'game');
+  return {codigo:item.serial||'',nome:item.title||'',arquivo:job.file?.name||'',tipo:kind,versao:item.version||'',fontes:fontes.filter(Boolean)};
+}
+// a URL do download trocou (link novo da lista): só a fila guarda; o card e a biblioteca não mudam
+window.desktop.onLinkRenovado?.(({jobId,url})=>{const job=desktopQueue.find(j=>j.id===jobId);if(job&&url){job.urlRenovada=url;saveDesktopQueue()}});
 const pedeLoginArchive=error=>/O Internet Archive pede login/.test(String(error?.message||''));   // frase de downloader.js
 // Entrou no Archive: os downloads que esperavam o login voltam para a fila.
 function retomarDepoisDoLogin(){

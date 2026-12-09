@@ -11,6 +11,7 @@ const fsp=fs.promises;
 const {Readable,Transform}=require('stream');
 const {pipeline}=require('node:stream/promises');
 const {createSlowWatch}=require('./velocidade');
+const {renovaPode,codigoRenova}=require('./link-lista');
 
 const RETRY_DELAYS=[2000,5000,10000,20000,30000];
 const STALL_MS=60000;
@@ -94,9 +95,10 @@ function totalFromResponse(response,existing){
   return length?length+(response.status===206?existing:0):0;
 }
 
-function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=async()=>false,retryDelays=RETRY_DELAYS,stallMs=STALL_MS}){
+// renovarLink({url,alvo,status}) -> {url}|null: consulta de novo as listas (link-lista.js). Sem ele, nada muda.
+function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=async()=>false,retryDelays=RETRY_DELAYS,stallMs=STALL_MS,renovarLink=null,resolvedor=null}){
   // Uma tentativa: baixa (ou retoma) url para partial. Lança DownloadError com retryable=true em quedas.
-  async function attempt({url,partial,infoFile,isPackage,checkHtml,progress,userSignal,slowWatch=createSlowWatch()}){
+  async function attempt({url,resolvedor,partial,infoFile,isPackage,checkHtml,progress,userSignal,slowWatch=createSlowWatch()}){
     const host0=new URL(url).hostname;
     const info=await readPartInfo(infoFile);
     let existing=await partSize(partial);
@@ -115,6 +117,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
       if(stalled)return new DownloadError('O servidor '+host+' parou de enviar dados por '+Math.round(stallMs/1000)+' s.',{retryable:true,host});
       if(slow)return Object.assign(new DownloadError('A velocidade de '+host+' caiu para menos de 30% do normal; reconectando do ponto salvo.',{retryable:true,host}),{slow:true});
       if(error instanceof DownloadError)return error;
+      if(error?.resolver)return new DownloadError(error.message,{host});   // captcha, item removido… (link-resolver.js)
       if(isNetworkError(error))return new DownloadError('O servidor '+host+': '+describeNetworkError(error)+'.',{retryable:true,host});
       return error;
     };
@@ -125,7 +128,10 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
     if(existing>0)progress({host:host0,done:existing,total:info?.total||0,percent:info?.total?Math.min(100,existing/info.total*100):null});
     try{
       armStall();
-      const doFetch=headers=>fetchFor(url)(url,{redirect:'follow',signal:controller.signal,headers});
+      // 3.1.4: o link guardado (fila e .part.json) é o da lista; o link direto de agora (MediaFire, Drive…) vale só nesta tentativa
+      let fetchUrl=url,extraHeaders={};
+      if(resolvedor?.reconhece(url)){const r=await resolvedor.resolver(url);fetchUrl=r.url;extraHeaders=r.headers||{}}
+      const doFetch=headers=>fetchFor(fetchUrl)(fetchUrl,{redirect:'follow',signal:controller.signal,headers:{...extraHeaders,...headers}});
       response=await doFetch(existing?{Range:`bytes=${existing}-`}:{});
       host=new URL(response.url||url).hostname;
       // Alguns datanodes/relays ignoram Range e devolvem 200 com o arquivo
@@ -164,7 +170,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
         const erro=new DownloadError('O servidor '+host+' '+reason+'. O parcial foi preservado.',{retryable,host,status});
         // 3.1.4: o link da lista redirecionou para um endereço final temporário que já venceu (403/404/410).
         // O endereço final nunca é guardado: withRetries pede o link ORIGINAL de novo, que gera um endereço novo.
-        erro.renew=[403,404,410].includes(status)&&Boolean(response.url)&&response.url!==url;
+        erro.renew=[403,404,410].includes(status)&&Boolean(response.url)&&response.url!==fetchUrl;
         throw erro;
       }
       if(checkHtml&&/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')){
@@ -242,7 +248,22 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
   // Várias tentativas no mesmo servidor, sempre retomando do .part.
   async function withRetries(options){
     options={slowWatch:createSlowWatch(),...options};
-    let renovacoes=0;
+    let renovacoes=0,consultouAposErro=false,resolveuDeNovo=false;
+    // 3.1.4: consulta as listas (antes de começar, e uma vez depois de 401/403/404/410) e troca só a URL:
+    // o .part e o Range continuam. Devolve true se trocou.
+    const renovaPelaLista=async status=>{
+      if(!renovarLink||!options.alvo||!renovaPode(options.url))return false;
+      if(status){if(consultouAposErro)return false;consultouAposErro=true}
+      let r=null;
+      try{r=await renovarLink({url:options.url,alvo:options.alvo,status,fresco:Boolean(status)})}catch{}
+      const novo=r?.url;
+      if(!novo||novo===options.url||!renovaPode(novo)||!publicHttps(novo))return false;
+      options.url=novo;
+      if(await partSize(options.partial)>0)await writePartInfo(options.infoFile,{...((await readPartInfo(options.infoFile))||{}),url:novo});
+      options.onUrl?.(novo);
+      return true;
+    };
+    await renovaPelaLista(0);
     for(let retry=0;;retry++){
       const before=await partSize(options.partial);
       try{return await attempt(options)}
@@ -255,6 +276,9 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
           await sleep(250,options.userSignal);
           retry--;continue;
         }
+        // site que gera link direto (MediaFire, Drive…): o direto venceu; a próxima tentativa pede outro a partir do link da lista (uma vez)
+        if(error instanceof DownloadError&&codigoRenova(error.status)&&resolvedor?.reconhece(options.url)&&!resolveuDeNovo){resolveuDeNovo=true;retry--;continue}
+        if(error instanceof DownloadError&&codigoRenova(error.status)&&await renovaPelaLista(error.status)){retry--;resolveuDeNovo=false;continue}
         if(!(error instanceof DownloadError)||!error.retryable)throw error;
         // 2.8.7: se a conexão caiu depois de baixar algo (ex.: servidor que corta a cada
         // N minutos), reconecta rápido em vez de esperar cada vez mais.
@@ -284,7 +308,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
       retry:{attempt,max,waitSeconds,reason},message:'Tentando de novo ('+attempt+')…'
     });
     const run=async source=>{
-      await withRetries({url:source,partial,infoFile,isPackage,checkHtml,progress,userSignal:signal,onRetry});
+      await withRetries({url:source,partial,infoFile,isPackage,checkHtml,progress,userSignal:signal,onRetry,alvo:extra.alvo,onUrl:extra.onUrl,resolvedor});
       await fsp.rename(partial,target);
       await fsp.rm(infoFile,{force:true}).catch(()=>{});
     };

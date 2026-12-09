@@ -134,6 +134,7 @@ contextBridge.exposeInMainWorld('desktop',{
   cloudDevices:()=>ipcRenderer.invoke('cloud-devices'),
   cloudRevoke:id=>ipcRenderer.invoke('cloud-revoke',id),
   onCloudStatus:callback=>ipcRenderer.on('cloud-status',(_event,value)=>callback(value)),
+  onLinkRenovado:callback=>ipcRenderer.on('link-renovado',(_event,value)=>callback(value)),
   onProgress:callback=>ipcRenderer.on('transfer-progress',(_event,value)=>callback(value)),
   // 2.7.0: Loja — descrições curtas
   lojaInfoRead:()=>ipcRenderer.invoke('loja-info-read'),
