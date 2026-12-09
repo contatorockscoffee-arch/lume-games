@@ -361,6 +361,18 @@ static void navega() {
     nFav = 0; lume_fav_load(b, n); lume_remove_roms(); lume_library_updated(); app(); int q = 0; bool igual = false; for (int i = 0; i < nGames; i++) if (ehFavorito(i)) { q++; igual = a == games[i].title && sa == games[i].sys; } if (q != 1 || !igual) falha("favorito mudou depois de ler as pastas (%d)", q);
 }
 // Lista nova com o app aberto: não troca com janela ou Filtros abertos e, depois da troca, cada aba continua certa.
+// 2.6.8: ROM que baixou mas não extraiu mostra "Descompactar" (o Tentar de novo só descompacta); falha comum segue "Tentar de novo".
+static void descompactar() {
+    telaNome = "descompactar"; lume_begin_catalog();
+    int a = lume_add_avulso("https://example.com/jogo-teste.7z", "Jogo Teste", "", 0, "jogo-teste.7z");
+    int b = lume_add_avulso("https://example.com/jogo-teste-2.7z", "Jogo Teste 2", "", 0, "jogo-teste-2.7z");
+    if (a < 0 || b < 0) { falha("não criou as ROMs de teste"); return; }
+    lume_dl_set(a, LUME_DL_FAILED, 1, 0, 0, 1, "Baixado, mas não extraiu: O .7z está corrompido. O .7z ficou em /data/lume/roms/x/jogo-teste.7z");
+    lume_dl_set(b, LUME_DL_FAILED, 0, 0, 0, 0, "A rede caiu");
+    lume_end_catalog(); app();
+    if (strcmp(actionLabel(LUME_ACT_RETRY, a), "Descompactar")) falha("ROM que não extraiu não mostra Descompactar (%s)", actionLabel(LUME_ACT_RETRY, a));
+    if (strcmp(actionLabel(LUME_ACT_RETRY, b), "Tentar de novo")) falha("falha de rede mostra %s", actionLabel(LUME_ACT_RETRY, b));
+}
 static void trocaLista() {
     telaNome = "troca da lista"; std::string n = "{\"DATA\":{"; char b[300];
     for (int i = 0; i < 50; i++) { snprintf(b, sizeof b, "%s\"https://example.com/n%d.t\":{\"name\":\"Novo %d\",\"console\":\"snes\",\"size\":1000}", i ? "," : "", i, i); n += b; } n += "}}";
@@ -410,7 +422,7 @@ static void tempos() {
 int main(int c, char** v) {
     if (c < 4) return 2;
     SW = atoi(v[1]); IMG = v[2]; modo = !strcmp(v[3], "fotos") ? FOTOS : !strcmp(v[3], "tempo") ? TEMPO : CONFERE; if (c > 4) PASTA = v[4];
-    if (modo == TEMPO) tempos(); else { todas(); if (modo == CONFERE) { navega(); trocaLista(); muitos(); } }
+    if (modo == TEMPO) tempos(); else { todas(); if (modo == CONFERE) { navega(); trocaLista(); muitos(); descompactar(); } }
     if (falhas) printf("%d falhas\n", falhas); else printf("ok: %d telas\n", nTelas);
     return falhas ? 1 : 0;
 }

@@ -13,7 +13,7 @@ static void progresso(long long feito, long long total, const char* nome, void* 
 static volatile int cancelar = 0;
 static void progressoCancela(long long feito, long long total, const char* nome, void* u) { (void)nome; (void)u; (void)total; if (feito > 0) cancelar = 1; }
 
-int main(int argc, char** argv) {
+static int roda(int argc, char** argv) {
     if (argc < 4) { printf("uso: test_7z ok|falha|cancela arquivo.7z destino [trecho]\n"); return 2; }
     char why[300], principal[900];
     if (!strcmp(argv[1], "ok")) {
@@ -45,3 +45,26 @@ int main(int argc, char** argv) {
     }
     return 2;
 }
+
+// 2.6.8: roda numa linha de pilha pequena (64 KB), como a linha das ROMs no PS4. Antes, a extração guardava
+// 64 KB na pilha e estourava (o PS4 fechava ao extrair um .7z). Aqui o estouro derruba o teste.
+#ifdef _WIN32
+#include <windows.h>
+static int g_argc, g_ret = 99; static char** g_argv;
+static DWORD WINAPI linha(LPVOID u) { (void)u; g_ret = roda(g_argc, g_argv); return 0; }
+int main(int argc, char** argv) {
+    g_argc = argc; g_argv = argv;
+    HANDLE h = CreateThread(NULL, 64 << 10, linha, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!h) { printf("FALHOU: não criou a linha\n"); return 1; }
+    WaitForSingleObject(h, INFINITE); CloseHandle(h); return g_ret;
+}
+#else
+#include <pthread.h>
+static int g_argc, g_ret = 99; static char** g_argv;
+static void* linha(void* u) { (void)u; g_ret = roda(g_argc, g_argv); return NULL; }
+int main(int argc, char** argv) {
+    g_argc = argc; g_argv = argv; pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64 << 10);
+    if (pthread_create(&t, &at, linha, NULL)) { printf("FALHOU: não criou a linha\n"); return 1; }
+    pthread_join(t, NULL); return g_ret;
+}
+#endif
