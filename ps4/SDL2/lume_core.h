@@ -3,7 +3,7 @@
 // pré-visualização para PC (preview/, compilado em WebAssembly).
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
-#define LUME_VERSION_STR "2.6.3"
+#define LUME_VERSION_STR "2.6.4"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -38,7 +38,8 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_WIFI,        // Bartop: 0 procurar redes, 1 conectar (lume_wifi_ui_id/senha), 2 esquecer, 3 fechou a janela
        LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
        LUME_ACT_ENERGIA,     // Bartop: 0 reiniciar, 1 desligar (já confirmado na janela)
-       LUME_ACT_COMM };      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
+       LUME_ACT_COMM,        // Comunidade (abaixo)
+       LUME_ACT_EMU_MODO };  // PS4: game 1 entrou no modo emulador (soltar a Loja), 0 saiu (carregar de novo)      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
@@ -89,7 +90,8 @@ enum { LUME_PULADO_CONSOLE = 0, LUME_PULADO_EMULADOR, LUME_PULADO_ARQUIVO, LUME_
 int         lume_feed_pulados(int motivo);
 const char* lume_game_capa_console(int index);     // PKG de PS1, PS2 e PSP: console da chave da capa ("" = outro)
 int         lume_cover_own(int index);             // 1 = capa escolhida pela pessoa: vence o pacote
-int         lume_pode_recarregar(void);            // 1 = nenhuma janela, menu ou teclado aberto
+int         lume_pode_recarregar(void);            // 1 = nenhuma janela, menu ou teclado aberto (e fora do modo emulador)
+int         lume_emu_modo(void);                   // 1 = no modo emulador: Loja e catálogo fora da memória
 int         lume_selecionado(void);                // item marcado na grade (-1 = nenhum)
 void        lume_selecionar(int index);
 int         lume_add_avulso(const char* url, const char* title, const char* titleId, int sys, const char* file);   // item da fila fora da lista

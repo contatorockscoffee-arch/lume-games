@@ -93,6 +93,12 @@ static void downloadsPress(int b) {
     else if (b == LB_TRIANGLE) { actSys = -1; openActionMenu(dlFoco); }
     dlSel = k;
 }
+// Janela do modo emulador. Entrar: solta a Loja; Pular: segue para a aba seguinte. Sair: carrega tudo de novo.
+static void emuPress(int b) {
+    if (b == LB_LEFT || b == LB_UP) emuBtn = 0; else if (b == LB_RIGHT || b == LB_DOWN) emuBtn = 1;
+    else if (b == LB_CROSS && emuBtn == 0) { emuPergunta = false; emuModo = !emuSaindo; pushAction(LUME_ACT_EMU_MODO, emuModo ? 1 : 0); setTab(emuModo ? TAB_LIB : TAB_JOGOS); }
+    else if (b == LB_CROSS || b == LB_CIRCLE) { emuPergunta = false; if (!emuSaindo) setTab(navTabStep(TAB_LIB, emuDir)); }
+}
 static void consolesPress(int b) {
     conLayout(); if (b == LB_SQUARE) { procuraJogos(); return; }
     if (zone == Z_SECTION) { if (b == LB_CROSS) procuraJogos(); else if ((b == LB_DOWN || b == LB_CIRCLE) && nCon) zone = Z_GRID; return; }
@@ -102,6 +108,7 @@ static void consolesPress(int b) {
     else if (b == LB_DOWN) { if (conSel + CON_COLS < nCon) conSel += CON_COLS; else if (conSel / CON_COLS < (nCon - 1) / CON_COLS) conSel = nCon - 1; }
     else if (b == LB_CROSS && nCon) { int s = conList[conSel]; if (sysCount[s]) openConsole(s); else toast("Coloque os jogos em /data/lume/roms/", SYS_FOLDER[s]); }
     else if (b == LB_TRIANGLE && nCon) menuConsole(conList[conSel]);
+    else if (b == LB_CIRCLE && emuModo) { emuPergunta = emuSaindo = true; emuBtn = 0; }
 }
 static void gradePress(int b) {     // Jogos, Loja e os jogos de um console
     bool est = estanteOn(), joga = tab == TAB_JOGOS || tab == TAB_LIB;
@@ -168,7 +175,14 @@ static void press(int b) {
         else if (b == LB_CROSS || b == LB_CIRCLE) { updOn = false; toast("Tudo bem. Para instalar depois: Ajustes, Atualizações do Lume."); }
         return;
     }
-    if (b == LB_L1 || b == LB_R1) { actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; flOn = false; setTab(navTabStep(tab, b == LB_R1 ? 1 : -1)); return; }
+    if (emuPergunta) { emuPress(b); return; }
+    if (b == LB_L1 || b == LB_R1) {
+        actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; flOn = false; int d = b == LB_R1 ? 1 : -1, nova = navTabStep(tab, d);
+        if (emuModo) emuPergunta = emuSaindo = true, emuBtn = 0;                       // tela única: L1/R1 perguntam se é para sair
+        else if (MODO_EMU && nova == TAB_LIB) emuPergunta = true, emuSaindo = false, emuBtn = 0, emuDir = d;
+        else setTab(nova);
+        return;
+    }
     if (actMenu) { menuPress(b); return; }
     if (modal) { detalhesPress(b); return; }
     if (kbOn) { kbPress(b); return; }
@@ -184,7 +198,7 @@ static void press(int b) {
 // ---------------------------------------------------------------- som de cada toque: compara o foco antes e depois
 static u64 focoSoma() {
     int v[] = {tab, zone, sel, rowSel, secFocus, conSel, libLevel, libSys, dlFoco, ajSel, filterSel, sortMode, tipoSel, jogoSel, consSel, modal, modalBtn, modalOpt, actMenu, actSel, kbOn, kbRow, kbCol, slen(searchQ), slen(commTexto), avOn, avSel,
-               flOn, flSel, updOn, updBtn, pairOn, acctOn, commSel, commAberta, commRolagem, nAct, syncReq, nFav,
+               flOn, flSel, updOn, updBtn, emuModo, emuPergunta, emuBtn, pairOn, acctOn, commSel, commAberta, commRolagem, nAct, syncReq, nFav,
 #ifdef LUME_LINUX
                remOn, remBtn, wifiOn, wifiTeclado, wifiSel, wifiRow, wifiCol, wifiPag, slen(wifiSenha), ctlOn, ctlSel, enOn, enSel,
 #endif
@@ -216,15 +230,17 @@ static void acompanha() {
     float alvo[3] = {(float)T->tom.r, (float)T->tom.g, (float)T->tom.b}; bool muda = !grade || focoA.t >= focoA.dur;
     if (grade && nVis) { u32 c = games[vis[imin(sel, nVis - 1)]].tom; if (c) { alvo[0] = (c >> 16) & 255; alvo[1] = (c >> 8) & 255; alvo[2] = c & 255; } else if (games[vis[imin(sel, nVis - 1)]].key[0]) muda = false; }
     if (!tomTem) { tomTem = true; for (int c = 0; c < 3; c++) tomAgora[c] = tomPara[c] = tomDe[c] = alvo[c]; }
-    if (muda && (alvo[0] != tomPara[0] || alvo[1] != tomPara[1] || alvo[2] != tomPara[2])) { for (int c = 0; c < 3; c++) { tomDe[c] = tomAgora[c]; tomPara[c] = alvo[c]; } animPoe(tomA, 0); animVai(tomA, 1, nivel >= 3 ? 0 : 520); if (nivel >= 3) for (int c = 0; c < 3; c++) tomAgora[c] = alvo[c]; }
+    if (muda && (alvo[0] != tomPara[0] || alvo[1] != tomPara[1] || alvo[2] != tomPara[2])) { for (int c = 0; c < 3; c++) { tomDe[c] = tomAgora[c]; tomPara[c] = alvo[c]; } animPoe(tomA, 0); animVai(tomA, 1, nivel >= 3 ? 0 : grade ? 200 : 520); if (nivel >= 3) for (int c = 0; c < 3; c++) tomAgora[c] = alvo[c]; }
 }
 static bool anda(int dt) {       // devolve se algo ainda está em movimento
     bool m = false; Anim* as[] = {&entraA, &focoA, &textoA, &pilX, &pilW, &janA, &brilhoA, &gavetaA}; animVai(gavetaA, flOn ? 1.f : 0.f, 240); for (Anim* a : as) m |= animAnda(*a, dt);
     m |= molaAnda(estante, (float)sel, dt); m |= molaAnda(rolaGrade, (float)scrollRow, dt); m |= molaAnda(rolaCon, rolaConAlvo, dt); m |= molaAnda(rolaDl, rolaDlAlvo, dt, 190, .3f); m |= molaAnda(rolaAj, rolaAjAlvo, dt, 190, .3f);
-    if (animAnda(tomA, dt)) { m = true; float q = tomA.t >= tomA.dur ? 1 : (int)(tomA.v * 16) / 16.f; for (int c = 0; c < 3; c++) tomAgora[c] = tomDe[c] + (tomPara[c] - tomDe[c]) * q; }
+    if (animAnda(tomA, dt)) { m = true; float q = tomA.t >= tomA.dur ? 1 : (int)(tomA.v * 8) / 8.f;   // 8 passos: cada um refaz a tela inteira
+        for (int c = 0; c < 3; c++) tomAgora[c] = tomDe[c] + (tomPara[c] - tomDe[c]) * q; }
     if (settingVal("fundo")) {
         if (estanteOn()) m |= molaAnda(paralaxe, (float)(sel % 5 - 2) * .5f, dt, 24.f, .004f);
-        if (nivel < 1) { simbMs += dt; if (simbMs >= 33) { simbMs = 0; for (int k = 0; k < 4; k++) { simbVez = (simbVez + 1) % 12; if (simbPronto) simbPinta(simbVez); } m = true; } }
+        if (nivel < 1 && !isGridTab(tab)) { simbMs += dt;   // 2.6.4: nas grades os símbolos param (redesenhavam a tela 30x por segundo)
+            if (simbMs >= 33) { simbMs = 0; for (int k = 0; k < 4; k++) { simbVez = (simbVez + 1) % 12; if (simbPronto) simbPinta(simbVez); } m = true; } }
     }
     return m;
 }

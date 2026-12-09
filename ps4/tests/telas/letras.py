@@ -3,9 +3,9 @@
 import os, re, sys
 P = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 tem = None
-for n in os.listdir(P + '/assets/fonts'):
+for pasta, n in [(p, n) for p in ('fonts', 'fonts-ps4') for n in os.listdir(P + '/assets/' + p)]:   # Bartop e PS4
     if n.endswith('.fnt') and n != 'l120.fnt':      # l120 só tem A-Z e números (letra grande do salto)
-        g = {int(l.split()[1]) for l in open(P + '/assets/fonts/' + n, encoding='utf-8') if l.startswith('g ')}
+        g = {int(l.split()[1]) for l in open(P + '/assets/' + pasta + '/' + n, encoding='utf-8') if l.startswith('g ')}
         tem = g if tem is None else tem & g
 if not tem: sys.exit('nenhum atlas lido: o formato do .fnt mudou?')
 ruim = 0

@@ -114,7 +114,7 @@ static int listaVigia(void*) {
     uint32_t ultima = SDL_GetTicks(), espera = LISTA_INTERVALO, avisoEm = 0;
     for (;;) {
         SDL_Delay(1000);
-        if (coverPaused) continue;
+        if (coverPaused || lume_emu_modo()) continue;   // jogo aberto ou modo emulador: nada de rede da lista
         if (!listaBuscou) { ultima = SDL_GetTicks(); continue; }   // a busca da abertura (workerMain) ainda não terminou
         if (avisoPendente && lume_cloud_linked() && SDL_GetTicks() >= avisoEm && httpInit()) { avisoEm = SDL_GetTicks() + 60000; listaAvisar(); }
         if (listaResultado == LUME_LISTA_SEM_REDE && espera == LISTA_INTERVALO) espera = 30000;   // sem internet: tenta logo e vai espaçando
@@ -127,7 +127,7 @@ static int listaVigia(void*) {
 }
 
 // Troca a lista com o app aberto. A fila de downloads acompanha: item que saiu da lista continua nela.
-static void listaTrocar() {
+static void listaTrocar(bool vazia = false) {   // vazia: modo emulador, fica só a biblioteca de ROMs
     listaPronta = 0;
     int emu = emuSys, marcado = lume_selecionado(); char url[2000] = ""; if (marcado >= 0) snprintf(url, sizeof url, "%s", lume_game_is_rom(marcado) ? lume_game_path(marcado) : lume_game_pkg_url(marcado));
     bool daBiblioteca = marcado >= 0 && lume_game_is_rom(marcado);
@@ -136,7 +136,7 @@ static void listaTrocar() {
     for (int i = 0; i < nDl; i++) { int g = dls[i].game; fila[i] = {strdup(lume_game_pkg_url(g)), strdup(lume_game_title(g)), strdup(lume_game_title_id(g)), strdup(lume_game_file(g)), lume_game_is_romdl(g) ? lume_game_sys(g) : -1}; }
     unloadConsoleRoms(); decFlush(false); decForgetFrom(0);
     SDL_LockMutex(mtx); nReady = 0; nJobs = 0; jobHashClear(); SDL_UnlockMutex(mtx);   // capas da lista que saiu não baixam mais
-    lume_begin_catalog(); listaCarregar();
+    lume_begin_catalog(); if (vazia) listaItens = 0; else listaCarregar();
     for (int i = 0; i < nDl; i++) {
         Fila& q = fila[i]; int g = q.url && *q.url ? lume_find_game_by_url(q.url) : -1;
         if (g < 0 && !dls[i].removed) g = lume_add_avulso(q.url, q.titulo, q.id, q.sys, q.arquivo);

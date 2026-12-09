@@ -3302,11 +3302,16 @@ int main(int, char**) {
     SDL_SetSurfaceBlendMode(frame, SDL_BLENDMODE_NONE);
 
     char path[512];
+#ifdef LUME_LINUX
+    const char* FONTS = "fonts";
+#else
+    const char* FONTS = "fonts-ps4";   // 2.6.4: letras 20% menores (gerar-visual.py)
+#endif
     for (int id = 0; id < LF_COUNT; id++) {
         int w = 0, h = 0, len = 0;
-        snprintf(path, sizeof path, ASSETS "fonts/%s.png", lume_font_name(id));
+        snprintf(path, sizeof path, ASSETS "%s/%s.png", FONTS, lume_font_name(id));
         uint8_t* atlas = loadImageFile(path, &w, &h);
-        snprintf(path, sizeof path, ASSETS "fonts/%s.fnt", lume_font_name(id));
+        snprintf(path, sizeof path, ASSETS "%s/%s.fnt", FONTS, lume_font_name(id));
         char* meta = readFile(path, &len);
         if (atlas && meta) lume_add_font(id, atlas, w, h, meta, len); else printf("[lume] fonte ausente: %s\n", lume_font_name(id));
         lume_png_free(atlas); free(meta);
@@ -3521,6 +3526,11 @@ int main(int, char**) {
                 lume_retro_net_start();   // e relê o servidor em segundo plano
             }
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
+            else if (act == LUME_ACT_EMU_MODO) {   // entrar: solta a Loja e o catálogo; sair: carrega a lista de novo
+                lume_draw_loading(game ? "Entrando no modo emulador" : "Saindo do modo emulador", game ? "Tirando a Loja da memória\xE2\x80\xA6" : "Carregando a Loja\xE2\x80\xA6"); presentRaw();
+                listaTrocar(game != 0); listaPronta = 0; played = true;
+                printf("[lume] modo emulador %s\n", game ? "ligado" : "desligado");
+            }
             else if (act == LUME_ACT_CLOUD && game == 3) { openListKeyboard(); played = true; } // Listas de ROMs
             else if ((act == LUME_ACT_DOWNLOAD || act == LUME_ACT_RETRY) && !lume_cloud_linked()) {
                 // A conta Lume é obrigatória para que o usuário saiba como autorizar

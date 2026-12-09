@@ -105,6 +105,10 @@ static void desenhaAvatar(int x, int cy) {
 static void desenhaTopo() {
     const int y = 24, h = 64, cy = y + h / 2; bool e = estreita(); int x = MX(), f = e ? LF_M24 : LF_M28, pad = e ? 14 : 22, xs[8], ws[8]; char nome[8][40];
     drawMarca(x, cy - 21, 42); x = drawText(LF_M36, x + 48, textYCenter(LF_M36, y, h), "Lume", T->texto) + (e ? 18 : 40);
+    if (emuModo) {   // modo emulador: tela única, sem as outras abas
+        const char* m = "Modo emulador"; int w = textW(f, m) + 2 * pad; fillRound(x, cy - 30, w, 60, 30, T->brasa); drawTextC(f, x + w / 2, textYCenter(f, cy - 30, 60), m, T->sobreBrasa);
+        desenhaAvatar(SW - MX() - 48, cy); pilW.para = 0; return;
+    }
     for (int i = 0; i < NAV_TAB_COUNT; i++) {
         SB t; t.clear(); t.s(TAB_NAME[NAV_TABS[i]]); int q = NAV_TABS[i] == TAB_DOWNLOADS ? queueActive() : 0; if (q) t.s("  ").i(q);
         mcpy(nome[i], t.b, t.n + 1); xs[i] = x; ws[i] = textW(f, nome[i]) + 2 * pad; x += ws[i] + (e ? 0 : 4);

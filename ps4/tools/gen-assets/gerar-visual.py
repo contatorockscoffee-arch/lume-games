@@ -8,7 +8,8 @@ Uso (Linux ou WSL, de qualquer pasta; não instala nada do pip):
 Precisa de: libfreetype6 libharfbuzz0b libcairo2 librsvg2-2 (pacotes do Ubuntu/Debian).
 
 Saídas:
-    ps4/assets/fonts/<nome>.png + .fnt         desenho das letras e medidas
+    ps4/assets/fonts/<nome>.png + .fnt         desenho das letras e medidas (Bartop)
+    ps4/assets/fonts-ps4/<nome>.png + .fnt     as mesmas, menores (PS4)
     ps4/assets/images/nome-lume.png            "Lume" em Hind Light 190, branco com transparência
     ps4/sce_sys/icon0.png                       ícone no menu do PS4 (24 bits, sem transparência)
     docs/visual/logo/fundo-ps4.png              fundo com a marca (fora do pacote: ver gerar_arte)
@@ -35,6 +36,9 @@ REPO = os.path.normpath(os.path.join(AQUI, '..', '..', '..'))
 TTF = os.path.join(REPO, 'docs', 'visual', 'fontes')
 LOGO = os.path.join(REPO, 'docs', 'visual', 'logo')
 FONTES = os.path.join(REPO, 'ps4', 'assets', 'fonts')
+# PS4 (2.6.4): a TV fica longe, mas a tela é Full HD e as letras do Bartop ocupavam espaço demais. Mesmos nomes,
+# 20% menores, nunca abaixo de 17 px. O Bartop continua com ps4/assets/fonts (tela menor, 4:3).
+FONTES_PS4, ESCALA_PS4, MENOR_PS4 = os.path.join(REPO, 'ps4', 'assets', 'fonts-ps4'), 0.8, 17
 IMAGENS = os.path.join(REPO, 'ps4', 'assets', 'images')
 SCE_SYS = os.path.join(REPO, 'ps4', 'sce_sys')
 BARTOP = os.path.join(REPO, 'linux', 'buildroot', 'overlay', 'usr', 'share', 'lume')
@@ -253,9 +257,11 @@ def arruma(itens, largura):
     return pos, y + alt
 
 
-def gerar_fontes():
+def gerar_fontes(destino=FONTES, escala=1.0, menor=0):
     fontes, total = {}, 0
+    os.makedirs(destino, exist_ok=True)
     for nome, peso, px, cps in ATLAS:
+        px = max(menor, round(px * escala)) if escala != 1.0 else px
         f = fontes.setdefault(peso, None) or Fonte(peso)
         fontes[peso] = f
         itens = {}
@@ -271,7 +277,7 @@ def gerar_fontes():
             for i, linha in enumerate(linhas):
                 ini = ((y + i) * lg + x) * 2 + 1
                 tela[ini:ini + w * 2:2] = linha
-        png(os.path.join(FONTES, nome + '.png'), lg, alt, 2, tela)
+        png(os.path.join(destino, nome + '.png'), lg, alt, 2, tela)
 
         sobe, desce = div(px * SUBIDA, 100), div(px * DESCIDA, 100)
         txt = [f'info {px} {sobe} {desce} {sobe + desce} {lg} {alt} {div(f.maiuscula() * px * 64, f.em)}']
@@ -281,7 +287,7 @@ def gerar_fontes():
             v = div(v * px * 64, f.em)
             if abs(v) >= 8 and a in itens and b in itens:
                 txt.append(f'k {a} {b} {v}')
-        with open(os.path.join(FONTES, nome + '.fnt'), 'w', newline='\n', encoding='ascii') as s:
+        with open(os.path.join(destino, nome + '.fnt'), 'w', newline='\n', encoding='ascii') as s:
             s.write('\n'.join(txt) + '\n')
         faltam = [c for c in cps if c not in itens]
         total += lg * alt
@@ -408,5 +414,6 @@ if __name__ == '__main__':
         sys.exit(__doc__)
     if o_que != 'arte':
         gerar_fontes()
+        gerar_fontes(FONTES_PS4, ESCALA_PS4, MENOR_PS4)
     if o_que != 'fontes':
         gerar_arte()

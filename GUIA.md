@@ -10,9 +10,9 @@ programa faz o resto e diz com clareza o que foi testado e o que não foi.
 
 | Aplicativo | Pasta | Publicada | Workflow que publica |
 |---|---|---|---|
-| **Desktop** (Windows, Electron) | `desktop/` | 3.1.0 | Desktop - gerar e publicar |
-| **PS4** (PKG completo) | `ps4/` | 2.6.0 | PS4 - gerar e publicar |
-| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.0 | Bartop - publicar |
+| **Desktop** (Windows, Electron) | `desktop/` | 3.1.2 | Desktop - gerar e publicar |
+| **PS4** (PKG completo) | `ps4/` | 2.6.3 | PS4 - gerar e publicar |
+| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.1 | Bartop - publicar |
 
 Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`. Só a versão mais nova de cada app (1 por app) fica no GitHub; a limpeza apaga as anteriores.
 
@@ -105,10 +105,14 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
    ela passou por um reinício, 38 minutos parada e 1h41 ligada. **Não recarregue o driver do Wi-Fi (`rtw88`) com a placa
    travada:** isso congelou o Bartop.
 2. **Conexão Wi-Fi de verdade no Bartop:** a lista de redes funciona; conectar com senha e usar sem o cabo não foi testado.
-3. **Visual novo (PS4 2.6.0, Bartop 1.2.0, Desktop 3.x):** publicado em 9/12/2026 sem teste num PS4 ou num Bartop de verdade.
+3. **Visual novo (PS4 2.6.0, Bartop 1.2.0, Desktop 3.x):** publicado em 9/12/2026. O PS4 2.6.2 e o Bartop 1.2.1 já abriram nos aparelhos do dono.
    Conferir: abrir, fluidez, som, menu do jogo, capas, a lista chegando pela conta e instalar por cima com saves e conta.
    No Desktop ficaram sem teste: torrent de ponta a ponta, conexão com PS4 e Bartop de verdade e os emuladores 3D.
-4. **Reiniciar e Desligar pelo menu do Bartop:** a janela abre e cancela; escolher as opções não foi testado.
-5. **Ideia:** opção para rodar jogos europeus a 60 quadros (ficam mais lisos, porém até 20% mais rápidos).
-6. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
+4. **PS4 2.6.4 (em teste):** modo emulador (a aba Emuladores pergunta se entra; dentro dele a Loja sai da memória por
+   `listaTrocar(true)` e L1/R1 ou Bola perguntam se sai), letras 20% menores só no PS4 (`ps4/assets/fonts-ps4`, geradas por
+   `gerar-visual.py`; o Bartop segue com `ps4/assets/fonts`) e a aba Jogos mais leve (sem os símbolos do fundo nas grades,
+   cor do fundo em 200 ms). Falta conferir no PS4 de verdade. Os downloads continuam durante o modo emulador.
+5. **Reiniciar e Desligar pelo menu do Bartop:** a janela abre e cancela; escolher as opções não foi testado.
+6. **Ideia:** opção para rodar jogos europeus a 60 quadros (ficam mais lisos, porém até 20% mais rápidos).
+7. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
    seria guardá-las prontas.

@@ -131,7 +131,7 @@ set asset_audio_files=
 for %%f in (assets\\audio\\*) do set asset_audio_files=!asset_audio_files! assets/audio/%%~nxf
 
 set asset_fonts_files=
-for %%f in (assets\\fonts\\*) do set asset_fonts_files=!asset_fonts_files! assets/fonts/%%~nxf
+for %%f in (assets\\fonts-ps4\\*) do set asset_fonts_files=!asset_fonts_files! assets/fonts-ps4/%%~nxf
 
 set asset_images_files=
 for %%f in (assets\\images\\*) do set asset_images_files=!asset_images_files! assets/images/%%~nxf

@@ -77,6 +77,12 @@ static void janelaConta() {       // conta obrigatória para baixar
     acaoJanela(j.cx, j.cy + 20, textW(LF_M28, "Entrar ou criar conta") + 72, 68, "Entrar ou criar conta", true);
     dicasLimpa(); dica(B_X, "Entrar ou criar conta"); if (LUME_LINUX_OU(true, false)) dica(B_TRI, "Sem internet? Abrir o Wi-Fi"); janelaDicas(j); janelaFim();
 }
+static void janelaEmu() {
+    const char* t = emuSaindo ? "Sair do modo emulador?" : "Entrar no modo emulador?";
+    const char* s = emuSaindo ? "A Loja e o resto do Lume voltam a carregar. Leva alguns segundos." : "O Lume tira a Loja da memória e fica só com os emuladores e as ROMs. Os jogos rodam mais leves. Os downloads continuam.";
+    Jan j = janela(1000, 44 + 62 + 3 * 34 + 14 + 68 + 96, t, s, jv());
+    doisBotoes(j, j.cy + 8, emuSaindo ? "Sair" : "Entrar", emuSaindo ? "Ficar" : "Pular", emuBtn); dicasLimpa(); dica(B_X, "Confirmar"); dica(B_BOLA, emuSaindo ? "Ficar" : "Pular"); janelaDicas(j); janelaFim();
+}
 static void janelaAtualiza() {
     const char *a = "Instalar agora", *pe = LUME_LINUX_OU("Seus jogos, saves e ajustes ficam. No fim, o Lume pede para reiniciar.", "Feche o Lume, exclua a instalação atual e instale o arquivo de /user/data/pkg pelo Package Installer do GoldHEN.");
     SB t, s; t.clear(); t.s("Versão ").s(updVer).s(" pronta"); s.clear(); s.s("Você está na ").s(LUME_LINUX_OU(bartopVer, LUME_VERSION_STR)).s(". A nova já foi baixada e conferida.");
@@ -156,14 +162,14 @@ static void desenhaFiltros() {
 // ---------------------------------------------------------------- dicas de baixo, avisos, primeira abertura e espera
 static void desenhaDicas() {
     dicasLimpa(); bool grade = isGridTab(tab) && !(tab == TAB_LIB && !libLevel); int g = grade && nVis ? vis[imin(sel, nVis - 1)] : -1;
-    if (tab == TAB_LIB && !libLevel) { if (zone == Z_SECTION) dica(B_X, "Procurar jogos"); else { if (nCon) { dica(B_X, "Abrir"); dica(B_TRI, "Opções"); } dica(B_QUAD, "Procurar jogos"); } }   // 2.6.3: no botão, o X já procura
+    if (tab == TAB_LIB && !libLevel) { if (zone == Z_SECTION) dica(B_X, "Procurar jogos"); else { if (nCon) { dica(B_X, "Abrir"); dica(B_TRI, "Opções"); } dica(B_QUAD, "Procurar jogos"); if (emuModo) dica(B_BOLA, "Sair do modo emulador"); } }   // 2.6.3: no botão, o X já procura
     else if (grade && zone != Z_GRID) { dica(B_X, "Escolher"); dica(B_QUAD, "Buscar"); if (nVis || tab == TAB_LIB) dica(B_BOLA, nVis ? "Jogos" : "Consoles"); }
     else if (grade && g < 0) { dica(B_QUAD, "Buscar"); if (tab == TAB_LIB) dica(B_BOLA, "Consoles"); }
     else if (tab == TAB_JOGOS || tab == TAB_LIB) { if (!estanteOn()) dica(B_X, acaoJogo(g)); dica(B_TRI, "Opções"); dica(B_QUAD, "Buscar"); if (tab == TAB_LIB) dica(B_BOLA, "Consoles"); }
     else if (grade) { int a = primaryAction(g); dica(B_X, "Detalhes"); if (a != LUME_ACT_NONE) dica(B_TRI, actionLabel(a, g)); dica(B_QUAD, "Buscar"); dica(B_OPT, "Filtros"); }
     else if (tab == TAB_COMM && commEst == 2) { if (commAberta < 0) dica(B_X, "Abrir sala"); else { dica(B_X, "Escrever"); dica(B_BOLA, "Salas"); } dica(B_QUAD, "Atualizar"); }
     else if (tab == TAB_SETTINGS) { int tp = nAj ? ajs[ajSel].tipo : AJ_OPCAO; if (tp == AJ_OPCAO) { dica(B_X, "Mudar"); dica(B_TRI, "Valor anterior"); } else if (tp != AJ_INFO) dica(B_X, "Abrir"); }
-    if (grade && nVis) dica(B_L2R2, "Letras"); dica(B_L1R1, "Abas"); dicasDesenha(MX(), SW - MX());
+    if (grade && nVis) dica(B_L2R2, "Letras"); if (!emuModo) dica(B_L1R1, "Abas"); else if (libLevel) dica(B_L1R1, "Sair do modo emulador"); dicasDesenha(MX(), SW - MX());
 }
 static void desenhaAviso() {
     if (toastMs <= 0) return;
@@ -190,14 +196,14 @@ static int janelaAberta() {    // qual aparece: a mesma ordem em que os botões 
 #ifdef LUME_LINUX
     if (remOn) return 1; if (wifiOn) return wifiTeclado ? 3 : 2; if (ctlOn) return 4; if (enOn) return 5;
 #endif
-    if (pairOn) return 6; if (acctOn) return 7; if (updOn) return 8; if (actMenu) return 9; if (modal) return 10; if (kbOn) return 11; if (avOn) return 12; return 0;
+    if (pairOn) return 6; if (acctOn) return 7; if (updOn) return 8; if (emuPergunta) return 13; if (actMenu) return 9; if (modal) return 10; if (kbOn) return 11; if (avOn) return 12; return 0;
 }
 static void desenhaJanela(int q) {
     switch (q) {
 #ifdef LUME_LINUX
         case 1: janelaRemoto(); break; case 2: case 3: janelaWifi(); break; case 4: janelaControles(); break; case 5: janelaEnergia(); break;
 #endif
-        case 6: janelaQr(); break; case 7: janelaConta(); break; case 8: janelaAtualiza(); break; case 9: janelaMenu(); break; case 10: janelaDetalhes(); break; case 11: janelaTeclado(); break; case 12: janelaAvatar(); break;
+        case 6: janelaQr(); break; case 7: janelaConta(); break; case 8: janelaAtualiza(); break; case 9: janelaMenu(); break; case 10: janelaDetalhes(); break; case 11: janelaTeclado(); break; case 12: janelaAvatar(); break; case 13: janelaEmu(); break;
     }
 }
 static void desenhaTudo() {
