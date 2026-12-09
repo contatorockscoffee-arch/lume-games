@@ -120,6 +120,7 @@ extern "C" int lume_torrent_start(const char* source, const char* save_dir) {
     });
 
     g_finished.store(false);
+    try {   // PS4 2.6.5: sem linha livre, o download falha com aviso (antes o erro fechava o Lume)
     g_thread = std::thread([session]() {
         int         final_state;
         std::string error;
@@ -147,6 +148,11 @@ extern "C" int lume_torrent_start(const char* source, const char* save_dir) {
         }
         g_finished.store(true);
     });
+    } catch (...) {   // g_mutex já está trancado por lume_torrent_start
+        g_status.state = LUME_TORRENT_FAILED;
+        set_note("O PS4 está sem memória para o torrent agora. Feche e abra o Lume e tente de novo.");
+        g_finished.store(true);
+    }
     return 0;
 }
 
