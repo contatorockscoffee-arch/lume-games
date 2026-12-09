@@ -14,7 +14,7 @@ programa faz o resto e diz com clareza o que foi testado e o que não foi.
 | **PS4** (PKG completo) | `ps4/` | 2.6.0 | PS4 - gerar e publicar |
 | **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.0 | Bartop - publicar |
 
-Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`.
+Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`. Só a versão mais nova de cada app (1 por app) fica no GitHub; a limpeza apaga as anteriores.
 
 **Atenção:** `ps4/SDL2` é usado pelo PS4 **e** pelo Bartop. O que é só do Bartop fica em `#ifdef LUME_LINUX` ou em
 `linux/app/compat`. Mudou `ps4/SDL2`, confira os dois.

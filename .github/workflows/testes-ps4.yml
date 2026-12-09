@@ -2,7 +2,7 @@ name: PS4 - testes (PR)
 # Roda só os testes do PS4 que compilam no PC; não gera nem publica nada.
 on:
   pull_request:
-    paths: ['ps4/**', 'cloud/**', 'desktop/conta-catalogo.js', 'desktop/app/capas-chave.js', 'desktop/acervo.js', 'desktop/cloud-sync.js', 'desktop/test/*-de-teste.js', 'desktop/test/servidor-nuvem.js', 'desktop/test/test-conta-ponta-a-ponta.js', '.github/workflows/testes-ps4.yml']
+    paths: ['ps4/**', 'cloud/**', 'desktop/conta-catalogo.js', 'desktop/app/capas-chave.js', 'desktop/acervo.js', 'desktop/cloud-sync.js', 'desktop/test/*-de-teste.js', 'desktop/test/servidor-nuvem.js', 'desktop/test/test-conta-ponta-a-ponta.js', '.github/workflows/testes-ps4.yml', '.github/scripts/limpar-versoes.sh', '.github/scripts/test_limpar_versoes.sh']
   workflow_dispatch:
 permissions:
   contents: read   # o kit de build é release deste repositório
@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Limpeza de versões antigas mantém só a mais nova (tags inventadas, sem rede)
+        run: bash .github/scripts/test_limpar_versoes.sh
       - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
         run: sh ps4/tests/test_torrent_partes.sh
       - name: ROMs iguais num card só (dados inventados)

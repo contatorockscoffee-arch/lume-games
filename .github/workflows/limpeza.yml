@@ -1,4 +1,4 @@
-# Regra: no máximo 2 versões de cada app (a atual e a anterior). O resto é apagado.
+# Regra: só a versão mais nova de cada app fica no GitHub. O resto é apagado.
 # Roda sozinho toda segunda-feira e também logo depois de cada publicação (nos workflows de PS4 e desktop).
 name: Limpeza de versões antigas
 on:
