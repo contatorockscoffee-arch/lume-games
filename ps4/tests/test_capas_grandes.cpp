@@ -10,6 +10,7 @@
 #include <SDL2/SDL.h>
 #include "lume_core.h"
 #include "lume_capas.h"
+#include "lume_nome_jogo.h"   // 2.6.3: capasKeys lê o código do nome do arquivo
 #include "lume_capas_rede.h"
 #define COVER_DIR "./covers"
 #define ASSETS "./"

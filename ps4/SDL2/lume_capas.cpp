@@ -37,7 +37,7 @@ static int cmpWord(const char* w, int n, const char* lit) { int i = 0; for (; li
 int lume_capas_norm(const char* title, char* out, int cap) {
     if (!out || cap <= 0) return 0;
     out[0] = 0; if (!title) return 0;
-    int k = 0, depth = 0; char word[96]; int wn = 0;
+    int k = 0; char word[96]; int wn = 0;
     const unsigned char* p = (const unsigned char*)title;
     auto flush = [&]() {
         if (!wn) return;
@@ -56,9 +56,8 @@ int lume_capas_norm(const char* title, char* out, int cap) {
             int extra = cp >= 0xF0 ? 3 : (cp >= 0xE0 ? 2 : 1); cp &= extra == 3 ? 0x07 : (extra == 2 ? 0x0F : 0x1F);
             for (int i = 0; i < extra && (*p & 0xC0) == 0x80; i++) cp = (cp << 6) | (*p++ & 0x3F);
         }
-        if (cp == '(' || cp == '[') { if (!depth) flush(); depth++; continue; }
-        if ((cp == ')' || cp == ']') && depth) { depth--; continue; }
-        if (depth) continue;
+        // 2.6.3: igual ao normName do desktop: "(" ou "[" some até o primeiro ")" ou "]"; sem fechamento, é só um separador
+        if (cp == '(' || cp == '[') { flush(); const unsigned char* q = p; while (*q && *q != ')' && *q != ']') q++; if (*q) p = q + 1; continue; }
         char c = 0;
         if (cp < 128) { if (cp >= 'A' && cp <= 'Z') c = (char)(cp + 32); else if ((cp >= 'a' && cp <= 'z') || (cp >= '0' && cp <= '9')) c = (char)cp; }
         else c = baseLetter(cp);

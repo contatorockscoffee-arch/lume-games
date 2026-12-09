@@ -156,7 +156,7 @@ static void desenhaFiltros() {
 // ---------------------------------------------------------------- dicas de baixo, avisos, primeira abertura e espera
 static void desenhaDicas() {
     dicasLimpa(); bool grade = isGridTab(tab) && !(tab == TAB_LIB && !libLevel); int g = grade && nVis ? vis[imin(sel, nVis - 1)] : -1;
-    if (tab == TAB_LIB && !libLevel) { if (zone == Z_SECTION) dica(B_X, "Procurar jogos"); else if (nCon) { dica(B_X, "Abrir"); dica(B_TRI, "Opções"); } dica(B_QUAD, "Procurar jogos"); }
+    if (tab == TAB_LIB && !libLevel) { if (zone == Z_SECTION) dica(B_X, "Procurar jogos"); else { if (nCon) { dica(B_X, "Abrir"); dica(B_TRI, "Opções"); } dica(B_QUAD, "Procurar jogos"); } }   // 2.6.3: no botão, o X já procura
     else if (grade && zone != Z_GRID) { dica(B_X, "Escolher"); dica(B_QUAD, "Buscar"); if (nVis || tab == TAB_LIB) dica(B_BOLA, nVis ? "Jogos" : "Consoles"); }
     else if (grade && g < 0) { dica(B_QUAD, "Buscar"); if (tab == TAB_LIB) dica(B_BOLA, "Consoles"); }
     else if (tab == TAB_JOGOS || tab == TAB_LIB) { if (!estanteOn()) dica(B_X, acaoJogo(g)); dica(B_TRI, "Opções"); dica(B_QUAD, "Buscar"); if (tab == TAB_LIB) dica(B_BOLA, "Consoles"); }

@@ -3,6 +3,7 @@
 // lume_telas.h e lume_janelas.h (telas), lume_controle.h (botões e movimento) e lume_menu_jogo.h (abertura e menu do jogo).
 #include "lume_core.h"
 #include "lume_ordem_consoles.h"   // botões de console da Loja de ROMs na ordem do desktop
+#include "lume_nome_jogo.h"         // 2.6.3: "Jogo - [US] [1.04].pkg" -> "Jogo"
 #include <stdio.h>
 #include <stdlib.h>   // qsort (2.4.2: agrupamento por código)
 #include "lume_desenho.h"
@@ -34,7 +35,8 @@ static Col plColor(int p) {
 }
 // rom = jogo da biblioteca (já está no PS4); romDl = item de lista de ROMs (vai para a fila de ROMs; file = nome a gravar).
 struct Game { const char *title, *genre, *players, *cover, *desc, *sourceUrl, *coverUrl, *titleId, *path, *file; char key[24]; int plat, sizeMB, sizeKB, year, sys; Img full; u32 tom, capaGer; bool hasCover, rom, romDl, comp;
-    unsigned long long grupo; bool capaPropria, avulso; };   // grupo: juntado pela pessoa no Desktop; avulso: está na fila, mas saiu da lista
+    unsigned long long grupo; bool capaPropria, avulso;   // grupo: juntado pela pessoa no Desktop; avulso: está na fila, mas saiu da lista
+    const char* orig; };   // 2.6.3: o nome como veio na lista (muitas vezes o nome do arquivo); title é o nome do jogo
 static bool isNetGame(const Game& g) { return g.rom && g.path && g.path[0] == 'h' && g.path[1] == 't' && g.path[2] == 't' && g.path[3] == 'p'; }
 static void fmtGameSize(SB& o, const Game& g) { if ((g.rom || g.romDl) && g.sizeKB > 0 && g.sizeKB < 1024) o.i(g.sizeKB < 1 ? 1 : g.sizeKB).s(" KB"); else fmtSize(o, g.sizeMB); }
 // full = pôster 120x160; tom = cor da capa para a luz do fundo (0 = não se sabe); capaGer muda quando a capa muda.
@@ -253,9 +255,9 @@ static bool actMenu = false; static int actSel = 0, actGame = -1, actOpts[12], n
 // Grade: colunas e medidas mudam com "Tamanho dos ícones" (applyGrid). A conta parte das margens, então nada encosta na borda em 4:3.
 static bool estreita(); static int MX();
 static int GX = 152, CW = 186, CH = 248, COLS = 8, ROWS = 2;
-static const int GY = 306, GRADE_FIM = 922, GAPX = 26, GAPY = 24, NOME_H = 44;   // NOME_H: nome embaixo da capa
+static const int GY = 280, GRADE_FIM = 950, GAPX = 26, GAPY = 24, NOME_H = 44;   // NOME_H: nome embaixo da capa
 static void applyGrid() {
-    int v = settingVal("grid"); COLS = (estreita() ? 6 : 8) - v; GX = MX() + 56;
+    int v = settingVal("grid"); COLS = (estreita() ? 6 : 10) - v;   /* 2.6.3: 8 -> 10 na tela larga */ GX = MX() + 56;
     CW = (SW - MX() - GX - (COLS - 1) * GAPX) / COLS; CH = CW * 4 / 3; ROWS = imax(1, (GRADE_FIM - GY + GAPY) / (CH + NOME_H + GAPY)); dirty = true;
 }
 
@@ -1420,7 +1422,7 @@ static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
     if (sys == -1 || sys >= nSys) { pula(ctx, LUME_PULADO_CONSOLE); return; }
     if (sys < 0 || !SYS_CORE[sys]) { pula(ctx, LUME_PULADO_EMULADOR); return; }   // conhecido, mas este aparelho não tem o emulador
     Game& g = games[nGames];
-    g.title = catDup(it.name); g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = catDup(fn); g.comp = false;
+    g.title = catDup(it.name); g.orig = g.title; g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = catDup(fn); g.comp = false;
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; g.sizeKB = it.size > 0 ? (int)((it.size + 1023) / 1024) : 0;
     g.year = yearOf(it.release); g.genre = "ROM";
     SB t; t.clear(); const char* d = 0; for (const char* p = fn; *p; p++) if (*p == '.') d = p;
@@ -1446,13 +1448,15 @@ static void feedAddVisitor(FeedItem& it, void* c) {
     if (ctx.kind == LUME_FEED_ROMS) { feedAddRom(it, ctx); return; }
     Game& g = games[nGames];
     g.romDl = false; g.file = ""; g.comp = ctx.kind == LUME_FEED_COMP;
-    g.title = catDup(it.name);
+    g.title = g.orig = catDup(it.name);
     if (ctx.kind == LUME_FEED_PS1) g.plat = PL_PS1;
     else if (ctx.kind == LUME_FEED_PS2) g.plat = PL_PS2;
     else if (ctx.kind == LUME_FEED_PSP) g.plat = PL_PSP;
     else if (ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH || ctx.kind == LUME_FEED_COMP) g.plat = PL_PS4;
     else if (ctx.kind == LUME_FEED_THEMES) g.plat = PL_HB;
     else g.plat = (ctx.kind == LUME_FEED_EMULATORS || looksLikeEmulator(it.name)) ? PL_EMU : PL_HB;
+    // 2.6.3: lista feita de arquivos traz "Jogo - [US] [EN] [1.04].pkg" como nome; o card mostra "Jogo" (igual ao desktop)
+    if (g.plat != PL_HB && g.plat != PL_EMU) { char nm[320]; lume_nome_jogo(it.name, nm, sizeof nm); if (nm[0] && strcmp(nm, g.orig)) g.title = catDup(nm); }
     if (g.comp && it.file && *it.file) g.file = catDup(it.file);   // nome do .zip/.7z a gravar
     g.genre = ctx.kind == LUME_FEED_COMP ? "Compactado" : ctx.kind == LUME_FEED_THEMES ? "Tema" : ((ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH) ? packageLabel(ctx.kind, it) : (g.plat == PL_EMU ? "Emulador" : (g.plat == PL_HB ? "Homebrew" : "Jogo")));
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; if (it.size > 0 && g.sizeMB < 1) g.sizeMB = 1;
@@ -1517,7 +1521,8 @@ static void feedFindUrlVisitor(FeedItem& it, void* c) {
     FeedFindUrl& f = *(FeedFindUrl*)c;
     if (f.out[0] || !it.url || !*it.url) return;
     bool id = f.titleId && *f.titleId && it.titleId && *it.titleId && feedTextEq(f.titleId, it.titleId);
-    bool name = f.title && *f.title && it.name && *it.name && feedTextEq(f.title, it.name);
+    char nm[320]; if (it.name) lume_nome_jogo(it.name, nm, sizeof nm); else nm[0] = 0;
+    bool name = f.title && *f.title && it.name && *it.name && (feedTextEq(f.title, it.name) || feedTextEq(f.title, nm));
     bool old = f.oldUrl && *f.oldUrl && feedTextEq(f.oldUrl, it.url);
     if (id || (!f.titleId || !*f.titleId) && name || old) {
         int n = 0; while (it.url[n] && n < f.cap - 1) { f.out[n] = it.url[n]; n++; }
@@ -1586,7 +1591,7 @@ static int capasNaTela(int* out, int cap) {        // só os jogos da aba; a de 
 }
 static int capasDaFila(int* out, int cap) {        // linhas da aba Downloads que estão à vista
     int n = 0; if (tab != TAB_DOWNLOADS) return 0; int ord[256], m = dlOrder(ord);
-    for (int k = 0; k < m && n < cap; k++) { int y = dlTopo(ord, k) - (int)rolaDlAlvo; if (y > -2 * DL_H && y < 984 - DL_Y0 + DL_H) out[n++] = queue[ord[k]].game; }
+    for (int k = 0; k < m && n < cap; k++) { int y = dlTopo(ord, k) - (int)rolaDlAlvo; if (y > -2 * DL_H && y < 1012 - DL_Y0 + DL_H) out[n++] = queue[ord[k]].game; }
     return n;
 }
 static bool capaQuer(int i) {
@@ -1778,6 +1783,8 @@ int lume_find_game_by_url(const char* url) {
     return -1;
 }
 const char* lume_game_title(int i) { return (i >= 0 && i < nGames) ? games[i].title : ""; }
+const char* lume_game_orig(int i) { return (i >= 0 && i < nGames) ? (games[i].orig && *games[i].orig ? games[i].orig : games[i].title) : ""; }
+int lume_game_is_ps4(int i) { return i >= 0 && i < nGames && games[i].plat == PL_PS4; }
 const char* lume_game_title_id(int i) { return (i >= 0 && i < nGames && games[i].titleId) ? games[i].titleId : ""; }
 const char* lume_game_pkg_url(int i) { return (i >= 0 && i < nGames && games[i].sourceUrl) ? games[i].sourceUrl : ""; }
 
@@ -1788,7 +1795,7 @@ int lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const
     if (nGames >= GAME_CAP || sys < 0 || sys >= nSys) return -1;
     Game& g = games[nGames];
     g.rom = true; g.romDl = false; g.comp = false; g.file = ""; g.sys = sys; g.plat = SYS_PL[sys];
-    g.title = sdup(title); g.path = sdup(path);
+    g.title = g.orig = sdup(title); g.path = sdup(path);
     g.sizeKB = sizeKB; g.sizeMB = (sizeKB + 512) / 1024; g.year = year;
     SB t; t.clear();
     if (genre && *genre) t.s(genre); else t.s(PL_NAME[g.plat]);
@@ -1813,7 +1820,7 @@ int lume_add_avulso(const char* url, const char* title, const char* titleId, int
     if (!games) lume_begin_catalog();
     if (nGames >= GAME_CAP - LIB_RESERVE + 256 || nGames >= GAME_CAP || (nGames && games[nGames - 1].rom)) return -1;
     Game& g = games[nGames]; bool r = sys >= 0 && sys < nSys;
-    g.title = catDup(title && *title ? title : "Download"); g.genre = r ? "ROM" : "Tipo não confirmado"; g.players = ""; g.desc = "Este item saiu da lista. O que você baixou continua guardado.";
+    g.title = g.orig = catDup(title && *title ? title : "Download"); g.genre = r ? "ROM" : "Tipo não confirmado"; g.players = ""; g.desc = "Este item saiu da lista. O que você baixou continua guardado.";
     g.sourceUrl = catDup(url); g.titleId = catDup(titleId); g.path = ""; g.file = catDup(file); g.coverUrl = ""; g.key[0] = 0; g.cover = g.key;
     g.plat = r ? SYS_PL[sys] : PL_PS4; g.sys = r ? sys : -1; g.sizeMB = g.sizeKB = g.year = 0;
     g.full = Img{0, 0, 0, 0, false}; g.tom = g.capaGer = 0; g.hasCover = g.rom = g.comp = false; g.romDl = r;
