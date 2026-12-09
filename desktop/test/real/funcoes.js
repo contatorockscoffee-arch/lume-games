@@ -8,7 +8,7 @@ const partes={...require('./parte1'),...require('./parte2'),...require('./parte3
 (async()=>{
   fs.rmSync(saida,{recursive:true,force:true});t.A=await monta(path.join(saida,'mundo'));t.p=await t.A.abre();
   await t.ate("document.readyState==='complete'&&Boolean(window.lumeNav&&window.lumeAdminUi)",45000,'o app carregar');
-  for(const n of ['conta','cabecalho','ajustes','loja','downloads','jogos','emuladores','jogo','comunidade','aparelhos','administracao','resto','mais','controle','emulacao','fotos','reabrir','fim']){
+  for(const n of ['conta','cabecalho','ajustes','loja','downloads','jogos','emuladores','jogo','comunidade','aparelhos','administracao','extraidos','resto','mais','controle','emulacao','fotos','reabrir','fim']){
     if(n==='reabrir')await t.T('Nenhum erro de script na janela principal',async()=>{const e=[...new Set(t.p.erros)].filter(x=>!/ERR_BLOCKED|ERR_FAILED|Failed to load resource/.test(x));assert.equal(e.length,0,e.slice(0,4).join(' / '))},'Todas as telas');
     await partes[n](t);await t.limpa().catch(()=>{});
   }

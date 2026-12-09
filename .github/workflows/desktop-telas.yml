@@ -32,6 +32,13 @@ jobs:
       - name: Função por função
         if: ${{ !cancelled() }}
         run: node test/real/funcoes.js "$RUNNER_TEMP/real"
+      - name: Atualizar por cima da versão publicada
+        if: ${{ !cancelled() }}
+        run: |
+          # o código do main antes desta reforma, com o que saiu até a 2.9.13
+          git fetch -q --depth 1 origin 0da997d94b2fdb6ff8800ffae4b44089b2a458bd
+          git worktree add -q --detach "$RUNNER_TEMP/antigo" FETCH_HEAD
+          ANTIGO="$RUNNER_TEMP/antigo/desktop" node test/real/atualizar.js "$RUNNER_TEMP/real/atualizar"
       - name: Resumo
         if: ${{ !cancelled() }}
         run: cat "$RUNNER_TEMP/real/resultado.md" >> "$GITHUB_STEP_SUMMARY" || true

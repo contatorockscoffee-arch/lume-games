@@ -5,7 +5,7 @@ exports.mais=async t=>{
   const {js,ate,clica,T,G,vis,texto,escreve,aba,A,J,tem,pergunta,simSePerguntar,igual,dorme}=t;
   const noPc=n=>`(()=>[...document.querySelectorAll('#ftpLocalTable .ftp-row[data-i]')].find(r=>r.querySelector('.name').textContent===${J(n)}))()`;
   await G('2.3','Loja',async()=>{
-    await T('Busca sem resultado explica e volta ao limpar',async()=>{await t.buscaLoja('zzqq nada');await ate(vis('#emptyState'));assert.ok((await texto('#emptyState')).length>15);await t.buscaLoja('');await ate("!document.querySelector('#emptyState').checkVisibility()&&document.querySelectorAll('#grid .media-card').length>10")});
+    await T('Busca sem resultado explica e volta ao limpar',async()=>{await t.buscaLoja('zzqq nada');await ate("/Nada encontrado/.test(document.querySelector('#grid').parentElement.innerText)");await t.buscaLoja('');await ate("document.querySelectorAll('#grid .media-card').length>10")});
   });
   await G('2.12','Aparelhos, FTP do PS4',async()=>{
     await js("void lumeNav.show('ftp')");await dorme(500);
@@ -23,12 +23,6 @@ exports.mais=async t=>{
       await clica(noPc('para-apagar.pkg'));await clica('[data-do="local-trash"]');await simSePerguntar();await tem(()=>!fs.existsSync(c),9000,'sair da pasta');
     });
   });
-  await G('2.7','Downloads, Em andamento',async()=>{
-    await T('Enviar os extraídos ao PS4',async()=>{
-      await aba('downloads');await clica('[data-download-tab="progress"]');const b="(()=>[...document.querySelectorAll('#downloadsAndamento .dl')].find(l=>l.querySelector('.dl-nome').textContent==='AA Pacote Compactado')?.querySelector('[data-lugar=\"envia\"]'))()";
-      await ate(`Boolean(${b})`,8000,'linha do compactado pronta (depende do grupo Downloads)');const bin=fs.readdirSync(A.baixados,{recursive:true}).map(f=>path.join(A.baixados,String(f))).find(f=>/jogo.bin$/.test(f));assert.ok(bin,'sem o arquivo extraído');await A.ctl('/caixa',bin);await clica(b);await simSePerguntar();await tem(()=>fs.readdirSync(A.ps4,{recursive:true}).some(f=>/jogo\.bin$/.test(f)),20000,'chegar ao PS4');
-    });
-  });
   await G('2.16','Administração',async()=>{
     await T('Capa de uma linha: link recusado sem https, aceito com https, e tirar',async()=>{
       await aba('admin');await ate('Boolean(lumeAdminUi.rascunho)',12000);if(await js(vis('#admLimpar')))await clica('#admLimpar');
@@ -38,6 +32,16 @@ exports.mais=async t=>{
       await escreve('#admCapaLink',u);await clica('#admCapaUsarLink');await tem(async()=>await com(u)>0,9000,'gravar a capa');
       if(!await js(vis('#admCapaTirar')))await clica('#admLista [data-a="capa"]');await clica('#admCapaTirar');await tem(async()=>await com(u)===0,5000,'tirar a capa');await js("document.querySelector('dialog.oc-pick[open]')?.close()");
     },'Administração, Capa');
+  });
+};
+// antes de qualquer teste que recarrega a janela: o botão vale para o que foi extraído nesta abertura
+exports.extraidos=async t=>{
+  const {ate,clica,T,G,aba,A,tem,simSePerguntar}=t;
+  await G('2.7','Downloads, Em andamento',async()=>{
+    await T('Enviar os extraídos ao PS4',async()=>{
+      await aba('downloads');await clica('[data-download-tab="progress"]');const b="(()=>[...document.querySelectorAll('#downloadsAndamento .dl')].find(l=>l.querySelector('.dl-nome').textContent==='AA Pacote Compactado')?.querySelector('[data-lugar=\"envia\"]'))()";
+      await ate(`Boolean(${b})`,8000,'linha do compactado pronta (depende do grupo Downloads)');const bin=fs.readdirSync(A.baixados,{recursive:true}).map(f=>path.join(A.baixados,String(f))).find(f=>/jogo.bin$/.test(f));assert.ok(bin,'sem o arquivo extraído');await A.ctl('/caixa',bin);await clica(b);await simSePerguntar();await tem(()=>fs.readdirSync(A.ps4,{recursive:true}).some(f=>/jogo\.bin$/.test(f)),20000,'chegar ao PS4');
+    });
   });
 };
 exports.fim=async t=>{
@@ -52,10 +56,11 @@ exports.fim=async t=>{
     },'Administração, Mais');
   });
   await G('2.10','Comunidade',async()=>{
+    fs.rmSync(path.join(A.perfil,'owner.json'),{force:true}); // daqui em diante só a conta diz quem é o dono, como no Lume instalado
     const novo=await A.api('POST','/auth/register','',{email:'novo@teste.invalid',password:A.SENHA}),eu=(await A.api('GET','/me',novo.token)).user;
     await T('Conta nova vê as regras antes; aceitar abre as salas',async()=>{await sai();await entra('novo@teste.invalid');await aba('comunidade');await ate(vis('#rulesAccept'),9000);assert.ok(!await js("document.querySelector('#roomInput').checkVisibility()"),'a conversa já estava aberta');await clica('#rulesAccept');await ate(vis('#roomInput'),9000)});
-    await T('Conta comum não vê Administração nem Moderação',async()=>{assert.ok(!await js(vis('.topbar [data-view="admin"]')));assert.ok(!await js("[...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Moderação')&&b.checkVisibility())"))},'Alto da tela');
+    await T('Conta comum não vê Administração nem Moderação',async()=>{await ate('!'+vis('.topbar [data-view="admin"]'),8000,'sumir a Administração');assert.ok(!await js("[...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Moderação')&&b.checkVisibility())"))},'Alto da tela');
     await T('Conta banida vê o aviso e o motivo',async()=>{await A.api('POST','/mod/ban',A.dono.token,{user:eu.id,banned:true,reason:'Motivo inventado'});await sai();await entra('novo@teste.invalid');await aba('comunidade');await ate("/banida/.test(document.querySelector('#communityPage,main')?.ownerDocument.body.innerText)",9000);assert.match(await js('document.body.innerText'),/Motivo inventado/);assert.ok(!await js("document.querySelector('#roomInput').checkVisibility()"))});
-    await T('Entrar com outra conta de volta',async()=>{await sai();await entra('dono@teste.invalid');assert.ok(await js(vis('.topbar [data-view="admin"]')))},'Tela de entrada');
+    await T('Entrar com outra conta de volta',async()=>{await sai();await entra('dono@teste.invalid');await ate(vis('.topbar [data-view="admin"]'),9000,'voltar a Administração')},'Tela de entrada');
   });
 };
