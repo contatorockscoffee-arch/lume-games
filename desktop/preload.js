@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('desktop',{
   libraryInfo:()=>ipcRenderer.invoke('library-info'),
   queueActivity:active=>ipcRenderer.send('queue-activity',active),
   checkLocalCopies:copies=>ipcRenderer.invoke('check-local-copies',copies),
+  deleteLocalCopy:copy=>ipcRenderer.invoke('delete-local-copy',copy),
+  retroDeleteGame:id=>ipcRenderer.invoke('retro-delete-game',id),
   showLocalCopy:copy=>ipcRenderer.invoke('show-local-copy',copy),
   readGithubCatalog:url=>ipcRenderer.invoke('read-github-catalog',url),
   readPackagedCatalog:()=>ipcRenderer.invoke('read-packaged-catalog'),

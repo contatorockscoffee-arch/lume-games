@@ -294,6 +294,13 @@ function recordLocalCopy(item,file,result){
   if(currentDownloadTab==='library')showLocalLibrary();
 }
 
+// 3.1.4: depois de "Apagar do disco", a cópia sai da lista guardada.
+function tirarDaBiblioteca(entry){
+  localLibrary=localLibrary.filter(previous=>previous.copy.path!==entry.copy.path);
+  try{localStorage.setItem(localLibraryKey,JSON.stringify(localLibrary))}catch{}
+  if(currentDownloadTab==='library')showLocalLibrary();
+}
+
 async function allowRepeatDownload(item){
   const matches=localLibrary.filter(entry=>entry.id===item.id||(item.type==='jogos'&&sameGame(entry,item)));
   if(!matches.length)return true;
@@ -322,6 +329,7 @@ async function showLocalLibrary(){
       acoes.push(['abre','Abrir pasta',async()=>{if(!await window.desktop.showLocalCopy(entry.copy)){showToast('O arquivo não está mais no lugar salvo.',true);showLocalLibrary()}},{classe:'primary-button'}]);
       acoes.push(['envia','Enviar ao PS4',()=>window.lumeRetroUi.sendLocalCopy(entry)]);
       if(item)acoes.push(['loja','Ver na Loja',()=>openDetails(item.id)]);
+      acoes.push(['apaga','Apagar do disco',()=>window.lumeRetroUi.apagarBaixado(entry)]);
     }else if(item)acoes.push(['refaz',file?'Baixar de novo':'Ver opções de download',()=>{if(file)downloadDesktop(item,file);else openDetails(item.id)},{classe:'primary-button'}]);
     return {chave:entry.copy.path,nome:entry.title,capa:capaGuardada(item||entry),tipo:tipoDoItem(item),destino:entry.copy.path,fase:temArquivo?'':'O arquivo não está mais nesta pasta.',estado:temArquivo?'pronto':'erro',bytes:entry.copy.size?formatBytes(entry.copy.size):'',acoes};
   }));

@@ -200,11 +200,25 @@
       toast(r?.added?'Enviando ao PS4. Acompanhe em Downloads.':'Nada para enviar.');
     }catch(error){toast('Não foi possível enviar ao PS4: '+(error?.message||error),true)}
   }
+  // 3.1.4: "Apagar do disco". Confirma, apaga o arquivo (ou a pasta extraída) pela main.js, tira da lista e atualiza as telas. Saves ficam.
+  async function apagarRom(id,depois){
+    const g=library?.games?.find(x=>x.id===id);if(!g||g.source)return false;
+    if(!await window.lumeDialogo.confirmar('Apagar '+g.title+' do disco? Não dá para desfazer.',{ok:'Apagar',perigo:true}))return false;
+    try{await window.desktop.retroDeleteGame(id)}catch(error){toast('Não foi possível apagar: '+(error?.message||error),true);return false}
+    toast(g.title+' apagado do disco.');if(depois)depois();await refresh(false);return true;
+  }
+  async function apagarBaixado(entry,depois){
+    if(!entry?.copy)return false;
+    if(!await window.lumeDialogo.confirmar('Apagar '+entry.title+' do disco? Não dá para desfazer.',{ok:'Apagar',perigo:true}))return false;
+    try{await window.desktop.deleteLocalCopy(entry.copy)}catch(error){toast('Não foi possível apagar: '+(error?.message||error),true);return false}
+    if(typeof tirarDaBiblioteca==='function')tirarDaBiblioteca(entry);
+    toast(entry.title+' apagado do disco.');if(depois)depois();await refreshDownloaded();return true;
+  }
   function openHomebrew(key){
     const d=downloaded.find(x=>(x.entry.id||x.entry.copy.path)===key);if(!d)return;
     const {entry,item}=d,file=item?.files?.find(f=>f.name===entry.filename)||null,cover=hbCover(d);
     const rows=[['Arquivo',entry.filename],['Tamanho',bytes(entry.copy.size)],['Código',entry.serial],['Salvo em',entry.copy.path]].filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
-    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">Baixado da Loja</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+'<button class="primary-button focusable" data-send>Enviar ao PS4</button>'+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
+    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(cover)+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(cover)+'" alt="Capa de '+esc(entry.title)+'"></div><div class="details-copy"><span class="dialog-kicker">Baixado da Loja</span><h2>'+esc(entry.title)+'</h2><dl class="retro-meta">'+rows+'</dl><div class="details-actions">'+'<button class="primary-button focusable" data-send>Enviar ao PS4</button>'+'<button class="ghost-button focusable" data-folder>Abrir pasta</button>'+'<button class="ghost-button danger-button focusable" data-apagar>Apagar do disco</button>'+(item?'<button class="ghost-button focusable" data-store>Ver na Loja</button>':'')+'</div></div></div>';
     dialog.showModal();
     (q('[data-send]',details)||q('[data-folder]',details)).focus();
     q('[data-close]',details).onclick=()=>dialog.close();
@@ -212,6 +226,7 @@
     // 2.9.4: envia o arquivo que JÁ está no PC (fila do FTP), sem baixar de novo da internet e mesmo que o item
     // tenha saído da Loja. Antes o botão só aparecia com o item na Loja e baixava tudo de novo para mandar ao PS4.
     q('[data-send]',details).onclick=()=>{dialog.close();sendLocalCopy(entry)};
+    q('[data-apagar]',details).onclick=()=>apagarBaixado(entry,()=>dialog.close());
     if(item)q('[data-store]',details).onclick=()=>{dialog.close();window.lumeNav?.show('loja');window.openDetails(item.id)};
   }
 
@@ -394,12 +409,13 @@
     const g=library.games.find(game=>game.id===id);if(!g)return;
     const rows=[['Console',g.consoleName],['Gênero',g.genre],['Desenvolvedora',g.developer],['Ano',g.year],['Jogadores',g.players],['Arquivo',g.file],['Tamanho',bytes(g.size)],['Local',g.location||'Pasta do Lume']]
       .filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
-    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(coverOf(g))+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(coverOf(g))+'" alt="Capa de '+esc(g.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+esc(g.consoleLabel)+'</span><h2>'+esc(g.title)+'</h2>'+(g.fullTitle&&g.fullTitle!==g.title?'<p class="item-count">'+esc(g.fullTitle)+'</p>':'')+'<dl class="retro-meta">'+rows+'</dl>'+(g.summary?'<p class="details-description">'+esc(g.summary)+'</p>':'')+'<div class="details-actions"><button class="primary-button focusable" data-play>Jogar'+(consoleOf(g.console)?.kind==='external'?' no '+esc(emuName(consoleOf(g.console))):'')+'</button><button class="ghost-button focusable" data-folder>Abrir pasta</button></div><p class="item-count retro-help">No jogo, Esc no teclado ou L3+R3 no controle (também Home ou Select+Start) abre o menu: salvar, carregar, imagem, botões e sair.</p></div></div>';
+    details.innerHTML='<div class="details-backdrop" style="background-image:url(\''+esc(coverOf(g))+'\')"></div><button class="dialog-close focusable" data-close aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+esc(coverOf(g))+'" alt="Capa de '+esc(g.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+esc(g.consoleLabel)+'</span><h2>'+esc(g.title)+'</h2>'+(g.fullTitle&&g.fullTitle!==g.title?'<p class="item-count">'+esc(g.fullTitle)+'</p>':'')+'<dl class="retro-meta">'+rows+'</dl>'+(g.summary?'<p class="details-description">'+esc(g.summary)+'</p>':'')+'<div class="details-actions"><button class="primary-button focusable" data-play>Jogar'+(consoleOf(g.console)?.kind==='external'?' no '+esc(emuName(consoleOf(g.console))):'')+'</button><button class="ghost-button focusable" data-folder>Abrir pasta</button>'+(g.source?'':'<button class="ghost-button danger-button focusable" data-apagar>Apagar do disco</button>')+'</div><p class="item-count retro-help">No jogo, Esc no teclado ou L3+R3 no controle (também Home ou Select+Start) abre o menu: salvar, carregar, imagem, botões e sair.</p></div></div>';
     dialog.showModal();
     q('[data-play]',details).focus();
     q('[data-close]',details).onclick=()=>dialog.close();
     q('[data-play]',details).onclick=()=>{dialog.close();play(g.id)};
     q('[data-folder]',details).onclick=()=>window.desktop.retroShowGame(g.id);
+    const ap=q('[data-apagar]',details);if(ap)ap.onclick=()=>apagarRom(g.id,()=>dialog.close());
   }
   for(const node of [grid,contentGrid])node.addEventListener('click',event=>{
     const card=event.target.closest('.retro-card,.hb-card');if(!card)return;
@@ -414,7 +430,7 @@
 
   // Lê as pastas ao abrir o app (cria as subpastas de cada console na primeira vez).
   refresh(false);refreshDownloaded();
-  window.lumeRetroUi={refresh,showRetro,play,openDetails,fillReady,fillControls,startScan,get lastScan(){return lastScan},openConsole,backToConsoles,enterEmulators,enterContent,refreshDownloaded,openHomebrew,sendLocalCopy,
+  window.lumeRetroUi={apagarRom,apagarBaixado,refresh,showRetro,play,openDetails,fillReady,fillControls,startScan,get lastScan(){return lastScan},openConsole,backToConsoles,enterEmulators,enterContent,refreshDownloaded,openHomebrew,sendLocalCopy,
     get library(){return library},get downloaded(){return downloaded},get emuConsole(){return emuConsole},
     pedeCapa,capaDe:coverOf,capaBaixado:hbCover,placeholder,
     get contentFilter(){return contentFilter},setContentFilter(id){contentFilter=id;renderContent()},
