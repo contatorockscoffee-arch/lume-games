@@ -14,7 +14,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8'
+  '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8'
 };
 const COMPRIMIR = new Set(['.html', '.css', '.js', '.svg', '.txt', '.ico']);
 const PASTAS = ['css/', 'js/', 'assets/', 'vendor/'];
@@ -34,7 +34,7 @@ const SEGURANCA = {
 
 function cacheDe(ext) {
   if (ext === '.html') return 'no-cache';
-  if (ext === '.png' || ext === '.jpg' || ext === '.ico') return 'public, max-age=604800';
+  if (['.png', '.webp', '.woff2', '.ico'].includes(ext)) return 'public, max-age=604800';
   return 'public, max-age=3600'; // css/js mudam a cada versão do site
 }
 
@@ -68,8 +68,8 @@ http.createServer((req, res) => {
   const item = permitido(p) ? carregar(p.slice(1)) : null;
   if (!item) {
     res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', ...SEGURANCA });
-    return res.end('<!doctype html><meta charset="utf-8"><title>Lume Games</title><body style="background:#07101f;color:#f7f9ff;font-family:system-ui;text-align:center;padding:4rem">' +
-      '<h1>Página não encontrada</h1><p><a style="color:#2cf6ff" href="/">Voltar para o Lume Games</a></p>');
+    return res.end('<!doctype html><meta charset="utf-8"><title>Lume Games</title><body style="background:#0f0d0b;color:#f6f0e8;font-family:system-ui;text-align:center;padding:4rem">' +
+      '<h1>Página não encontrada</h1><p><a style="color:#ffc48a" href="/">Voltar para o Lume Games</a></p>');
   }
 
   const head = { 'Content-Type': TIPOS[item.ext] || 'application/octet-stream', 'Cache-Control': cacheDe(item.ext), ETag: item.etag, Vary: 'Accept-Encoding', ...SEGURANCA };

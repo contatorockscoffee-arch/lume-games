@@ -63,14 +63,19 @@ Outras opções, caso um dia mude de ideia: Cloudflare Pages e GitHub Pages tamb
 ## Arquivos
 
 - `index.html`: a página.
-- `css/site.css`: o visual, com as cores e formas do app (neon azul, roxo e rosa, cantos arredondados).
+- `css/site.css`: o visual, igual ao dos apps (preto e laranja, letra Hind). As cores dos temas escuro e claro ficam só no começo do arquivo.
+- `js/tema.js`: abre no tema escuro e guarda a escolha de quem troca para o claro.
 - `js/config.js`: a **configuração** (chave Pix e repositório).
 - `js/pix.js`: gera o BR Code (CRC16 conferido com o exemplo oficial do Banco Central).
 - `js/releases.js`: encontra os downloads.
-- `js/site.js`: QR code, botões de copiar, abas da prévia e preenchimento dos downloads.
+- `js/site.js`: QR code, botões de copiar, abas e estante da prévia, símbolos do fundo e preenchimento dos downloads.
 - `server.mjs`, `package.json`, `railway.json`: o servidor e a configuração do Railway.
 - `vendor/qrcode.js`: biblioteca de QR code (MIT, Kazuhiko Arase). A licença está em `vendor/LICENCA-qrcode.txt`.
 - `assets/consoles/`: fotos de consoles do Wikimedia Commons, todas de domínio público, CC0 ou CC BY-SA. Os créditos estão no rodapé do site.
-- `assets/img/`: o ícone do Lume em 64, 192 e 512 px.
+- `assets/img/`: o ícone do Lume em SVG e em PNG de 192 e 512 px.
+- `assets/telas/`: a tela Jogos do PS4 nos dois temas, com jogos inventados.
+- `assets/fontes/`: a letra Hind, só com os caracteres do português, e a licença dela (`OFL.txt`).
+
+Ao mudar CSS ou JS, aumente o número do `?v=` no `index.html`. Sem isso, quem já visitou o site pode ver a página nova com o estilo antigo por até uma hora.
 
 As prévias de tela usam só itens inventados (Aurora Player, Pixel Forge etc.).

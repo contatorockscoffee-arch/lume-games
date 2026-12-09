@@ -42,7 +42,7 @@
     let path = '';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) path += `M${c + m} ${r + m}h1v1h-1z`;
     box.innerHTML = `<svg viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">` +
-      `<rect width="${total}" height="${total}" fill="#fff"/><path d="${path}" fill="#07101f"/></svg>`;
+      `<rect width="${total}" height="${total}" fill="#fff"/><path d="${path}" fill="#0f0d0b"/></svg>`;
   }
 
   function atualizarPix() {
@@ -124,6 +124,33 @@
     });
   });
 
+  // ---------- estante de capas: a escolhida vai para o centro
+  const capas = $$('.capa'), ficha = $('.ficha');
+  let escolhida = capas.findIndex((c) => c.getAttribute('aria-pressed') === 'true');
+  function escolher(i) {
+    if (i === escolhida) return;
+    ficha.style.setProperty('--lado', i > escolhida ? '24px' : '-24px');
+    escolhida = i;
+    capas.forEach((c, k) => {
+      c.style.setProperty('--d', k - i);
+      c.style.setProperty('--l', Math.abs(k - i));
+      c.setAttribute('aria-pressed', String(k === i));
+    });
+    $('#fichaNome').textContent = capas[i].dataset.nome;
+    $('#fichaConsole').textContent = capas[i].dataset.console;
+    ficha.classList.remove('troca'); void ficha.offsetWidth; ficha.classList.add('troca');
+  }
+  capas.forEach((c, i) => {
+    c.addEventListener('click', () => escolher(i));
+    c.addEventListener('focus', () => { if (c.matches(':focus-visible')) escolher(i); });
+    c.addEventListener('keydown', (e) => {
+      const passo = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!passo) return;
+      e.preventDefault();
+      if (capas[i + passo]) capas[i + passo].focus({ preventScroll: true });
+    });
+  });
+
   // ---------- downloads
   const fmtTamanho = (b) => {
     if (!b) return '—';
@@ -158,7 +185,23 @@
 
   // ---------- faixa de consoles: duplica as fotos para o loop contínuo
   const trilha = $('.marquee-track');
-  if (trilha) Array.from(trilha.children).forEach((img) => trilha.appendChild(img.cloneNode(true)));
+  if (trilha) Array.from(trilha.children).forEach((img) => { const c = img.cloneNode(true); c.className = 'copia'; trilha.appendChild(c); });
+
+  // ---------- símbolos do controle no fundo: forma, posição em % da tela, tamanho e camada (0 longe, 1 perto)
+  const FORMAS = { x: ['M5 5 19 19M19 5 5 19', 'bx'], t: ['M12 4 21 19H3Z', 'bt'], q: ['M5 5H19V19H5Z', 'bq'], o: ['M12 4a8 8 0 1 0 .01 0Z', 'bo'] };
+  [['t', 41, 25, 70, 1], ['x', 49, 86, 80, 1], ['o', 24, 10, 44, 0], ['q', 80, 92, 44, 0], ['x', 55, 12, 40, 0], ['t', 63, 90, 56, 0],
+    ['q', 70, 11, 74, 1], ['o', 88, 84, 100, 1], ['x', 94, 14, 60, 0], ['t', 96, 55, 44, 0], ['q', 0, 58, 38, 0], ['o', 0, 24, 34, 0]]
+    .forEach(([f, x, y, t, perto], i) => {
+      const e = document.createElement('span'), impar = i % 2;
+      e.style.cssText = `left:${x}%;top:${y}%;width:${t}px;height:${t}px;color:var(--${FORMAS[f][1]});--o:${perto ? 0.2 : 0.12};--g:${perto ? 1.5 : 2};` +
+        `--t:${11 + i % 5 * 2.3}s;--i:-${i * 3.7}s;--x:${impar ? 20 : -20}px;--r1:${impar ? -14 : 10}deg;--r2:${impar ? 16 : -18}deg`;
+      e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${FORMAS[f][0]}"/></svg>`;
+      $('#simbolos').appendChild(e);
+    });
+  // Força total só no começo da página; perto de texto e listas ficam bem mais fracos.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => document.body.classList.toggle('calmo', !e.isIntersecting), { rootMargin: '-45% 0px 0px 0px' }).observe($('#topo'));
+  }
 
   // ---------- rolagem: realce da seção atual no menu
   const links = $$('.nav a');
@@ -167,5 +210,7 @@
       for (const e of entries) if (e.isIntersecting) links.forEach((l) => l.classList.toggle('active', l.getAttribute('href') === '#' + e.target.id));
     }, { rootMargin: '-45% 0px -50% 0px' });
     links.forEach((l) => { const s = document.querySelector(l.getAttribute('href')); if (s) io.observe(s); });
+    // no começo e no Pix nenhum item do menu fica aceso
+    $$('#topo, #apoiar').forEach((s) => io.observe(s));
   }
 })();
