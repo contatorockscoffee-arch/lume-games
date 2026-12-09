@@ -210,7 +210,8 @@ jobs:
           key: bartop-pecas-${{ github.run_id }}
 
       - name: Guardar as compilações (ccache)
-        if: ${{ !inputs.do_zero && steps.ccache.outputs.cache-hit != 'true' }}
+        # também quando a montagem falha ou é cancelada: um erro no fim não joga fora a hora de compilação (ccache só guarda o que compilou certo)
+        if: ${{ always() && !inputs.do_zero && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/br-ccache
