@@ -3,7 +3,7 @@
 // pré-visualização para PC (preview/, compilado em WebAssembly).
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
-#define LUME_VERSION_STR "2.6.5"
+#define LUME_VERSION_STR "2.6.6"
 #include <stdint.h>
 #include <stddef.h>
 
