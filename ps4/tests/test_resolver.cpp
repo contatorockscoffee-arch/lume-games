@@ -147,6 +147,36 @@ int main(int argc, char** argv) {
     // 8) códigos HTTP da página
     { LumeRes a, b; memset(&a, 0, sizeof a); memset(&b, 0, sizeof b);
       confere(lume_resolve_http(410, &a) == 1 && a.acao == LUME_RES_SUMIU && lume_resolve_http(429, &b) == 0, "códigos HTTP da página"); }
+    {   // BlueRoms: link assinado vencido -> página do jogo -> /download/<código> -> link assinado novo do MESMO arquivo
+        const char* velho = "https://files.blueroms.ws/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=1000&sig=00aa";
+        const char* novo = "https://files.blueroms.ws/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=2000000000&sig=11bb";
+        confere(lume_resolve_conhece(velho), "BlueRoms é conhecido");
+        pagina("https://www.blueroms.ws/game/ps1/jogo_teste", 200, "<html><a href=\"/download/gAAAA-teste_1\" class=\"btn\">Download Now</a></html>");
+        pagina("https://www.blueroms.ws/download/gAAAA-teste_1", 200, std::string("<a href=\"https://files.blueroms.ws/ps1/Outro%20Jogo/Outro.7z?expires=2000000000&amp;sig=99\">x</a>")
+               + "<a href=\"https://files.blueroms.ws/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=2000000000&amp;sig=11bb\">Baixar</a>");
+        R x = resolve(velho);
+        confere(x.rc == LUME_RES_OK && !strcmp(x.r.url, novo) && !strcmp(x.r.referer, "https://www.blueroms.ws/download/gAAAA-teste_1") && pedidos == 2, "BlueRoms: link vencido renovado pelo botão de download");
+        // link que ainda vale: usa como está, sem abrir página
+        const char* valendo = "https://files.blueroms.ws/ps1/Jogo%20Teste%20%28USA%29/Jogo%20Teste%20%28USA%29.7z?expires=4000000000&sig=22cc";
+        x = resolve(valendo); confere(x.rc == LUME_RES_OK && !strcmp(x.r.url, valendo) && pedidos == 0, "BlueRoms: link que ainda vale não abre página");
+        // endereço com exceção: o primeiro dá 404, o segundo ("__") é o certo
+        pagina("https://www.blueroms.ws/game/ps1/outro_teste", 404, "");
+        pagina("https://www.blueroms.ws/game/ps1/outro_teste__", 200, "<a href=\"/download/zz9\">Download Now</a>");
+        pagina("https://www.blueroms.ws/download/zz9", 200, "<a href='https://files.blueroms.ws/ps1/Outro%20Teste%20%28USA%29/Outro%20Teste%20%28USA%29.7z?expires=2000000000&amp;sig=33'>x</a>");
+        x = resolve("https://files.blueroms.ws/ps1/Outro%20Teste%20%28USA%29/Outro%20Teste%20%28USA%29.7z?expires=1000&sig=1");
+        confere(x.rc == LUME_RES_OK && strstr(x.r.url, "sig=33") && pedidos == 3, "BlueRoms: tenta o próximo endereço quando a página não existe");
+        // página de outra versão do jogo: nunca baixa outro arquivo; acabaram os endereços -> aviso claro
+        pagina("https://www.blueroms.ws/game/ps1/versao_teste", 200, "<a href=\"/download/vv\">Download Now</a>");
+        pagina("https://www.blueroms.ws/download/vv", 200, "<a href=\"https://files.blueroms.ws/ps1/Versao%20Teste%20%28Europe%29/Versao%20Teste%20%28Europe%29.7z?expires=2000000000&amp;sig=44\">x</a>");
+        for (const char* s : {"versao_teste__", "versao_teste_usa", "versao_teste_usa"}) pagina((std::string("https://www.blueroms.ws/game/ps1/") + s).c_str(), 404, "");
+        x = resolve("https://files.blueroms.ws/ps1/Versao%20Teste%20%28USA%29/Versao%20Teste%20%28USA%29.7z?expires=1000&sig=1");
+        confere(x.rc == LUME_RES_PARAR && x.r.acao == LUME_RES_SUMIU && !strstr(x.r.url, "Europe"), "BlueRoms: outra versão não é baixada no lugar");
+        // regras do endereço da página
+        char sl[200];
+        confere(lume_res_blue_slug("Tony Teste's Pro (USA)", 0, sl, sizeof sl) && !strcmp(sl, "tony_teste_s_pro"), "endereço: apóstrofo vira _");
+        confere(lume_res_blue_slug("Samurai Teste IV - Amakusa's (USA)", 0, sl, sizeof sl) && !strcmp(sl, "samurai_teste_iv_amakusa_s"), "endereço: ' - ' vira um _ só");
+        confere(lume_res_blue_slug("Jogo Teste (USA) (Disc 1)", 2, sl, sizeof sl) && !strcmp(sl, "jogo_teste_usa_disc_1"), "endereço com região");
+    }
     if (falhas) { printf("%d falha(s)\n", falhas); return 1; }
     puts("resolver ok"); return 0;
 }

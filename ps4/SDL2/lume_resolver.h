@@ -8,13 +8,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LUME_RES_PAGINA_MAX (1536 * 1024)   // quanto de cada página ler (como o validador); o resto é jogado fora
-#define LUME_RES_PASSOS 4                   // no máximo 4 páginas por link, para nunca ficar em laço
+#define LUME_RES_PASSOS 8                   // no máximo 8 páginas por link (BlueRoms testa até 4 endereços), nunca em laço
 
 enum { LUME_RES_DIRETO = 0, LUME_RES_PEDIR = 1, LUME_RES_BLOQUEADO = 2, LUME_RES_SUMIU = 3 };
 enum { LUME_RES_F_NENHUM = 0, LUME_RES_F_MEDIAFIRE = 1, LUME_RES_F_DRIVE = 2, LUME_RES_F_PIXEL_LISTA = 3,
-       LUME_RES_F_SENDSPACE = 4, LUME_RES_F_ARCHIVE = 5 };
+       LUME_RES_F_SENDSPACE = 4, LUME_RES_F_ARCHIVE = 5, LUME_RES_F_BLUE_JOGO = 6, LUME_RES_F_BLUE_DL = 7 };
+#define LUME_RES_BLUE_SITE "https://www.blueroms.ws"
 // Retorno de lume_resolve_link.
 enum { LUME_RES_OK = 0, LUME_RES_REDE = 1, LUME_RES_PARAR = 2 };
 #define LUME_RES_CANCELADO (-100)   // a função de busca devolve isto quando o usuário cancelou ou pausou
@@ -25,6 +27,7 @@ typedef struct LumeRes {
     char url[1600];
     char referer[700];    // DIRETO: Referer que o site exige (vazio = nenhum)
     char nota[200];       // BLOQUEADO/SUMIU: o que mostrar ao usuário, em português
+    int tentativa;        // BlueRoms: qual endereço da página do jogo está sendo testado
 } LumeRes;
 
 // ---------------------------------------------------------------- texto
@@ -168,6 +171,7 @@ static inline int lume_res_site(const char* link) {
         return 0;
     }
     if (lume_res_host_igual(host, "sendspace.com")) return (!strncmp(cam, "/file/", 6) || !strncmp(cam, "/pro/dl/", 8)) ? LUME_RES_F_SENDSPACE : 0;
+    if (!strcmp(host, "files.blueroms.ws")) return LUME_RES_F_BLUE_JOGO;   // link assinado (expires/sig) que vence
     if (lume_res_host_igual(host, "archive.org")) return !strncmp(cam, "/details/", 9) && cam[9] && cam[9] != '/' ? LUME_RES_F_ARCHIVE : 0;
     return 0;
 }
@@ -187,12 +191,18 @@ static inline void lume_res_para(LumeRes* r, int acao, const char* nota) {
     r->acao = acao; r->fase = 0; r->url[0] = 0; r->referer[0] = 0; lume_res_copia(r->nota, (int)sizeof r->nota, nota);
 }
 
+static inline void lume_res_blue_tenta(const char* link, LumeRes* r);   // BlueRoms, mais abaixo
 // Primeiro passo: com o link da lista, diz o que pedir primeiro (PEDIR) ou já devolve o link direto (DIRETO).
 static inline void lume_resolve_inicio(const char* link, LumeRes* r) {
     lume_res_zera(r);
     int site = lume_res_site(link);
     char id[200], url[1600];
     if (site == LUME_RES_F_MEDIAFIRE || site == LUME_RES_F_SENDSPACE) { lume_res_pedir(r, site, link); return; }
+    if (site == LUME_RES_F_BLUE_JOGO) {
+        const char* e = strstr(link, "expires=");   // ainda vale por mais de 5 minutos: usa como está, sem abrir página
+        if (e && atoll(e + 8) > (long long)time(NULL) + 300) { lume_res_direto(r, link, ""); return; }
+        r->tentativa = 0; lume_res_blue_tenta(link, r); return;
+    }
     if (site == LUME_RES_F_DRIVE && lume_res_drive_id(link, id, sizeof id)) {
         snprintf(url, sizeof url, "https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t", id);
         lume_res_pedir(r, LUME_RES_F_DRIVE, url); return;
@@ -460,6 +470,86 @@ static inline void lume_res_archive(const char* link, const char* h, int hn, Lum
     lume_res_direto(r, url, "");
 }
 
+// ---------------------------------------------------------------- BlueRoms
+// O link do arquivo (files.blueroms.ws/<console>/<pasta>/<arquivo>?expires=..&sig=..) vence. O link novo vem do botão
+// "Download Now": página do jogo (/game/<console>/<endereço>) -> página /download/<código> -> link assinado novo para o
+// MESMO caminho. O endereço da página vem do nome da pasta; como o site tem exceções, até 4 endereços são testados, e
+// o link novo só vale se o caminho do arquivo for exatamente o mesmo (nunca baixa outro jogo).
+static inline int lume_res_blue_partes(const char* link, char* sys, int sn, char* pasta, int pn) {
+    char host[128]; if (!lume_res_host(link, host, sizeof host) || strcmp(host, "files.blueroms.ws")) return 0;
+    const char* c = lume_res_caminho(link); if (*c != '/') return 0; c++;
+    int k = 0; while (c[k] && c[k] != '/' && c[k] != '?' && k < sn - 1) { sys[k] = c[k]; k++; } sys[k] = 0; if (!k || c[k] != '/') return 0;
+    c += k + 1; k = 0; while (c[k] && c[k] != '/' && c[k] != '?' && k < pn - 1) { pasta[k] = c[k]; k++; } pasta[k] = 0; if (!k || c[k] != '/') return 0;
+    lume_res_urldec(pasta); return 1;
+}
+// minúsculas; cada sequência de caracteres que não é letra/número vira um "_"; sem "_" nas pontas.
+static inline void lume_res_blue_junta(const char* s, char* out, int n) {
+    int k = 0, sep = 0;
+    for (; *s && k < n - 1; s++) {
+        char c = lume_res_min(*s);
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { if (sep && k && k < n - 2) out[k++] = '_'; sep = 0; out[k++] = c; }
+        else sep = 1;
+    }
+    out[k] = 0;
+}
+// Endereço número "qual" da página do jogo: 0 nome sem região, 1 o mesmo com "__", 2 nome + região, 3 tudo. 0 = acabou.
+static inline int lume_res_blue_slug(const char* pasta, int qual, char* out, int n) {
+    char nome[300], reg[160], base[300], r2[160]; int a = 0, r = 0, dentro = 0;
+    for (const char* p = pasta; *p; p++) {
+        if (*p == '(' || *p == '[') { dentro++; if (r < (int)sizeof reg - 2) reg[r++] = ' '; continue; }
+        if (*p == ')' || *p == ']') { if (dentro) dentro--; continue; }
+        if (dentro) { if (r < (int)sizeof reg - 2) reg[r++] = *p; } else if (a < (int)sizeof nome - 1) nome[a++] = *p;
+    }
+    nome[a] = 0; reg[r] = 0; lume_res_blue_junta(nome, base, sizeof base); lume_res_blue_junta(reg, r2, sizeof r2);
+    if (!base[0]) return 0;
+    if (qual == 0) snprintf(out, (size_t)n, "%s", base);
+    else if (qual == 1) snprintf(out, (size_t)n, "%s__", base);
+    else if (qual == 2 && r2[0]) snprintf(out, (size_t)n, "%s_%s", base, r2);
+    else if (qual == 3 && r2[0]) lume_res_blue_junta(pasta, out, n);
+    else return 0;
+    return 1;
+}
+// Pede a página do jogo no endereço número r->tentativa; acabaram os endereços: o jogo não foi achado.
+static inline void lume_res_blue_tenta(const char* link, LumeRes* r) {
+    char sys[32], pasta[300], slug[300], url[700];
+    while (r->tentativa < 4) {
+        if (lume_res_blue_partes(link, sys, sizeof sys, pasta, sizeof pasta) && lume_res_blue_slug(pasta, r->tentativa, slug, sizeof slug)) {
+            snprintf(url, sizeof url, LUME_RES_BLUE_SITE "/game/%s/%s", sys, slug);
+            int t = r->tentativa; lume_res_pedir(r, LUME_RES_F_BLUE_JOGO, url); r->tentativa = t; return;
+        }
+        r->tentativa++;
+    }
+    lume_res_para(r, LUME_RES_SUMIU, "Não achei este jogo no BlueRoms para pegar um link novo (o nome mudou ou ele saiu do site).");
+}
+// Página do jogo: o botão "Download Now" leva a /download/<código>.
+static inline void lume_res_blue_jogo(const char* link, const char* h, int hn, LumeRes* r) {
+    const char* p = lume_res_acha(h, hn, "href=\"/download/");
+    if (!p) {
+        if (lume_res_algum(h, hn, LUME_RES_ROBO)) { lume_res_para(r, LUME_RES_BLOQUEADO, "O BlueRoms pediu verificação de robô. Abra o jogo no navegador do PC."); return; }
+        r->tentativa++; lume_res_blue_tenta(link, r); return;   // página de outro jogo ou sem botão: próximo endereço
+    }
+    p += 6; char cam[600]; int k = 0;
+    while (p + k < h + hn && p[k] != '"' && k < (int)sizeof cam - 1) { cam[k] = p[k]; k++; }
+    cam[k] = 0; lume_res_entidades(cam);
+    char url[700]; snprintf(url, sizeof url, LUME_RES_BLUE_SITE "%s", cam);
+    int t = r->tentativa; lume_res_pedir(r, LUME_RES_F_BLUE_DL, url); r->tentativa = t;
+}
+// Página /download/: o link assinado novo do MESMO caminho do link vencido.
+static inline void lume_res_blue_dl(const char* link, const char* pedido, const char* h, int hn, LumeRes* r) {
+    char velho[1600]; lume_res_copia(velho, (int)sizeof velho, lume_res_caminho(link));
+    char* q = strchr(velho, '?'); if (q) *q = 0; lume_res_urldec(velho);
+    const char* fim = h + hn;
+    for (const char* p = h; (p = lume_res_acha(p, (int)(fim - p), "https://files.blueroms.ws/")) != NULL; p++) {
+        char u[1600]; int k = 0;
+        while (p + k < fim && p[k] != '"' && p[k] != '\'' && p[k] != '<' && !lume_res_branco(p[k]) && k < (int)sizeof u - 1) { u[k] = p[k]; k++; }
+        u[k] = 0; lume_res_entidades(u);
+        char cam[1600]; lume_res_copia(cam, (int)sizeof cam, lume_res_caminho(u)); char* x = strchr(cam, '?'); if (x) *x = 0; lume_res_urldec(cam);
+        if (!strcmp(cam, velho)) { lume_res_direto(r, u, pedido); return; }
+    }
+    if (lume_res_algum(h, hn, LUME_RES_ROBO)) { lume_res_para(r, LUME_RES_BLOQUEADO, "O BlueRoms pediu verificação de robô. Abra o jogo no navegador do PC."); return; }
+    r->tentativa++; lume_res_blue_tenta(link, r);   // a página era de outra versão do jogo: próximo endereço
+}
+
 // Segundo passo: com a página pedida (pedido) e o texto dela (corpo, tamanho len), tira o link direto ou o próximo pedido.
 // corpo == NULL quer dizer que a resposta não era texto: o endereço pedido já é o próprio arquivo.
 // Atenção: "pedido" não pode ser o mesmo vetor que r->url (o resultado é gravado em r).
@@ -474,6 +564,8 @@ static inline void lume_resolve_proximo(const char* link, int fase, const char* 
     else if (fase == LUME_RES_F_SENDSPACE) lume_res_sendspace(link, corpo, len, r);
     else if (fase == LUME_RES_F_PIXEL_LISTA) lume_res_pixel_lista(corpo, len, r);
     else if (fase == LUME_RES_F_ARCHIVE) lume_res_archive(link, corpo, len, r);
+    else if (fase == LUME_RES_F_BLUE_JOGO) lume_res_blue_jogo(link, corpo, len, r);
+    else if (fase == LUME_RES_F_BLUE_DL) lume_res_blue_dl(link, pedido, corpo, len, r);
     else lume_res_direto(r, link, "");
 }
 // A página respondeu com erro HTTP: 404/410 = sumiu; 401/403 = pede verificação/login. Devolve 1 se r já tem a resposta final,
@@ -501,6 +593,7 @@ static inline int lume_resolve_link(const char* link, LumeResBusca busca, void* 
         int st = busca(user, pedido, &corpo, &len, &naoTexto, erro, (int)sizeof erro);
         if (st == LUME_RES_CANCELADO) { free(corpo); lume_res_para(r, LUME_RES_BLOQUEADO, ""); if (why && whyN > 0) why[0] = 0; return LUME_RES_PARAR; }
         if (st >= 200 && st < 300 && (naoTexto || (corpo && len > 0))) lume_resolve_proximo(link, fase, pedido, naoTexto ? NULL : corpo, len, r);
+        else if (st == 404 && fase == LUME_RES_F_BLUE_JOGO) { r->tentativa++; lume_res_blue_tenta(link, r); }   // próximo endereço
         else if (st >= 400 && lume_resolve_http(st, r)) { /* r já tem a resposta final */ }
         else {
             free(corpo);
