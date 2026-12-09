@@ -31,6 +31,8 @@ jobs:
         run: sh ps4/tests/test_apagar_rom.sh
       - name: Link vencido é renovado pelas listas (links inventados)
         run: sh ps4/tests/test_renovar_link.sh
+      - name: Link novo tirado da página do mesmo link - MediaFire, Drive, Pixeldrain, Sendspace, archive.org (páginas inventadas)
+        run: sh ps4/tests/test_resolver.sh
       - name: Segunda abertura e lista nova não pedem capas de novo; a escolhida vence (dados inventados)
         run: sh ps4/tests/test_capas_abertura.sh
       - name: Capa nítida na estante (dados inventados)
