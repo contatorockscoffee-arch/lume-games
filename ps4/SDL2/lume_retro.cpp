@@ -71,6 +71,12 @@ extern "C" char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, i
 #define SAVE_DIR  DATA "/saves"
 #define STATE_DIR DATA "/states"
 #define TMP_DIR   DATA "/tmp"
+// 2.6.8: jogos que vêm com o Lume e o usuário tirou da biblioteca ("Apagar do disco"), uma pasta de console por linha
+#define ESCONDIDOS DATA "/escondidos.txt"
+static bool builtinEscondido(const char* folder) {
+    FILE* f = fopen(ESCONDIDOS, "rb"); if (!f) return false;
+    char b[1024]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0; return lume_lista_tem(b, folder) != 0;
+}
 #define PREVIA_DIR "/data/lume-retro/previas"     // imagem de cada espaço de estado (lume_pausa.h)
 #define DB_DIR    "/app0/assets/retrodb"
 
@@ -908,11 +914,6 @@ template <typename F> static void forConsoleDirs(int onlySys, F fn) {
 }
 // 2.6.8: "Apagar do disco" num jogo que vem com o Lume o tira da biblioteca (lume_apagar.h, LUME_APAGAR_ESCONDER).
 // A escolha fica em /data/lume/escondidos.txt, uma pasta de console por linha. Os saves não são apagados.
-#define ESCONDIDOS DATA "/escondidos.txt"
-static bool builtinEscondido(const char* folder) {
-    FILE* f = fopen(ESCONDIDOS, "rb"); if (!f) return false;
-    char b[1024]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0; return lume_lista_tem(b, folder) != 0;
-}
 int lume_retro_esconde_embutido(const char* folder) {
     bool conhece = false; for (int s = 0; s < NSYS; s++) if (!strcmp(SYSTEMS[s].folder, folder)) conhece = true;
     if (!conhece) return 0; if (builtinEscondido(folder)) return 1;
