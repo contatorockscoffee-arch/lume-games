@@ -3555,8 +3555,9 @@ int main(int, char**) {
     if (!SDL_CreateThread(dlWorker, "lume-dl-2", nullptr)) printf("[lume] thread de download 2: %s\n", SDL_GetError());
     if (!SDL_CreateThread(dlWorker, "lume-dl-3", nullptr)) printf("[lume] thread de download 3: %s\n", SDL_GetError());
     if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
-    if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
-    if (!SDL_CreateThread(romWorker, "lume-rom-bt", (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
+    // 2.6.8: pilha de 1 MB (a padrão do PS4 é pequena e a extração de .7z/.zip roda aqui)
+    if (!SDL_CreateThreadWithStackSize(romWorker, "lume-rom", 1 << 20, nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
+    if (!SDL_CreateThreadWithStackSize(romWorker, "lume-rom-bt", 1 << 20, (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
 #ifdef LUME_LINUX
