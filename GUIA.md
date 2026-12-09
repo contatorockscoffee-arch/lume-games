@@ -116,3 +116,4 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
 6. **Ideia:** opção para rodar jogos europeus a 60 quadros (ficam mais lisos, porém até 20% mais rápidos).
 7. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
    seria guardá-las prontas.
+8. **Link direto novo a cada tentativa (PS4 e Bartop, em teste):** para links de página do MediaFire, Google Drive, Pixeldrain, Sendspace e archive.org/details, o app abre a página de novo antes de cada tentativa (também ao retomar e depois de 401/403/404/410) e baixa pelo link direto que sair dela (`ps4/SDL2/lume_resolver.h`, teste `ps4/tests/test_resolver.sh`). A fila e o `.part.src` guardam só o link da LISTA. Captcha, arquivo removido ou login: nota em português e o item para de tentar. Site desconhecido: baixa pelo próprio link. Falta conferir com links de verdade nos aparelhos (o teste usa páginas inventadas).

@@ -66,6 +66,7 @@
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
 #include "lume_oficial.h"    // 2.4.9: catálogo oficial publicado pelo dono no desktop
 #include "lume_dlguard.h"   // 2.4.7: travas da fila de PKG (mesmo .part, fonte presa)
+#include "lume_resolver.h"  // 2.6.5: link direto tirado da página do link da lista (MediaFire, Drive, Pixeldrain, Sendspace, archive.org)
 #include "bearssl.h"
 #include "../torrent/include/lume_torrent_bridge.hpp"   // 2.4.1: magnet/.torrent (BEP-9, trackers HTTP/UDP, DHT)
 
@@ -1097,6 +1098,7 @@ static SDL_mutex* torrentMtx = nullptr;
 // Declarada aqui porque a renovação de links fica junto do worker de downloads,
 // enquanto a implementação do cliente BearSSL aparece mais abaixo no arquivo.
 static char* fetchText(const char* url, int* outLen, char* why, int whyLen);
+static char* fetchPage(const char* url, int max, int* outLen, int* status, int* notText, char* why, int whyLen);
 static int romListUrls(char urls[][600], int max);   // 2.6.4: renovar link de ROM consulta as listas de ROMs
 
 // 2.5.0: Loja de compactados. O .zip/.7z é baixado em <pasta de PKG>/lume-compactados/<arquivo>; depois de
@@ -1179,6 +1181,35 @@ static bool refreshExpiringUrl(Dl* d, const char* path, const char* listed, char
     d->changed = true;
     SDL_UnlockMutex(dlMtx);
     return true;
+}
+
+// 2.6.5: "a partir do mesmo link". O link da lista (fila e .part.src) é o da PÁGINA; a cada tentativa, inclusive ao
+// retomar, a página é aberta de novo e o link direto novo sai dela (lume_resolver.h). O direto vale só para a tentativa:
+// nunca é gravado na fila nem no .part.src, para a retomada resolver outra vez. Site desconhecido: direct fica vazio
+// (baixa pelo próprio link da lista). Devolve LUME_RES_OK, LUME_RES_REDE (tente de novo) ou LUME_RES_PARAR (why explica).
+static int resFetch(void* u, const char* url, char** body, int* len, int* notText, char* why, int whyLen) {
+    Dl* d = (Dl*)u;
+    if (d->cancel || d->pause) return LUME_RES_CANCELADO;
+    SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Abrindo a página do link para pegar o endereço novo\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
+    int st = 0;
+    *body = fetchPage(url, LUME_RES_PAGINA_MAX, len, &st, notText, why, whyLen);
+    return st;
+}
+static int resolveLink(Dl* d, const char* listed, char* direct, int directLen, char* hdr, int hdrLen, char* why, int whyLen) {
+    direct[0] = 0; hdr[0] = 0;
+    if (!listed || !lume_resolve_conhece(listed)) return LUME_RES_OK;   // site desconhecido: nada a fazer, nenhuma página aberta
+    LumeRes* r = (LumeRes*)malloc(sizeof(LumeRes));
+    if (!r) return LUME_RES_OK;   // sem memória: tenta pelo próprio link da lista
+    int rc = lume_resolve_link(listed, resFetch, d, r, why, whyLen);
+    if (rc == LUME_RES_OK) {
+        if (strcmp(r->url, listed) != 0) {
+            snprintf(direct, directLen, "%s", r->url);
+            char host[96]; hostOf(r->url, host, sizeof host); printf("[lume] resolver: link direto novo em %s\n", host);
+        }
+        if (r->referer[0] && !strpbrk(r->referer, "\r\n")) snprintf(hdr, hdrLen, "Referer: %s\r\n", r->referer);
+    } else if (rc == LUME_RES_PARAR) printf("[lume] resolver: parou (%s)\n", why);
+    free(r);
+    return rc;
 }
 
 // Procura o maior .pkg dentro de `path` (arquivo ou pasta, até 4 níveis).
@@ -1393,7 +1424,7 @@ static int dlWorker(void*) {
         if (!next) { SDL_Delay(400); continue; }
 
         int result = 3; char path[256]; existingLocalPath(*next, path, sizeof path);
-        char why1[140] = "", why2[140] = "";
+        char why1[240] = "", why2[140] = "";
         const char* torrentSrc = next->url[0] ? next->url : lume_game_pkg_url(next->game);
         char refreshed[1600] = "";
         if (refreshExpiringUrl(next, path, torrentSrc, refreshed, sizeof refreshed)) torrentSrc = next->url;
@@ -1414,6 +1445,8 @@ static int dlWorker(void*) {
             // existing .part between the Archive relay and the original URL.
             bool forceDirect = false;
             bool renovou = false;   // 2.6.4: uma única renovação por erro de link (antes de começar já renovou)
+            bool resolveu = false;  // 2.6.5: uma releitura da página por erro de link (volta a valer depois de baixar mais de 1 MB)
+            long long progressAt = 0;
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt > 0) {
@@ -1436,8 +1469,18 @@ static int dlWorker(void*) {
                 bool pinChanged = lume_src_choose(partFile, partBytesOf(path) > 0, queued, pinned, sizeof pinned) != 0;
                 if (pinChanged) puts("[lume] pkg: retomando na fonte que comecou o parcial");
                 const char* listed = pinned;
+                // 2.6.5: link direto novo a cada tentativa (também ao retomar), tirado da página do link da lista.
+                // 'listed' (a lista) continua sendo o que vale na fila e no .part.src; 'src' é só desta tentativa.
+                if (next->got > progressAt + (1 << 20)) { progressAt = next->got; resolveu = false; }
+                char directUrl[1600] = "", directHdr[760] = "";
+                if (!isFastPkgUrl(listed)) {
+                    int rs = resolveLink(next, listed, directUrl, sizeof directUrl, directHdr, sizeof directHdr, why1, sizeof why1);
+                    if (rs == LUME_RES_PARAR) { if (!next->cancel && !next->pause) result = 2; break; }   // captcha/removido/login: nota clara, sem insistir
+                    if (rs == LUME_RES_REDE) { result = 3; attempt++; continue; }
+                }
+                const char* src = directUrl[0] ? directUrl : listed;
             char relayUrl[1600] = "", relayHeaders[1400] = "";
-            bool relay = !forceDirect && lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
+            bool relay = !forceDirect && lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             int relayStatus = 0, directStatus = 0;
             // Sessões do Archive passam pelo relay HTTPS autenticado; fontes
             // públicas continuam usando o caminho SCE HTTP original.
@@ -1451,16 +1494,20 @@ static int dlWorker(void*) {
             // downloader nativo agora também preserva .part e usa Range.
             bool fast = !relay && isFastPkgUrl(listed);
             result = fast ? downloadPkg(listed, path, next, why1, sizeof why1)
-                          : downloadPkgTls(relay ? relayUrl : listed, path, next, why1, sizeof why1,
-                                           relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
+                          : downloadPkgTls(relay ? relayUrl : src, path, next, why1, sizeof why1,
+                                           relay ? relayHeaders : (directHdr[0] ? directHdr : nullptr), relay ? &relayStatus : &directStatus);
             // URL assinada expirada: consulta novamente o catálogo no próprio
             // PS4 e repete pelo endereço novo, preservando o parcial.
             // 2.6.4: 401/403/404/410 -> consulta as listas uma vez; a URL nova vale também para o .part.src.
-            if (int cod = !fast && !renovou ? lume_renova_codigo(relayStatus, directStatus, why1) : 0) {
-                char renewed[1600] = ""; renovou = true;
-                if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
-                    result = 3;
-                    continue;
+            // 2.6.5: link de página (MediaFire etc.): primeiro abre a página de novo (o topo do laço resolve), depois as listas.
+            if (int cod = !fast ? lume_renova_codigo(relayStatus, directStatus, why1) : 0) {
+                if (directUrl[0] && !resolveu) { resolveu = true; printf("[lume] resolver: HTTP %d, abrindo a pagina de novo\n", cod); result = 3; continue; }
+                if (!renovou) {
+                    char renewed[1600] = ""; renovou = true;
+                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
+                        result = 3;
+                        continue;
+                    }
                 }
             }
             // Alguns aliases do CDN oficial da PlayStation publicam um
@@ -1485,7 +1532,7 @@ static int dlWorker(void*) {
                 SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
                 relay = false;
                 forceDirect = true;
-                result = downloadPkgTls(listed, path, next, why1, sizeof why1, nullptr, &directStatus);
+                result = downloadPkgTls(src, path, next, why1, sizeof why1, directHdr[0] ? directHdr : nullptr, &directStatus);
             }
             const char* id = lume_game_title_id(next->game);
             // 3) fallback para o pkg-zone quando há Title ID. Quando a fonte
@@ -2116,27 +2163,37 @@ static int romWorker(void* soTorrent) {
             const char* listed = romUrl(*next);
             char refreshed[1600] = "";
             if (refreshExpiringUrl(next, path, listed, refreshed, sizeof refreshed)) listed = next->url;
-            char relayUrl[1600] = "", relayHeaders[1400] = "";
-            bool relay = lume_cloud_archive_proxy(listed, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
-            const char* source = relay ? relayUrl : listed;
             // Retentativa contínua; cada queda preserva o .part e continua por
             // Range. Cancelar/pausar continua disponível na tela.
-            unsigned long attempt = 0; bool renovou = false;
+            unsigned long attempt = 0; bool renovou = false, resolveu = false, semRelay = false; long long progressAt = 0;
             for (;;) {
                 if (next->cancel || next->pause) break;
                 if (attempt) { SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); next->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
+                // 2.6.5: link direto novo a cada tentativa (também ao retomar), tirado da página do link da lista.
+                // 'listed' continua sendo o link da lista; 'src' vale só para esta tentativa.
+                if (next->got > progressAt + (1 << 20)) { progressAt = next->got; resolveu = false; }
+                char directUrl[1600] = "", directHdr[760] = "";
+                { int rs = resolveLink(next, listed, directUrl, sizeof directUrl, directHdr, sizeof directHdr, why, sizeof why);
+                  if (rs == LUME_RES_PARAR) { if (!next->cancel && !next->pause) result = 2; break; }   // captcha/removido/login: nota clara, sem insistir
+                  if (rs == LUME_RES_REDE) { result = 3; attempt++; continue; } }
+                const char* src = directUrl[0] ? directUrl : listed;
+                char relayUrl[1600] = "", relayHeaders[1400] = "";
+                bool relay = !semRelay && lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
                 int relayStatus = 0, directStatus = 0;
-                result = downloadRom(source, path, next, why, sizeof why, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-                if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
-                    char renewed[1600] = ""; renovou = true;
-                    if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
-                        listed = next->url; relay = false; source = listed; result = 3; continue;
+                result = downloadRom(relay ? relayUrl : src, path, next, why, sizeof why, relay ? relayHeaders : (directHdr[0] ? directHdr : nullptr), relay ? &relayStatus : &directStatus);
+                if (int cod = lume_renova_codigo(relayStatus, directStatus, why)) {
+                    if (directUrl[0] && !resolveu) { resolveu = true; printf("[lume] resolver: HTTP %d, abrindo a pagina de novo\n", cod); result = 3; continue; }
+                    if (!renovou) {
+                        char renewed[1600] = ""; renovou = true;
+                        if (refreshExpiringUrl(next, path, listed, renewed, sizeof renewed, cod)) {
+                            listed = next->url; semRelay = true; result = 3; continue;
+                        }
                     }
                 }
                 if (relay && (relayStatus == 409 || relayStatus == 503)) {
                     SDL_LockMutex(dlMtx); snprintf(next->note, sizeof next->note, "Relay sem sessão; tentando link direto…"); next->changed = true; SDL_UnlockMutex(dlMtx);
-                    relay = false; source = listed;
-                    result = downloadRom(source, path, next, why, sizeof why, nullptr, &directStatus);
+                    semRelay = true;
+                    result = downloadRom(src, path, next, why, sizeof why, directHdr[0] ? directHdr : nullptr, &directStatus);
                 }
                 if (result == 5) {
                     if (next->pause || next->cancel) break;
@@ -2198,25 +2255,34 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
         result = downloadTorrent(src, d, why, whyLen, arch, sizeof arch, torrentRoot, sizeof torrentRoot);
         if (result == 0 && !arch[0]) return 0;   // o torrent já tinha o .pkg solto: downloadTorrent moveu e acertou d->file
     } else {
-        char relayUrl[1600] = "", relayHeaders[1400] = "";
-        bool relay = lume_cloud_archive_proxy(src, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
-        const char* source = relay ? relayUrl : src;
-        unsigned long attempt = 0; bool renovou = false;
+        unsigned long attempt = 0; bool renovou = false, resolveu = false, semRelay = false; long long progressAt = 0;
         for (;;) {   // mesma retentativa da fila de ROMs: cada queda preserva o .part e continua por Range
             if (d->cancel || d->pause) break;
             if (attempt) { SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Tentando de novo (%lu; parcial preservado)\xE2\x80\xA6", attempt + 1); d->changed = true; SDL_UnlockMutex(dlMtx); SDL_Delay(attempt < 8 ? (Uint32)(2000u * attempt) : 15000u); }
+            // 2.6.5: link direto novo a cada tentativa (também ao retomar), tirado da página do link da lista ('src').
+            if (d->got > progressAt + (1 << 20)) { progressAt = d->got; resolveu = false; }
+            char directUrl[1600] = "", directHdr[760] = "";
+            { int rs = resolveLink(d, src, directUrl, sizeof directUrl, directHdr, sizeof directHdr, why, whyLen);
+              if (rs == LUME_RES_PARAR) { if (!d->cancel && !d->pause) result = 2; break; }   // captcha/removido/login: nota clara, sem insistir
+              if (rs == LUME_RES_REDE) { result = 3; attempt++; continue; } }
+            const char* fonte = directUrl[0] ? directUrl : src;
+            char relayUrl[1600] = "", relayHeaders[1400] = "";
+            bool relay = !semRelay && lume_cloud_archive_proxy(fonte, relayUrl, sizeof relayUrl, relayHeaders, sizeof relayHeaders) != 0;
             int relayStatus = 0, directStatus = 0;
-            result = downloadRom(source, path, d, why, whyLen, relay ? relayHeaders : nullptr, relay ? &relayStatus : &directStatus);
-            if (int cod = !renovou ? lume_renova_codigo(relayStatus, directStatus, why) : 0) {
-                char renewed[1600] = ""; renovou = true;
-                if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed, cod)) {
-                    src = d->url; relay = false; source = src; result = 3; continue;
+            result = downloadRom(relay ? relayUrl : fonte, path, d, why, whyLen, relay ? relayHeaders : (directHdr[0] ? directHdr : nullptr), relay ? &relayStatus : &directStatus);
+            if (int cod = lume_renova_codigo(relayStatus, directStatus, why)) {
+                if (directUrl[0] && !resolveu) { resolveu = true; printf("[lume] resolver: HTTP %d, abrindo a pagina de novo\n", cod); result = 3; continue; }
+                if (!renovou) {
+                    char renewed[1600] = ""; renovou = true;
+                    if (refreshExpiringUrl(d, path, src, renewed, sizeof renewed, cod)) {
+                        src = d->url; semRelay = true; result = 3; continue;
+                    }
                 }
             }
             if (relay && (relayStatus == 409 || relayStatus == 503)) {
                 SDL_LockMutex(dlMtx); snprintf(d->note, sizeof d->note, "Relay sem sessão; tentando link direto\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
-                relay = false; source = src;
-                result = downloadRom(source, path, d, why, whyLen, nullptr, &directStatus);
+                semRelay = true;
+                result = downloadRom(fonte, path, d, why, whyLen, directHdr[0] ? directHdr : nullptr, &directStatus);
             }
             if (result == 5) {
                 if (d->pause || d->cancel) break;
@@ -2321,6 +2387,48 @@ static char* fetchText(const char* url, int* outLen, char* why, int whyLen) {
     why[0] = 0;
     int r = lume_https_get(url, &net, why, whyLen);
     if (r < 200 || r >= 300 || m.tooBig || !m.n) { if (!why[0]) snprintf(why, whyLen, m.tooBig ? "lista grande demais" : "HTTP %d", r); free(m.b); return nullptr; }
+    *outLen = m.n; return m.b;
+}
+// 2.6.5: baixa UMA página (HTML/JSON) para o resolvedor de links, com pouca memória: lê no máximo `max` bytes e para
+// (o resto é jogado fora); se a resposta não começa como texto (<, { ou [), é o próprio arquivo: para na hora e avisa
+// por *notText. Devolve o texto (malloc, liberar) só com resposta 2xx; *status = código HTTP (0 = falha de rede).
+struct PageBuf { char* b; int n, cap, max, status; bool sniffed, notText; };
+static int pageHeaders(void* u, int status, long long) { ((PageBuf*)u)->status = status; return 0; }
+static int pageData(void* u, const unsigned char* b, size_t n) {
+    PageBuf* m = (PageBuf*)u;
+    if (!m->sniffed) {
+        size_t i = 0;
+        if (n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) i = 3;
+        while (i < n && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n')) i++;
+        if (i >= n) return 0;   // só espaços até agora: espera o próximo pedaço
+        m->sniffed = true;
+        if (b[i] != '<' && b[i] != '{' && b[i] != '[') { m->notText = true; return 1; }
+    }
+    size_t room = (size_t)(m->max - m->n), take = n < room ? n : room;
+    if (take > 0) {
+        if (m->n + (int)take + 1 > m->cap) {
+            int nc = m->cap ? m->cap : 32768; while (nc < m->n + (int)take + 1) nc *= 2;
+            char* nb = (char*)realloc(m->b, nc); if (!nb) return 1;
+            m->b = nb; m->cap = nc;
+        }
+        memcpy(m->b + m->n, b, take); m->n += (int)take; m->b[m->n] = 0;
+    }
+    return take < n ? 1 : 0;   // chegou ao limite: para de baixar
+}
+static char* fetchPage(const char* url, int max, int* outLen, int* status, int* notText, char* why, int whyLen) {
+    PageBuf m; memset(&m, 0, sizeof m); m.max = max;
+    LumeNet net; memset(&net, 0, sizeof net);
+    net.user = &m; net.connect = ps4Connect; net.read = ps4Read; net.write = ps4Write; net.close = ps4Close;
+    net.entropy = ps4Entropy; net.now = ps4Now; net.onHeaders = pageHeaders; net.onData = pageData;
+    why[0] = 0; *outLen = 0; *notText = 0;
+    int r = lume_https_get(url, &net, why, whyLen);
+    int st = r == LUME_HTTPS_ABORTED ? m.status : (r > 0 ? r : 0);
+    *status = st;
+    if (m.notText) { *notText = 1; free(m.b); return nullptr; }
+    if (st < 200 || st >= 300 || m.n <= 0) {
+        if (!why[0]) { if (st) snprintf(why, whyLen, "HTTP %d", st); else snprintf(why, whyLen, "sem resposta"); }
+        free(m.b); return nullptr;
+    }
     *outLen = m.n; return m.b;
 }
 // Lê as listas já baixadas e as da pasta (chamar entre lume_begin_catalog e lume_end_catalog).
