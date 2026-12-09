@@ -111,7 +111,8 @@ async function cria({porta=0}={}){
     }catch(e){envia(500,'text/plain',e.stack)}
   });
   await new Promise(r=>servidor.listen(porta,'127.0.0.1',r));
-  return {url:'http://127.0.0.1:'+servidor.address().port,mundo,CENARIOS,async fecha(){servidor.closeAllConnections();servidor.close();filho.kill();await dorme(200);try{fs.rmSync(pasta,{recursive:true,force:true})}catch{}}};
+  const fala=text=>api('POST','/rooms/send',gente[1].token,{room:'geral',text});
+  return {fala,url:'http://127.0.0.1:'+servidor.address().port,mundo,CENARIOS,async fecha(){servidor.closeAllConnections();servidor.close();filho.kill();await dorme(200);try{fs.rmSync(pasta,{recursive:true,force:true})}catch{}}};
 }
 module.exports={cria,CENARIOS};
 if(require.main===module)cria({porta:Number(process.env.PORTA)||8123}).then(s=>console.log(Object.keys(CENARIOS).map(c=>s.url+'/index.html?cenario='+c).join('\n')));

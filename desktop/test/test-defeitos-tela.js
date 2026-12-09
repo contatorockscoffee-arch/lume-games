@@ -17,6 +17,19 @@ let falhas=0;const T=async(nome,f)=>{try{await f();console.log('ok   ',nome)}cat
       await p.js("(()=>{const d=document.querySelector('.adm-juntar[open]');d.querySelector('input[placeholder*=\"https\"]').value='https://example.com/foto.png';[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Juntar').click()})()");await dorme(500);
       assert.ok(await p.js("lumeAdminUi.rascunho.itens.some(i=>i.grupo&&i.capa==='https://example.com/foto.png')"));
     });
+    await T('Administração: botão apertado antes de o catálogo chegar avisa em vez de dar erro',async()=>{
+      const m=await s.mundo('dono'),antes=m.tratadores.get('cloud-catalog');let solta;m.tratadores.set('cloud-catalog',()=>new Promise(r=>{solta=()=>r({versao:0,itens:[]})}));
+      await vai('dono');await p.js("window.__erros=[];addEventListener('error',e=>__erros.push(e.message));void lumeAdminUi.abrir()");await p.ate("document.querySelector('#admTrazerLoja')");await dorme(200);
+      await p.js("document.querySelector('#admTrazerLoja').click()");const r=await p.js("[__erros.length,document.querySelector('#admMsg').textContent]");
+      solta?.();antes?m.tratadores.set('cloud-catalog',antes):m.tratadores.delete('cloud-catalog');assert.deepEqual(r,[0,'Ainda lendo o catálogo. Espere um pouco.']);
+      await p.ate('lumeAdminUi.rascunho');
+    });
+    await T('Comunidade: mensagem nova não tira o foco de onde a pessoa está',async()=>{
+      await vai('dono');await p.js("void lumeNav.show('comunidade')");await p.ate("document.querySelectorAll('#roomMessages [data-react-open]').length>5");
+      const foco=()=>p.js("document.activeElement.dataset.reactOpen||''");await p.js("document.querySelectorAll('#roomMessages [data-react-open]')[4].focus()");const antes=await foco();assert.ok(antes);
+      await s.fala('Mensagem que chegou agora');await p.ate("document.querySelector('#roomMessages').textContent.includes('Mensagem que chegou agora')",9000);assert.equal(await foco(),antes);
+      await p.js("window.__no=document.activeElement;0");await dorme(3600);assert.ok(await p.js('__no.isConnected&&document.activeElement===__no'),'refez a lista sem novidade');
+    });
     await T('com download andando, o app pede para o PC não dormir',async()=>{await vai('comum');const m=await s.mundo('comum');await dorme(600); /* o cenário já tem um torrent andando */assert.ok(m.chamadas.some(([c,a])=>c==='queue-activity'&&a[0]===true))});
     await T('modo emulação: Cancelar fica, Entrar descarrega a Loja, Sair volta com a busca',async()=>{
       await vai('dono');await p.js("void lumeNav.show('loja')");await dorme(300);await p.js("(()=>{const i=document.querySelector('#searchInput');i.value='Vale';i.dispatchEvent(new Event('input',{bubbles:true}))})()");await dorme(300);

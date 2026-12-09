@@ -196,7 +196,7 @@
   }
   function resetKeys(){
     try{emulator.controls=JSON.parse(JSON.stringify(emulator.defaultControllers));localStorage.removeItem(controlsKey);emulator.saveSettings?.();emulator.setupKeys?.()}catch{}
-    renderKeys();toast('Teclas padrão de volta.');
+    applyButtons();renderKeys();toast('Teclas padrão de volta.');
   }
 
   // ---------- Botões do controle (2.9.5, app/retro/botoes.js): função do jogo -> botão do controle, para todos os
@@ -208,6 +208,12 @@
   function applyButtons(){
     if(!emulator?.controls)return;
     try{B.applyToControls(emulator.controls,B.effective(buttons,info.console));emulator.checkGamepadInputs?.()}catch(error){console.warn('botões',error)}
+  }
+  // Controle ligado enquanto o jogo ainda carregava: o EmulatorJS o vê, mas não o dá a nenhum jogador.
+  function ligaControles(){
+    const lugares=emulator?.gamepadSelection;if(!lugares)return;
+    for(const g of emulator.gamepad?.gamepads||[]){const nome=g&&g.id+'_'+g.index,livre=lugares.indexOf('');if(g&&!lugares.includes(nome)&&livre>=0)lugares[livre]=nome}
+    emulator.updateGamepadLabels?.();
   }
   function renderButtons(){
     const map=B.effective(buttons,layerId());
@@ -249,7 +255,9 @@
     showPage('slots','slot-'+lastSlot);
   }
   // Miniatura: a imagem do núcleo (PNG). Se demorar ou falhar, salva sem ela.
+  // O núcleo só entrega a imagem com o jogo andando: o estado já foi lido e o menu fecha em seguida.
   async function thumbnail(){
+    emulator.play(true);
     try{const png=await Promise.race([gm().screenshot(),new Promise(r=>setTimeout(()=>r(null),1500))]);return png&&png.length?png:null}catch{return null}
   }
   async function useSlot(slot){
@@ -358,6 +366,7 @@
       emulator=window.EJS_emulator;
       try{await restoreSram()}catch(error){console.warn('Não foi possível restaurar o save',error)}
       applyButtons();   // botões do Lume valem mais que os guardados pelo EmulatorJS
+      try{ligaControles()}catch(error){console.warn('controles',error)}
       started=true;
       window.__lumeRetroStarted=true;
       applyVideo();

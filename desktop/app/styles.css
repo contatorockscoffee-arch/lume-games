@@ -3,7 +3,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body:not(.owner-on) .owner-only{display:none!important}
-html{scrollbar-gutter:stable;background:var(--carvao);scrollbar-color:var(--linha) transparent}
+html{scroll-padding:calc(var(--topo-h,72px) + 12px) 0 56px;scrollbar-gutter:stable;background:var(--carvao);scrollbar-color:var(--linha) transparent}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;color:var(--texto);font:400 16px/1.45 var(--letra);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 /* altura de linha em número par: a letra fica no meio exato do botão */
@@ -173,7 +173,7 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(1) sepia(.2);opac
 .filter-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
 .filter-chip,.chip,.opcao{min-height:40px;padding:5px 16px;border:0;border-radius:var(--r-pilula);background:none;color:var(--apoio);white-space:nowrap;transition:color var(--t-foco),transform var(--t-foco) var(--sai)}
 :is(.filter-chip,.chip):hover{color:var(--texto)}
-:is(.filter-chip span,.chip em){font-size:14px;line-height:1;margin-left:3px}
+:is(.filter-chip span,.chip em){font-size:14px;line-height:1;margin-left:3px}.chip em:empty{display:none}
 .filter-chip[aria-pressed="true"],.chip.active{background:var(--texto);color:var(--carvao);font-weight:500}
 .opcao,.gaveta .filter-chip,#emuSetControls .filter-chip,.emu-controls .filter-chip{background:var(--botao);color:var(--texto)}
 .opcao[aria-pressed="true"],.gaveta .filter-chip[aria-pressed="true"],#emuSetControls .filter-chip[aria-pressed="true"],.emu-controls .filter-chip[aria-pressed="true"]{background:var(--brasa);color:var(--sobre-brasa);font-weight:500}
@@ -263,10 +263,12 @@ body.rail-on :is(#library,#contentPage,#retroPage){padding-left:calc(var(--marge
 .capa .estrela svg{width:18px;height:18px;fill:currentColor}
 .mira{position:absolute;left:50%;top:-9px;width:calc(var(--c)*.75 + 18px);height:calc(var(--c) + 18px);margin-left:calc(var(--c)*-.375 - 9px);border-radius:26px;pointer-events:none;z-index:200;will-change:transform,opacity}
 .mira::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 80px 4px var(--brasa-brilho)}
-.mira i,.mira u{position:absolute;inset:0;border-radius:inherit;border:4px solid var(--luz)}
-.mira u{border-color:var(--texto);opacity:0;-webkit-mask:linear-gradient(115deg,transparent 35%,#000 50%,transparent 65%) 0 0/300% 100% no-repeat}
-.mira.brilha u{animation:reflexo 620ms ease-out}
-@keyframes reflexo{0%{opacity:1;-webkit-mask-position:100% 0}80%{opacity:1}100%{opacity:0;-webkit-mask-position:0 0}}
+.mira i{position:absolute;inset:0;border-radius:inherit;border:4px solid var(--luz)}
+/* reflexo que corre na borda de cima e na de baixo; sem máscara, que travava o primeiro movimento */
+.mira u::before,.mira u::after{content:"";position:absolute;top:0;left:26px;width:40%;height:4px;background:linear-gradient(90deg,transparent,var(--texto),transparent);opacity:0}
+.mira u::after{top:auto;bottom:0}
+.mira.brilha u::before,.mira.brilha u::after{animation:reflexo 620ms ease-out}
+@keyframes reflexo{from{opacity:0;transform:none}45%{opacity:1}to{opacity:0;transform:translateX(110%)}}
 .estante:not(:focus) .mira i{border-color:var(--apoio)}
 .ficha{position:relative;text-align:center;padding:0 var(--margem)}
 .ficha h2{margin:0;font-weight:300;font-size:clamp(34px,calc(var(--c)*.12),58px);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

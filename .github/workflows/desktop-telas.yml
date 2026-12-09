@@ -24,19 +24,19 @@ jobs:
           # a mesma lista do desktop.yml, para não haver duas
           for t in $(grep -o "node test/[a-zA-Z0-9._/-]*js" ../.github/workflows/desktop.yml | cut -c6-); do echo "== $t"; node "$t" || exit 1; done
       - name: 7-Zip no lugar do kit
-        if: always()
+        if: ${{ !cancelled() }}
         run: mkdir -p vendor/7zip-full && cp "/c/Program Files/7-Zip/"7z.* vendor/7zip-full/
       - name: Todas as telas só com o controle
-        if: always()
-        run: node test/tela/andar.js
+        if: ${{ !cancelled() }}
+        run: for t in 1440x900 960x640; do TAM=$t node test/tela/andar.js || ruim=1; done; exit ${ruim:-0}
       - name: Função por função
-        if: always()
+        if: ${{ !cancelled() }}
         run: node test/real/funcoes.js "$RUNNER_TEMP/real"
       - name: Resumo
-        if: always()
+        if: ${{ !cancelled() }}
         run: cat "$RUNNER_TEMP/real/resultado.md" >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with: { name: funcoes, path: '${{ runner.temp }}/real', retention-days: 7, if-no-files-found: ignore }
   telas:
     name: Telas ${{ matrix.tamanho }}
@@ -52,5 +52,5 @@ jobs:
         env: { TAM: '${{ matrix.tamanho }}' }
         run: node test/tela/conferir.js "$RUNNER_TEMP/telas"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with: { name: 'telas-${{ matrix.tamanho }}', path: '${{ runner.temp }}/telas', retention-days: 7, if-no-files-found: ignore }

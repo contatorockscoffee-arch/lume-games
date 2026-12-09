@@ -73,22 +73,32 @@
     if(!cur||cur===document.body||!list.includes(cur)){focusEl(firstIn(root));return true}
     const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
     let best=null,bestScore=Infinity;
+    // item rolado para fora da caixa dele (uma mensagem antiga, por exemplo) não é vizinho de quem está fora dessa caixa
+    const caixas=new Map(),caixa=el=>{
+      const pai=el.parentElement;if(!pai||pai===document.body||pai===root)return null;
+      if(!caixas.has(pai))caixas.set(pai,/auto|scroll/.test(getComputedStyle(pai).overflowY)&&pai.scrollHeight>pai.clientHeight+1?pai:caixa(pai));
+      return caixas.get(pai);
+    };
+    const minha=caixa(cur);
     for(const el of list){
       if(el===cur)continue;
-      const b=el.getBoundingClientRect(),bx=b.left+b.width/2,by=b.top+b.height/2;
-      let primary,ortho;
+      const b=el.getBoundingClientRect(),c=caixa(el);
+      if(c&&!c.contains(cur)){const r=c.getBoundingClientRect();if(b.bottom<=r.top+4||b.top>=r.bottom-4)continue}
+      const bx=b.left+b.width/2,by=b.top+b.height/2;
+      let primary,ortho,longe=0;                           // longe: só serve se não houver nenhum melhor colocado
       if(dir==='right'||dir==='left'){
         primary=dir==='right'?bx-ax:ax-bx;if(primary<=2)continue;
         if(dir==='right'&&b.left<a.left+2)continue;if(dir==='left'&&b.right>a.right-2)continue;
         ortho=Math.max(0,Math.max(a.top,b.top)-Math.min(a.bottom,b.bottom));
-        if(ortho===0)ortho=Math.abs(by-ay)*.15;
+        if(ortho===0)ortho=Math.abs(by-ay)*.15;else longe=1e5;         // para os lados, primeiro quem está na mesma linha
       }else{
         primary=dir==='down'?by-ay:ay-by;if(primary<=2)continue;
         if(dir==='down'&&b.top<a.top+2)continue;if(dir==='up'&&b.bottom>a.bottom-2)continue;
         ortho=Math.max(0,Math.max(a.left,b.left)-Math.min(a.right,b.right));
+        if(minha&&(c!==minha||ortho))longe=1e5;                          // dentro de uma lista que rola, primeiro anda nela
         if(ortho===0)ortho=Math.abs(bx-ax)*.15;
       }
-      const score=primary+ortho*3;
+      const score=primary+ortho*3+longe;
       if(score<bestScore){bestScore=score;best=el}
     }
     if(best){focusEl(best);return true}

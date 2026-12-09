@@ -93,6 +93,7 @@ jobs:
           node test/test-conta-catalogo.js
           node test/test-minha-lista.js
           node test/test-defeitos-tela.js
+          node test/test-jogo-controle.js
 
       - name: Gerar instalador e portátil
         run: npm run dist
