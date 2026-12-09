@@ -14,7 +14,7 @@ module.exports=function base({saida,so}){
     async T(nome,f,lugar){
       let relogio;
       try{await Promise.race([f(),new Promise((_,nao)=>{relogio=setTimeout(()=>nao(new Error('passou de 2,5 minutos')),150000)})]);anota(nome,'passou',null,lugar);return true}
-      catch(e){anota(nome,'falhou',e,lugar);try{await t.p.foto(path.join(saida,'falhas',grupo+'-'+t.resultado.length+'.png'))}catch{}try{await limpa()}catch{}return false}finally{clearTimeout(relogio)}
+      catch(e){anota(nome,'falhou',e,lugar);try{await t.p.foto(path.join(saida,'falhas',grupo+'-'+t.resultado.length+'.png'))}catch{}try{await t.A.ctl('/semcaixas');await limpa()}catch{}return false}finally{clearTimeout(relogio)}
     },
     fora:(nome,por,lugar)=>anota(nome,'não deu para testar aqui',por,lugar),
     vis:s=>`(()=>{const e=document.querySelector(${J(s)});return Boolean(e&&e.checkVisibility())})()`,

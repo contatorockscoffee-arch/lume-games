@@ -17,7 +17,7 @@ const CHAVES="Object.fromEntries(Array.from({length:localStorage.length},(_,i)=>
     p=await A.abre(antigo);await p.ate("document.readyState==='complete'&&Boolean(window.lumeNav)&&document.body.classList.contains('gate-on')",60000,'a tela de entrada antiga');await dorme(1500);
     await p.js(`(()=>{document.querySelector('[data-gate-tab="login"]')?.click();for(const [s,v] of [['#gateEmail','dono@teste.invalid'],['#gatePassword',${JSON.stringify(A.SENHA)}]]){const e=document.querySelector(s);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}document.querySelector('#gateSubmit').click()})()`);
     await p.ate("!document.body.classList.contains('gate-on')",15000,'entrar na conta no antigo');await pronto();
-    await A.ctl('/caixa',A.baixados);
+    await A.ctl('/caixa',A.baixados);await p.js("document.querySelector('#chooseDownloadFolder').click()");await p.ate('Boolean(preferences.downloadDirectory)',8000,'escolher a pasta no antigo');
     await p.js("(()=>{const i=state.items.filter(i=>/^AA Jogo/.test(i.title)).slice(0,3);document.querySelector('#searchInput').value='AA Jogo';document.querySelector('#searchInput').dispatchEvent(new Event('input',{bubbles:true}));return i.length})()");await dorme(900);
     await p.js("for(const b of [...document.querySelectorAll('#grid .favorite-toggle')].slice(0,3))b.click();0");await dorme(400);
     await p.js("void (()=>{const i=state.items.find(i=>i.id==='real::pequeno');downloadDesktop(i,i.files[0])})()");

@@ -42,7 +42,7 @@
       setTimeout(()=>q('#rulesAccept')?.focus(),50);
       return false;
     }
-    box.hidden=true;showLayout(true);paintLimits();return true;
+    box.hidden=true;q('#communityRulesOpen').textContent='Regras';showLayout(true);paintLimits();return true;
   }
   async function renderRules(){
     const box=q('#communityRules');
