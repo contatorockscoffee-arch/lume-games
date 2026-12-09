@@ -143,7 +143,7 @@ void        lume_dl_remove(int game);
 int         lume_find_game_by_url(const char* pkgUrl);
 const char* lume_game_title(int index);
 const char* lume_game_orig(int index);             // 2.6.3: o nome como veio na lista (title já é o nome do jogo limpo)
-bool        lume_game_is_ps4(int index);           // 2.6.3: jogo de PS4 (PKG), não PS1/PS2/PSP, homebrew nem ROM
+int         lume_game_is_ps4(int index);           // 2.6.3: jogo de PS4 (PKG), não PS1/PS2/PSP, homebrew nem ROM
 const char* lume_game_title_id(int index);
 const char* lume_game_pkg_url(int index);
 

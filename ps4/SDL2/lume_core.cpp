@@ -255,7 +255,7 @@ static bool actMenu = false; static int actSel = 0, actGame = -1, actOpts[12], n
 // Grade: colunas e medidas mudam com "Tamanho dos ícones" (applyGrid). A conta parte das margens, então nada encosta na borda em 4:3.
 static bool estreita(); static int MX();
 static int GX = 152, CW = 186, CH = 248, COLS = 8, ROWS = 2;
-static const int GY = 306, GRADE_FIM = 922, GAPX = 26, GAPY = 24, NOME_H = 44;   // NOME_H: nome embaixo da capa
+static const int GY = 280, GRADE_FIM = 950, GAPX = 26, GAPY = 24, NOME_H = 44;   // NOME_H: nome embaixo da capa
 static void applyGrid() {
     int v = settingVal("grid"); COLS = (estreita() ? 6 : 10) - v;   /* 2.6.3: 8 -> 10 na tela larga */ GX = MX() + 56;
     CW = (SW - MX() - GX - (COLS - 1) * GAPX) / COLS; CH = CW * 4 / 3; ROWS = imax(1, (GRADE_FIM - GY + GAPY) / (CH + NOME_H + GAPY)); dirty = true;
@@ -1591,7 +1591,7 @@ static int capasNaTela(int* out, int cap) {        // só os jogos da aba; a de 
 }
 static int capasDaFila(int* out, int cap) {        // linhas da aba Downloads que estão à vista
     int n = 0; if (tab != TAB_DOWNLOADS) return 0; int ord[256], m = dlOrder(ord);
-    for (int k = 0; k < m && n < cap; k++) { int y = dlTopo(ord, k) - (int)rolaDlAlvo; if (y > -2 * DL_H && y < 984 - DL_Y0 + DL_H) out[n++] = queue[ord[k]].game; }
+    for (int k = 0; k < m && n < cap; k++) { int y = dlTopo(ord, k) - (int)rolaDlAlvo; if (y > -2 * DL_H && y < 1012 - DL_Y0 + DL_H) out[n++] = queue[ord[k]].game; }
     return n;
 }
 static bool capaQuer(int i) {
@@ -1784,7 +1784,7 @@ int lume_find_game_by_url(const char* url) {
 }
 const char* lume_game_title(int i) { return (i >= 0 && i < nGames) ? games[i].title : ""; }
 const char* lume_game_orig(int i) { return (i >= 0 && i < nGames) ? (games[i].orig && *games[i].orig ? games[i].orig : games[i].title) : ""; }
-bool lume_game_is_ps4(int i) { return i >= 0 && i < nGames && games[i].plat == PL_PS4; }
+int lume_game_is_ps4(int i) { return i >= 0 && i < nGames && games[i].plat == PL_PS4; }
 const char* lume_game_title_id(int i) { return (i >= 0 && i < nGames && games[i].titleId) ? games[i].titleId : ""; }
 const char* lume_game_pkg_url(int i) { return (i >= 0 && i < nGames && games[i].sourceUrl) ? games[i].sourceUrl : ""; }
 

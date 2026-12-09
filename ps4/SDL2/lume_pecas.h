@@ -4,9 +4,9 @@
 
 // ---------------------------------------------------------------- medidas
 static bool estreita() { return SW < 1700; }                       // 4:3 (1440x1080)
-static int MX() { return estreita() ? 72 : 64; }                   // margem dos lados (2.6.3: 96 -> 64 na tela larga, para aproveitar a TV)
+static int MX() { return estreita() ? 72 : 40; }                   // margem dos lados (2.6.3: 96 -> 40 na tela larga, para aproveitar a TV)
 static int LARG() { return SW - 2 * MX(); }
-static const int DICA_CY = 1022, CORPO_Y = 250, CORPO_FIM = 968;   // o corpo da tela nunca passa daqui: embaixo ficam as dicas e os avisos
+static const int DICA_CY = 1036, CORPO_Y = 224, CORPO_FIM = 990;   // 2.6.3: tudo 26 px mais para cima e 14 a 28 mais para baixo (até a borda segura de 20 px); o corpo nunca passa daqui: embaixo ficam as dicas e os avisos
 
 // ---------------------------------------------------------------- ícones (traços numa grade de 24, pintados uma vez por tamanho)
 enum { IC_X, IC_BOLA, IC_QUADRADO, IC_TRIANGULO, IC_PLAY, IC_SALVAR, IC_CARREGAR, IC_CONTROLE, IC_TELA, IC_LINHAS, IC_REINICIAR, IC_SAIR, IC_DISCO, IC_GENTE, IC_CONTADOR,
