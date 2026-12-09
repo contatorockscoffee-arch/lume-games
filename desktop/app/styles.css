@@ -263,10 +263,12 @@ body.rail-on :is(#library,#contentPage,#retroPage){padding-left:calc(var(--marge
 .capa .estrela svg{width:18px;height:18px;fill:currentColor}
 .mira{position:absolute;left:50%;top:-9px;width:calc(var(--c)*.75 + 18px);height:calc(var(--c) + 18px);margin-left:calc(var(--c)*-.375 - 9px);border-radius:26px;pointer-events:none;z-index:200;will-change:transform,opacity}
 .mira::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 80px 4px var(--brasa-brilho)}
-.mira i,.mira u{position:absolute;inset:0;border-radius:inherit;border:4px solid var(--luz)}
-.mira u{border-color:var(--texto);opacity:0;-webkit-mask:linear-gradient(115deg,transparent 35%,#000 50%,transparent 65%) 0 0/300% 100% no-repeat}
-.mira.brilha u{animation:reflexo 620ms ease-out}
-@keyframes reflexo{0%{opacity:1;-webkit-mask-position:100% 0}80%{opacity:1}100%{opacity:0;-webkit-mask-position:0 0}}
+.mira i{position:absolute;inset:0;border-radius:inherit;border:4px solid var(--luz)}
+/* reflexo que corre na borda de cima e na de baixo; sem máscara, que travava o primeiro movimento */
+.mira u::before,.mira u::after{content:"";position:absolute;top:0;left:26px;width:40%;height:4px;background:linear-gradient(90deg,transparent,var(--texto),transparent);opacity:0}
+.mira u::after{top:auto;bottom:0}
+.mira.brilha u::before,.mira.brilha u::after{animation:reflexo 620ms ease-out}
+@keyframes reflexo{from{opacity:0;transform:none}45%{opacity:1}to{opacity:0;transform:translateX(110%)}}
 .estante:not(:focus) .mira i{border-color:var(--apoio)}
 .ficha{position:relative;text-align:center;padding:0 var(--margem)}
 .ficha h2{margin:0;font-weight:300;font-size:clamp(34px,calc(var(--c)*.12),58px);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
