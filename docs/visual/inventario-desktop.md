@@ -4,6 +4,11 @@ Base: leitura do código. **O app não foi aberto**; o que é dedução está ma
 Não foram abertos: `catalogs/`, `archive-roms.json`, `retro/db`, `lume-catalogs/`, `default-sources.js` nem dados do usuário.
 Os anexos A a E (ids, ids criados por JS, data-*, CSS repetido, IPC) foram gerados por script e dão arquivo:linha de cada controle.
 
+## Como ler as marcas
+
+`[x]` quer dizer que a função existe no visual novo, no lugar dito em "Agora". Se ela foi experimentada, e com que resultado, está em [teste-desktop.md](teste-desktop.md).
+Os endereços de arquivo e linha são do código antigo.
+
 ## 0. Defeitos que já existem (não atribuir à reforma)
 
 1. **Baixar no PC pelo painel do jogo parece quebrado na 2.9.12 publicada.** `catalog-tools.js:134` chama `refreshDownloadOption`, que não é definida em nenhum .js de `desktop/` (conferido também na tag `desktop-v2.9.12` e em `origin/main`). Entrou no commit 2c4b71b. Todo caminho por `downloadDesktop` lança ReferenceError depois que o painel fecha: "Baixar no PC", linhas de arquivo, opções do grupo, "Baixar novamente", retomada. A fila por seleção (quadradinho + "Baixar selecionados") não passa por ali. Os testes do CI só leem esse trecho como texto, por isso não pegam.
@@ -54,119 +59,119 @@ Os anexos A a E (ids, ids criados por JS, data-*, CSS repetido, IPC) foram gerad
 A troca de tela é por `hidden` + `body[data-view]` (nav.js:9-22). Marcar cada caixa ao conferir a reforma.
 
 ### 2.1 Login obrigatório `#loginGate` (index.html:15-37; shell.js:320-375)
-- [ ] Abre sozinho sem conta: `body.gate-on`, todo o resto fica `inert` (menos `#osk`, `#toast`).
-- [ ] `#gateLoading`; abas `[data-gate-tab=login|register]`; `#gateEmail`, `#gatePassword`, `#gatePassword2` (só em criar conta); `#gateSubmit` "Entrar"/"Criar conta"; `#gateMessage` (validação, sem conexão).
-- [ ] Sucesso: aviso e Loja.
+- [x] Abre sozinho sem conta: `body.gate-on`, todo o resto fica `inert` (menos `#osk`, `#toast`). **Agora:** Tela de entrada, sozinha sem conta.
+- [x] `#gateLoading`; abas `[data-gate-tab=login|register]`; `#gateEmail`, `#gatePassword`, `#gatePassword2` (só em criar conta); `#gateSubmit` "Entrar"/"Criar conta"; `#gateMessage` (validação, sem conexão). **Agora:** Tela de entrada.
+- [x] Sucesso: aviso e Loja. **Agora:** Abre em Jogos (antes, Loja).
 
 ### 2.2 Cabeçalho `.topbar` (41-70; nav.js:78-84)
-- [ ] `.brand` → Loja; dicas `.shoulder` L1/R1.
-- [ ] Abas `.nav-link[data-view]`: Loja, Games, ROMs, Downloads (ponto `#downloadIndicator`), Emuladores, Comunidade (`#communityBadge`), Configurações, Administração (dono).
-- [ ] `#bigPictureBtn` (shell.js:426); `#updatePill` (só baixando/pronta; clique instala, shell.js:402); `#openFtp`, `#openChiaki` "Conectar PS4", `#openBartop` (estados `active`, `configured`; `.label-long/.label-short`); `#searchToggle`; `#accountChip` (avatar, ponto, `--ring`) → perfil.
+- [x] `.brand` → Loja; dicas `.shoulder` L1/R1. **Agora:** Alto da tela; a marca leva a Jogos (antes, Loja); L1/R1 aparecem no Big Picture.
+- [x] Abas `.nav-link[data-view]`: Loja, Games, ROMs, Downloads (ponto `#downloadIndicator`), Emuladores, Comunidade (`#communityBadge`), Configurações, Administração (dono). **Agora:** Jogos, Loja, Emuladores, Downloads, Comunidade, Ajustes, Administração. Games, ROMs e Favoritos ficam dentro de Jogos.
+- [x] `#bigPictureBtn` (shell.js:426); `#updatePill` (só baixando/pronta; clique instala, shell.js:402); `#openFtp`, `#openChiaki` "Conectar PS4", `#openBartop` (estados `active`, `configured`; `.label-long/.label-short`); `#searchToggle`; `#accountChip` (avatar, ponto, `--ring`) → perfil. **Agora:** Alto à direita; FTP, PS4 e Bartop dentro de Aparelhos.
 
 ### 2.3 Loja `#inicio` / `#library` (72-138)
-- [ ] `#searchInput` (90 ms, app.js:126), `#itemCount`, `#cardSize` 160-300 (app.js:7), `#catalogKicker`, `#catalogHeading`, `#catalogSummary`.
-- [ ] `#lojaSections [data-loja-store=pkg|compactados|roms]` com contagem; `#lojaCategorias [data-loja-section]` (Jogos, Homebrew e emuladores; some em ROMs); `#lojaConsoles [data-loja-console]` (some com menos de 2).
-- [ ] `#lojaSort`: A–Z, Z–A, Mais novos, Maior tamanho, Ordem da lista.
-- [ ] Seleção (queue-selection.js:28-36): `#selectVisible`, `#clearSelection`, `#queueSelected`, `#selectionCount`. `#adminCatalogoAbrir` (dono).
-- [ ] Card `.media-card[data-id]` (é `<button>`): `.card-cover`, `.card-type`, `.card-info`, `.card-opcoes`, `.favorite-toggle`, `.queue-select`, `.card-transfer`; estados `queue-selected`, `transfer-active`.
-- [ ] Páginas de 150: `#catalogPrevious`, `#catalogNext`, `#catalogPageLabel` (app.js:90). Trilho A–Z.
-- [ ] Vazios: `#noResults`, `#emptyState`.
-- [ ] Escondidos mas **lidos pelo código**: `#catalogOptions` com `#catalogPlatform`, `#catalogContent`, `#catalogTarget`, `#catalogCategory`, `#catalogOrder`, `#multipartOnly`.
+- [x] `#searchInput` (90 ms, app.js:126), `#itemCount`, `#cardSize` 160-300 (app.js:7), `#catalogKicker`, `#catalogHeading`, `#catalogSummary`. **Agora:** Loja; tamanho em Filtros.
+- [x] `#lojaSections [data-loja-store=pkg|compactados|roms]` com contagem; `#lojaCategorias [data-loja-section]` (Jogos, Homebrew e emuladores; some em ROMs); `#lojaConsoles [data-loja-console]` (some com menos de 2). **Agora:** Loja; categoria em Filtros.
+- [x] `#lojaSort`: A–Z, Z–A, Mais novos, Maior tamanho, Ordem da lista. **Agora:** Loja, Filtros.
+- [x] Seleção (queue-selection.js:28-36): `#selectVisible`, `#clearSelection`, `#queueSelected`, `#selectionCount`. `#adminCatalogoAbrir` (dono). **Agora:** Loja, Filtros, Selecionar vários; o botão de baixar aparece na Loja.
+- [x] Card `.media-card[data-id]` (é `<button>`): `.card-cover`, `.card-type`, `.card-info`, `.card-opcoes`, `.favorite-toggle`, `.queue-select`, `.card-transfer`; estados `queue-selected`, `transfer-active`. **Agora:** Loja; estrela na capa e botão direito ou Triângulo para as opções.
+- [x] Páginas de 150: `#catalogPrevious`, `#catalogNext`, `#catalogPageLabel` (app.js:90). Trilho A–Z. **Agora:** Loja, embaixo e à esquerda.
+- [x] Vazios: `#noResults`, `#emptyState`. **Agora:** Loja.
+- [x] Escondidos mas **lidos pelo código**: `#catalogOptions` com `#catalogPlatform`, `#catalogContent`, `#catalogTarget`, `#catalogCategory`, `#catalogOrder`, `#multipartOnly`. **Agora:** Conteúdo, sistema emulado e jogos em partes em Loja, Filtros; o campo Console continua escondido e é comandado pelos botões.
 
 ### 2.4 Detalhes `#detailsDialog` (app.js:175-189 + cadeia de `openDetails`)
-- [ ] Fundo, capa, rótulo, título, ficha `.loja-ficha` (Console, Versão, Região, Disco, Tamanho, Firmware mínimo, Lançamento, Código), descrição, `.loja-fonte`.
-- [ ] `[data-primary-download]` "Baixar no PC"; `[data-original]` "Visualizar original"; `[data-remove]` "Remover" (confirma); botões oficiais PSNES; "Buscar capa e dados" (dono → `#metadataDialog`); "Fonte da capa"; caixa `.extrair-opcao` (compactados-ui.js:16).
-- [ ] `.grupo-opcoes` "Opções de download (N)" (catalog-sources.js:445-468): nome, PC/Torrent; tipos base, patch, dlc por cor. `.files-list [data-file]`, até 60.
-- [ ] "Enviar ao PS4" (`[data-primary-send]`, `.send-mini`) existe e está **escondido de propósito** em shell.css:162.
+- [x] Fundo, capa, rótulo, título, ficha `.loja-ficha` (Console, Versão, Região, Disco, Tamanho, Firmware mínimo, Lançamento, Código), descrição, `.loja-fonte`. **Agora:** Loja, detalhes.
+- [x] `[data-primary-download]` "Baixar no PC"; `[data-original]` "Visualizar original"; `[data-remove]` "Remover" (confirma); botões oficiais PSNES; "Buscar capa e dados" (dono → `#metadataDialog`); "Fonte da capa"; caixa `.extrair-opcao` (compactados-ui.js:16). **Agora:** Loja, detalhes.
+- [x] `.grupo-opcoes` "Opções de download (N)" (catalog-sources.js:445-468): nome, PC/Torrent; tipos base, patch, dlc por cor. `.files-list [data-file]`, até 60. **Agora:** Loja, detalhes.
+- [x] "Enviar ao PS4" (`[data-primary-send]`, `.send-mini`) existe e está **escondido de propósito** em shell.css:162. **Agora:** Escondido de propósito, como antes; o envio fica em Downloads, Baixados.
 
 ### 2.5 Games e ROMs `#contentPage` (188-206; retro-ui.js:152-188)
-- [ ] `#contentSearch`, `#contentCount`, `#contentSort` (az/za/size), `#contentFilters [data-content-filter]`; em Games, `[data-content-favorites]` + `#favoriteCount`; em ROMs, um filtro por console.
-- [ ] `#contentEmpty`, "Nada encontrado com esse nome."; cards `.hb-card[data-hb-id]` e `.retro-card[data-retro-id]`.
-- [ ] `#retroDialog`, item baixado (retro-ui.js:197): `[data-send]` Enviar ao PS4 por FTP, `[data-folder]`, `[data-store]` Ver na Loja. ROM (retro-ui.js:384): `[data-play]` Jogar, `[data-folder]`, ficha, ajuda.
+- [x] `#contentSearch`, `#contentCount`, `#contentSort` (az/za/size), `#contentFilters [data-content-filter]`; em Games, `[data-content-favorites]` + `#favoriteCount`; em ROMs, um filtro por console. **Agora:** Jogos: Estante, Todos, Games, ROMs.
+- [x] `#contentEmpty`, "Nada encontrado com esse nome."; cards `.hb-card[data-hb-id]` e `.retro-card[data-retro-id]`. **Agora:** Jogos.
+- [x] `#retroDialog`, item baixado (retro-ui.js:197): `[data-send]` Enviar ao PS4 por FTP, `[data-folder]`, `[data-store]` Ver na Loja. ROM (retro-ui.js:384): `[data-play]` Jogar, `[data-folder]`, ficha, ajuda. **Agora:** Jogos, abrir o jogo.
 
 ### 2.6 Favoritos `#favoritesPage` (208-219; favorites.js:85)
-- [ ] Só se chega pelo filtro em Games. Grupos por plataforma, `#favoritesTotal`, `#favoritesEmpty`. O card é `<article>` sem foco; só a estrela recebe teclado/controle.
+- [x] Só se chega pelo filtro em Games. Grupos por plataforma, `#favoritesTotal`, `#favoritesEmpty`. O card é `<article>` sem foco; só a estrela recebe teclado/controle. **Agora:** Jogos, Favoritos; o cartão agora recebe foco.
 
 ### 2.7 Downloads `#downloadsPage` (403-445; downloads.js)
-- [ ] Abas `[data-download-tab=progress|library|history]` (180).
-- [ ] Torrents `#torrentQueueCards` (38-57): Erro, Extraindo, Extraído, Concluído, Pausado, Baixando, Aguardando peers; `data-torrent-action` pause/resume/open-extracted/remove; `#refreshTorrentQueue`, `#torrentQueueEmpty`.
-- [ ] Fila HTTP `#desktopQueueCards` (81-103): `data-queue-action` pause/resume/cancel/archive-login. Limites: 150 itens, 3 PKG, 20 ROM.
-- [ ] `#transferCard`: fase, barra, %, bytes, velocidade, tempo; `#pauseDownload`, `#cancelDownload`, `#downloadRecovery`, `#sendExtracted`.
-- [ ] Biblioteca `#downloadLibrary` (confere se o arquivo existe; "Baixar novamente", "Ver opções de download"); histórico `#downloadHistory`, `#downloadHistoryEmpty`; `#downloadsEmpty`.
+- [x] Abas `[data-download-tab=progress|library|history]` (180). **Agora:** Downloads: Em andamento, Baixados, Histórico.
+- [x] Torrents `#torrentQueueCards` (38-57): Erro, Extraindo, Extraído, Concluído, Pausado, Baixando, Aguardando peers; `data-torrent-action` pause/resume/open-extracted/remove; `#refreshTorrentQueue`, `#torrentQueueEmpty`. **Agora:** Downloads, Em andamento.
+- [x] Fila HTTP `#desktopQueueCards` (81-103): `data-queue-action` pause/resume/cancel/archive-login. Limites: 150 itens, 3 PKG, 20 ROM. **Agora:** Downloads, Em andamento.
+- [x] `#transferCard`: fase, barra, %, bytes, velocidade, tempo; `#pauseDownload`, `#cancelDownload`, `#downloadRecovery`, `#sendExtracted`. **Agora:** Virou linha em Downloads, Em andamento.
+- [x] Biblioteca `#downloadLibrary` (confere se o arquivo existe; "Baixar novamente", "Ver opções de download"); histórico `#downloadHistory`, `#downloadHistoryEmpty`; `#downloadsEmpty`. **Agora:** Downloads, Baixados e Histórico.
 
 ### 2.8 Emuladores `#retroPage` (140-186; retro-ui.js)
 `body.emu-mode` esconde cabeçalho e rodapé.
-- [ ] `#emuExit` (shell.js:280), `#retroHeading`, `#retroCount`; `#retroScan`, `#retroSources`, `#retroRefresh` ("Lendo pastas…"), `#retroOpenFolder`, `#retroPickRoot`, `#retroCredits`.
-- [ ] Nuvem `#cloudBar`: `#cloudDot` (busy/on/error), `#cloudTitle`, `#cloudStatusText`, `#cloudSyncNow`, `#cloudOpen`. Some em Big Picture e com console aberto.
-- [ ] `#emuFilters [data-console-filter]`, `#emuConsoles .console-card[data-console]` (cores inline `--c/--cg/--cs`, estado `empty`), `#retroEmpty`.
-- [ ] Console aberto `#emuConsoleView`: `#emuBack`, `#retroSearch`, `#emuConsoleFolder`, `#emuConsoleEmpty`, `#retroGrid`.
-- [ ] `#emuConsoleNote` (handlers 283-308): `[data-emu-open|pick|clear|site]`; `#emuReady` (PS3 `[data-ps3-fw]`, `[data-ps3-file]`, `#ps3Status`; PS2/Xbox `[data-bios-folder]`, `[data-guide]`, `[data-recheck]`); `#emuControls [data-ctl=auto|controle|teclado]`; aviso de BIOS.
-- [ ] `#scanDialog` (497-514; 323-373): `#scanChoose`, progresso + `#scanCancel`, `#scanResult`, `#scanSourceList` (`data-source-rescan|unknown|remove`, disco desligado). `#creditsDialog`.
+- [x] `#emuExit` (shell.js:280), `#retroHeading`, `#retroCount`; `#retroScan`, `#retroSources`, `#retroRefresh` ("Lendo pastas…"), `#retroOpenFolder`, `#retroPickRoot`, `#retroCredits`. **Agora:** Emuladores.
+- [x] Nuvem `#cloudBar`: `#cloudDot` (busy/on/error), `#cloudTitle`, `#cloudStatusText`, `#cloudSyncNow`, `#cloudOpen`. Some em Big Picture e com console aberto. **Agora:** Emuladores.
+- [x] `#emuFilters [data-console-filter]`, `#emuConsoles .console-card[data-console]` (cores inline `--c/--cg/--cs`, estado `empty`), `#retroEmpty`. **Agora:** Emuladores.
+- [x] Console aberto `#emuConsoleView`: `#emuBack`, `#retroSearch`, `#emuConsoleFolder`, `#emuConsoleEmpty`, `#retroGrid`. **Agora:** Emuladores, console.
+- [x] `#emuConsoleNote` (handlers 283-308): `[data-emu-open|pick|clear|site]`; `#emuReady` (PS3 `[data-ps3-fw]`, `[data-ps3-file]`, `#ps3Status`; PS2/Xbox `[data-bios-folder]`, `[data-guide]`, `[data-recheck]`); `#emuControls [data-ctl=auto|controle|teclado]`; aviso de BIOS. **Agora:** Emuladores, console.
+- [x] `#scanDialog` (497-514; 323-373): `#scanChoose`, progresso + `#scanCancel`, `#scanResult`, `#scanSourceList` (`data-source-rescan|unknown|remove`, disco desligado). `#creditsDialog`. **Agora:** Emuladores.
 
 ### 2.9 Janela do jogo (retro/player.html, player.css, player.js; aberta em retro.js:349, sempre tela cheia)
-- [ ] Dica `#hint` some em 5 s. `#toast` próprio, 2,2 s.
-- [ ] Menu `#menu`, página principal: Continuar, Salvar estado, Carregar estado, Vídeo, Botões do controle, Teclado, Reiniciar, Sair (`data-action`, player.js:250-268). Abrir pausa o jogo e grava a SRAM.
-- [ ] Espaços (220-248): 9, com data e miniatura; "vazio"; salvar substitui sem confirmar.
-- [ ] Vídeo (123-153): Tamanho da imagem (original, pixels inteiros, esticar), Suavização, Filtro (Nitidez 2x/4x, SABR, CRT…), Resolução interna (se o núcleo tiver), Abertura do console (PS1 com BIOS).
-- [ ] Botões (192-214): "Valer para" todos/este console, 12 funções com aviso de conflito, Inverter Cruz e Bola, Restaurar padrão.
-- [ ] Teclado (160-180): tabela, Trocar teclas (abre painel do EmulatorJS), Voltar às teclas padrão.
-- [ ] player.css:4 esconde a interface do EmulatorJS; player.css:32-33 + `fitGame` (82) controlam o encaixe do canvas. Não mexer sem testar jogo.
+- [x] Dica `#hint` some em 5 s. `#toast` próprio, 2,2 s. **Agora:** Janela do jogo.
+- [x] Menu `#menu`, página principal: Continuar, Salvar estado, Carregar estado, Vídeo, Botões do controle, Teclado, Reiniciar, Sair (`data-action`, player.js:250-268). Abrir pausa o jogo e grava a SRAM. **Agora:** Jogo: Esc, Home, Select+Start ou L3+R3.
+- [x] Espaços (220-248): 9, com data e miniatura; "vazio"; salvar substitui sem confirmar. **Agora:** Jogo, menu, Salvar e Carregar estado.
+- [x] Vídeo (123-153): Tamanho da imagem (original, pixels inteiros, esticar), Suavização, Filtro (Nitidez 2x/4x, SABR, CRT…), Resolução interna (se o núcleo tiver), Abertura do console (PS1 com BIOS). **Agora:** Jogo, menu, Vídeo.
+- [x] Botões (192-214): "Valer para" todos/este console, 12 funções com aviso de conflito, Inverter Cruz e Bola, Restaurar padrão. **Agora:** Jogo, menu, Botões do controle.
+- [x] Teclado (160-180): tabela, Trocar teclas (abre painel do EmulatorJS), Voltar às teclas padrão. **Agora:** Jogo, menu, Teclado.
+- [x] player.css:4 esconde a interface do EmulatorJS; player.css:32-33 + `fitGame` (82) controlam o encaixe do canvas. Não mexer sem testar jogo. **Agora:** Janela do jogo, sem mudança na regra.
 
 ### 2.10 Comunidade `#communityPage` (268-315; profile-ui.js:93-288; moderation-ui.js)
-- [ ] `#communityRulesOpen`, `#communityMod` + `#modBadge` (moderador), `#communityProfile`; `#communityNotice` (sem apelido).
-- [ ] Regras `#communityRules` + `#rulesAccept`; banido: o layout some.
-- [ ] Salas `#roomsOfficial`, `#roomsUser [data-room]`; criar sala `#roomCreateOpen/#roomCreateForm`; conversas `#communityConvList [data-user]`, `#communityUnread`.
-- [ ] Sala: `#roomDelete` (dono da sala), mensagens com `[data-react-open]`, `[data-report-room]`, `[data-del]`, `.react-chip`, selo MOD; `#roomForm/#roomInput` (500). As ferramentas da mensagem só aparecem com mouse em cima ou foco (styles.css:584).
-- [ ] Privada `#chatPanel`: `#chatBack`, `#chatReport`, `#chatBlock`, `[data-report-dm]`, `#chatInput` (1000).
-- [ ] `#emojiPicker` (posição inline, profile-ui.js:223); coluna `#roomHere`, `#communityUsers`.
-- [ ] Estados: sem conta, silenciado, bloqueado, servidor antigo. Consulta a cada 3 s, 8/60 s e 30 s.
-- [ ] A página não rola: `body[data-view="comunidade"]` tem altura travada (styles.css:659-671).
+- [x] `#communityRulesOpen`, `#communityMod` + `#modBadge` (moderador), `#communityProfile`; `#communityNotice` (sem apelido). **Agora:** Comunidade, no alto.
+- [x] Regras `#communityRules` + `#rulesAccept`; banido: o layout some. **Agora:** Comunidade.
+- [x] Salas `#roomsOfficial`, `#roomsUser [data-room]`; criar sala `#roomCreateOpen/#roomCreateForm`; conversas `#communityConvList [data-user]`, `#communityUnread`. **Agora:** Comunidade, à esquerda.
+- [x] Sala: `#roomDelete` (dono da sala), mensagens com `[data-react-open]`, `[data-report-room]`, `[data-del]`, `.react-chip`, selo MOD; `#roomForm/#roomInput` (500). As ferramentas da mensagem só aparecem com mouse em cima ou foco (styles.css:584). **Agora:** Comunidade, sala.
+- [x] Privada `#chatPanel`: `#chatBack`, `#chatReport`, `#chatBlock`, `[data-report-dm]`, `#chatInput` (1000). **Agora:** Comunidade, conversa privada.
+- [x] `#emojiPicker` (posição inline, profile-ui.js:223); coluna `#roomHere`, `#communityUsers`. **Agora:** Comunidade.
+- [x] Estados: sem conta, silenciado, bloqueado, servidor antigo. Consulta a cada 3 s, 8/60 s e 30 s. **Agora:** Comunidade.
+- [x] A página não rola: `body[data-view="comunidade"]` tem altura travada (styles.css:659-671). **Agora:** Comunidade.
 
 ### 2.11 Diálogos de conta e comunidade
-- [ ] `#profileDialog`: avatares, apelido, idade, favorito, cidade, bio + contador, cores, `#profileListed`, `#profileAccountId` + `#profileCopyId` (moderation-ui.js:162), `#profileAdminNote`, `#profileSave`; carregando trava os campos.
-- [ ] `#reportDialog`: motivos, `#reportNote`, `#reportSend`, `#reportStatus`.
-- [ ] `#modDialog`: abas `[data-mod-tab=reports|users]`, `#modShowAll`, `#modUserSearch`, `data-mod-del|resolve|unlist|ban|mute`; motivos por `prompt()` (moderation-ui.js:152, 159).
-- [ ] `#cloudDialog`: `#cloudSyncDialog`, `#cloudLogout` e `#cloudApproveForm/#cloudCode`, **único lugar para ligar um PS4 por código**.
+- [x] `#profileDialog`: avatares, apelido, idade, favorito, cidade, bio + contador, cores, `#profileListed`, `#profileAccountId` + `#profileCopyId` (moderation-ui.js:162), `#profileAdminNote`, `#profileSave`; carregando trava os campos. **Agora:** Avatar, no alto à direita.
+- [x] `#reportDialog`: motivos, `#reportNote`, `#reportSend`, `#reportStatus`. **Agora:** Comunidade, mensagem.
+- [x] `#modDialog`: abas `[data-mod-tab=reports|users]`, `#modShowAll`, `#modUserSearch`, `data-mod-del|resolve|unlist|ban|mute`; motivos por `prompt()` (moderation-ui.js:152, 159). **Agora:** Comunidade, Moderação.
+- [x] `#cloudDialog`: `#cloudSyncDialog`, `#cloudLogout` e `#cloudApproveForm/#cloudCode`, **único lugar para ligar um PS4 por código**. **Agora:** Ajustes, Conta Lume; também Aparelhos, Conectar por código.
 
 ### 2.12 FTP `#ftpPage` (221-264; ftp-page.js)
-- [ ] Conexão `#ftpmHost/#ftpmPort/#ftpmUser/#ftpmPassword/#ftpmConnect`; `#ftpmStatus[data-state]` ok/busy/erro.
-- [ ] Dois painéis: atalhos, caminho, `[data-up]`, `[data-refresh]`, ordenar `[data-sort]`, duplo clique, arrastar entre painéis e do Explorer; vazio, carregando, erro.
-- [ ] `[data-do]`: upload, local-mkdir, local-rename, local-trash, local-open, download, remote-mkdir, remote-rename, remote-delete (`prompt`/`confirm` nas linhas 230-246).
-- [ ] Fila `#ftpQueueList [data-cancel]`, `#ftpOverwrite`, `#ftpCancelAll`, `#ftpClearDone`, `#ftpQueueSummary`.
+- [x] Conexão `#ftpmHost/#ftpmPort/#ftpmUser/#ftpmPassword/#ftpmConnect`; `#ftpmStatus[data-state]` ok/busy/erro. **Agora:** Aparelhos, FTP do PS4.
+- [x] Dois painéis: atalhos, caminho, `[data-up]`, `[data-refresh]`, ordenar `[data-sort]`, duplo clique, arrastar entre painéis e do Explorer; vazio, carregando, erro. **Agora:** Aparelhos, FTP do PS4.
+- [x] `[data-do]`: upload, local-mkdir, local-rename, local-trash, local-open, download, remote-mkdir, remote-rename, remote-delete (`prompt`/`confirm` nas linhas 230-246). **Agora:** Aparelhos, FTP do PS4; "Mover" é novo aqui.
+- [x] Fila `#ftpQueueList [data-cancel]`, `#ftpOverwrite`, `#ftpCancelAll`, `#ftpClearDone`, `#ftpQueueSummary`. **Agora:** Downloads, Em andamento; "Substituir" no FTP.
 
 ### 2.13 Conectar PS4 `#rpPage` (317-332; rp-page.js)
-- [ ] `#rpHost`, `#rpSearch`, `#rpStatus`; cards com `data-rp` stream/wake/setup/setup-any; estados Ligado, Em repouso, Não encontrado, Respondeu; lista vazia; `#rpLicense`.
-- [ ] Sessão: `#rpFocus`, `#rpFull`, `#rpStop`; `body.rp-full`. **`#rpStage` só marca o lugar de uma janela nativa** posicionada em pixels físicos (59-68): nada em HTML aparece por cima dela.
+- [x] `#rpHost`, `#rpSearch`, `#rpStatus`; cards com `data-rp` stream/wake/setup/setup-any; estados Ligado, Em repouso, Não encontrado, Respondeu; lista vazia; `#rpLicense`. **Agora:** Aparelhos, Conectar PS4.
+- [x] Sessão: `#rpFocus`, `#rpFull`, `#rpStop`; `body.rp-full`. **`#rpStage` só marca o lugar de uma janela nativa** posicionada em pixels físicos (59-68): nada em HTML aparece por cima dela. **Agora:** Aparelhos, Conectar PS4; a imagem some enquanto há uma pergunta aberta.
 
 ### 2.14 Conectar Bartop `#btPage` (334-348; bartop-page.js)
-- [ ] `#btHost`, `#btProcurar`, `#btStatus`, `#btLista [data-bt]` (Conectar, Autorizar este computador); código `#btCodigo`; sessão `#btMudo`, `#btCheia`, `#btParar`, canvas `#btTela`, mensagens `#btMsg/#btTexto`; reconecta por 40 s; sair da aba encerra.
+- [x] `#btHost`, `#btProcurar`, `#btStatus`, `#btLista [data-bt]` (Conectar, Autorizar este computador); código `#btCodigo`; sessão `#btMudo`, `#btCheia`, `#btParar`, canvas `#btTela`, mensagens `#btMsg/#btTexto`; reconecta por 40 s; sair da aba encerra. **Agora:** Aparelhos, Conectar Bartop.
 
 ### 2.15 Configurações `#settingsPage` (351-401 + conteúdo movido de 689-744)
-- [ ] Big Picture: `#bpToggle`, `#bpAlways`, `#bpOnPad`.
-- [ ] Conta: `#accountEmail`, `#accountLogout`, `#accountRefreshDevices`, `#accountDevices [data-revoke]`, `#accountStatus`.
-- [ ] Atualizações: `#updateCurrent`, `#updateMode`, `#updateStatus`, barra, `#updateCheckNow`, `#updateInstallNow`.
-- [ ] Downloads: `#chooseDownloadFolder`, `#clearDownloadFolder`, `#downloadFolderPath`, `#autoExtract`.
-- [ ] Internet Archive: `#archiveLogin`, `#archiveLogout`, `#archiveAuthStatus`.
-- [ ] Capas (maior parte só dono): `#gamesKey`, `#coverStats`, `#bulkMetadata`, `#stopCovers`, `#exportCatalog`, `#settingsStatus`, `#lojaCoverRun`, `#lojaCoverReport`, `#lojaOwnerOpen`, `#lojaInfoRun`, `#lojaInfoFolder`, `#catalogValidationRun`, `#catalogValidationOpen`.
-- [ ] Emuladores `#emuSettings` (settings-extra.js): `[data-emuset-ctl]`, `#emuSetButtons` (`[data-btn-scope|func|act]`), `#emuSetRoot`, `[data-emuset=open-root|pick-root|open-emu|bios]`, `[data-emuset-scale]`, `[data-emuset-intro]`, duas listas `<details>`.
-- [ ] Ajuda de controle e teclado.
-- [ ] Escondido e exigido pelo código: Fontes (`#sourceList`, `#addSource`, `#syncDefaultSources`, `#exportPs4Catalog`, `#sourceStatus`, `#sourceCount`).
+- [x] Big Picture: `#bpToggle`, `#bpAlways`, `#bpOnPad`. **Agora:** Ajustes, Big Picture.
+- [x] Conta: `#accountEmail`, `#accountLogout`, `#accountRefreshDevices`, `#accountDevices [data-revoke]`, `#accountStatus`. **Agora:** Ajustes, Conta Lume.
+- [x] Atualizações: `#updateCurrent`, `#updateMode`, `#updateStatus`, barra, `#updateCheckNow`, `#updateInstallNow`. **Agora:** Ajustes, Atualizações.
+- [x] Downloads: `#chooseDownloadFolder`, `#clearDownloadFolder`, `#downloadFolderPath`, `#autoExtract`. **Agora:** Ajustes, Downloads.
+- [x] Internet Archive: `#archiveLogin`, `#archiveLogout`, `#archiveAuthStatus`. **Agora:** Ajustes, Internet Archive.
+- [x] Capas (maior parte só dono): `#gamesKey`, `#coverStats`, `#bulkMetadata`, `#stopCovers`, `#exportCatalog`, `#settingsStatus`, `#lojaCoverRun`, `#lojaCoverReport`, `#lojaOwnerOpen`, `#lojaInfoRun`, `#lojaInfoFolder`, `#catalogValidationRun`, `#catalogValidationOpen`. **Agora:** Ajustes, Catálogo e capas.
+- [x] Emuladores `#emuSettings` (settings-extra.js): `[data-emuset-ctl]`, `#emuSetButtons` (`[data-btn-scope|func|act]`), `#emuSetRoot`, `[data-emuset=open-root|pick-root|open-emu|bios]`, `[data-emuset-scale]`, `[data-emuset-intro]`, duas listas `<details>`. **Agora:** Ajustes, Emuladores.
+- [x] Ajuda de controle e teclado. **Agora:** Ajustes, Controle e teclado.
+- [x] Escondido e exigido pelo código: Fontes (`#sourceList`, `#addSource`, `#syncDefaultSources`, `#exportPs4Catalog`, `#sourceStatus`, `#sourceCount`). **Agora:** Continuam escondidas, lidas pelo código.
 
 ### 2.16 Administração `#adminPage` (só dono; admin-ui.js:486-597)
 Quem não é dono recebe aviso e volta para a Loja.
-- [ ] Menus: Planilha (`#admDestino`, `#admModo`, `#admImportar`, `#admExportar`, `#admExportarLoja`, `#admTrazerLoja`); Varredura (`#admEscopo`, `#admSoIncompletos`, `#admVarrer`); Capas (`#admCapasAuto`, `#admFontesCapa`); Mais (`#admHistorico`, `#admRecarregar`, `#admZerar`, confirma duas vezes); `#admParar`, `#admPublicar` (confirma com resumo).
-- [ ] Filtros `#admBusca`, `#admConsole`, `#admTipo`, `#admLimpar`, `#admLojas`, `#admSituacoes`; `#admGrupoBar/#admGrupoSair`.
-- [ ] Seleção `#admSelBar`: `#admSelTodos`, `#admJuntar`, `#admTipoSel`, `#admRemoverSel`, `#admSelLimpar`.
-- [ ] Tabela: ordenar `#admCab [data-ord]`, `#admTodos`, linhas `data-a` capa/editar/varrer/separar/remover/grupo, `.adm-loja`, `.adm-tipo`; `#admMais` + rolagem infinita; `#admMsg`, `#admResumo`.
-- [ ] Diálogos Editar link (322), Capa (373), Juntar em um card (450).
+- [x] Menus: Planilha (`#admDestino`, `#admModo`, `#admImportar`, `#admExportar`, `#admExportarLoja`, `#admTrazerLoja`); Varredura (`#admEscopo`, `#admSoIncompletos`, `#admVarrer`); Capas (`#admCapasAuto`, `#admFontesCapa`); Mais (`#admHistorico`, `#admRecarregar`, `#admZerar`, confirma duas vezes); `#admParar`, `#admPublicar` (confirma com resumo). **Agora:** Administração.
+- [x] Filtros `#admBusca`, `#admConsole`, `#admTipo`, `#admLimpar`, `#admLojas`, `#admSituacoes`; `#admGrupoBar/#admGrupoSair`. **Agora:** Administração.
+- [x] Seleção `#admSelBar`: `#admSelTodos`, `#admJuntar`, `#admTipoSel`, `#admRemoverSel`, `#admSelLimpar`. **Agora:** Administração.
+- [x] Tabela: ordenar `#admCab [data-ord]`, `#admTodos`, linhas `data-a` capa/editar/varrer/separar/remover/grupo, `.adm-loja`, `.adm-tipo`; `#admMais` + rolagem infinita; `#admMsg`, `#admResumo`. **Agora:** Administração; ordenar aparece também em janela estreita.
+- [x] Diálogos Editar link (322), Capa (373), Juntar em um card (450). **Agora:** Administração.
 
 ### 2.17 Capas do dono (owner-capas.js)
-- [ ] `#ownerCapasDialog` (163): `#ocOrigens`, `#ocEstado`, `#ocBusca`, `#ocAutoAll`, `#ocStop`, `#ocExpDesktop`, `#ocExpPs4`, `#ocPasta`, `#ocLista [data-a]`, `#ocPrev/#ocNext`.
-- [ ] `#ownerPickDialog` (124): `#ocQuery`, `#ocBuscar`, `#ocTipos`, `#ocGrade`, `#ocPc`, `#ocLink`, `#ocUsarLink`, `#ocGerar`, `#ocRemover`. `#metadataDialog`: `#gameQuery`, `#metadataResults`.
+- [x] `#ownerCapasDialog` (163): `#ocOrigens`, `#ocEstado`, `#ocBusca`, `#ocAutoAll`, `#ocStop`, `#ocExpDesktop`, `#ocExpPs4`, `#ocPasta`, `#ocLista [data-a]`, `#ocPrev/#ocNext`. **Agora:** Ajustes, Catálogo e capas, Abrir Capas.
+- [x] `#ownerPickDialog` (124): `#ocQuery`, `#ocBuscar`, `#ocTipos`, `#ocGrade`, `#ocPc`, `#ocLink`, `#ocUsarLink`, `#ocGerar`, `#ocRemover`. `#metadataDialog`: `#gameQuery`, `#metadataResults`. **Agora:** Ajustes, Catálogo e capas, Abrir Capas, Escolher.
 
 ### 2.18 Outras sobreposições
-- [ ] `#toast` (2,6 s, app.js:100; o 2º argumento "erro" é ignorado: não há visual de erro), `#bpHints`, `#osk`, rodapé, janela de login do Internet Archive (main.js:244), firmware PS3 (retro.js:504).
-- [ ] Caixas nativas `confirm/prompt`: admin-ui 185, 273, 291, 292, 308, 312, 403, 541, 560; app 188; cloud-ui 186; downloads 208; ftp-page 230, 234, 238, 246; moderation-ui 152, 159; profile-ui 239, 243, 258; shell 399. **Sem uso por controle.**
+- [x] `#toast` (2,6 s, app.js:100; o 2º argumento "erro" é ignorado: não há visual de erro), `#bpHints`, `#osk`, rodapé, janela de login do Internet Archive (main.js:244), firmware PS3 (retro.js:504). **Agora:** Todas as telas; o aviso tem cor de erro e fica por cima das janelas.
+- [x] Caixas nativas `confirm/prompt`: admin-ui 185, 273, 291, 292, 308, 312, 403, 541, 560; app 188; cloud-ui 186; downloads 208; ftp-page 230, 234, 238, 246; moderation-ui 152, 159; profile-ui 239, 243, 258; shell 399. **Sem uso por controle.** **Agora:** Janela do próprio Lume no lugar das caixas do Windows, com controle.
 
 **Permissões:** dono = `body.owner-on` + `.owner-only` (owner-capas.js:208; styles.css:741). Moderador = `account.admin` do servidor.
 
