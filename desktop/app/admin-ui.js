@@ -465,7 +465,7 @@
     $('#admJuntarNomes',juntarDlg).innerHTML=[...new Set(itens.map(it=>it.nome))].map(n=>'<option value="'+esc(n)+'">').join('');
     $('#admJuntarLink',juntarDlg).value='';
     $('#admJuntarCapas',juntarDlg).innerHTML=capas.map((c,i)=>'<button type="button" class="oc-card focusable'+(c===principal.capa||(!principal.capa&&!i)?' adm-escolhida':'')+'" data-c="'+esc(c)+'"><img loading="lazy" src="'+esc(capaLocal(O.capaCompleta(c)))+'" alt=""><span>'+esc(itens.find(it=>it.capa===c)?.nome||'')+'</span></button>').join('')
-      +'<button type="button" class="oc-card focusable'+(capas.length?'':' adm-escolhida')+'" data-c=""><div class="oc-thumb oc-thumb-vazio">sem capa</div><span>Sem foto</span></button>';
+      +'<button type="button" class="oc-card focusable'+(capas.length?'':' adm-escolhida')+'" data-c="" data-sem-centro><div class="oc-thumb oc-thumb-vazio">sem capa</div><span>Sem foto</span></button>';
     juntarDlg.onclose=()=>{
       if(juntarDlg.returnValue!=='ok')return;
       const link=$('#admJuntarLink',juntarDlg).value.trim();

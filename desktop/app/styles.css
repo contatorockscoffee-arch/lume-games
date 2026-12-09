@@ -6,7 +6,8 @@ body:not(.owner-on) .owner-only{display:none!important}
 html{scrollbar-gutter:stable;background:var(--carvao);scrollbar-color:var(--linha) transparent}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;color:var(--texto);font:400 16px/1.45 var(--letra);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
+/* altura de linha em número par: a letra fica no meio exato do botão */
+button,summary{cursor:pointer;line-height:round(1.45em,2px)}
 button:disabled{opacity:.5;cursor:not-allowed}
 h1,h2,h3,h4{line-height:1.2;font-weight:500}
 b,strong{font-weight:500}
@@ -86,7 +87,7 @@ body:not(.abrindo) .abertura .cena{visibility:hidden}
 #downloadIndicator{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:currentColor;vertical-align:middle}
 .shoulder{display:none}
 .nav-badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:var(--r-pilula);background:var(--brasa);color:var(--sobre-brasa);font-size:12px;font-weight:500;line-height:1;vertical-align:middle}
-.nav-link.active .nav-badge{background:var(--sobre-brasa);color:var(--brasa)}
+:is(.nav-link.active,.primary-button) .nav-badge{background:var(--sobre-brasa);color:var(--brasa)}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
 .icon-button,.bp-button,.aparelhos-botao,.update-pill{height:42px;border:0;border-radius:var(--r-pilula);background:var(--chapa);color:var(--texto);display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform var(--t-foco) var(--sai)}
 .icon-button{width:42px;padding:0}
@@ -688,6 +689,7 @@ body[data-view="comunidade"]>footer{display:none}
 .oc-card{display:grid;gap:6px;align-content:start;padding:6px;border:0;border-radius:var(--r-capa);background:var(--chapa2);text-align:left}
 .oc-card :is(img,.oc-thumb){width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:var(--linha)}
 .oc-card span{color:var(--apoio);font-size:13px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.oc-dialog .item-count:only-child{grid-column:1/-1}
 .oc-card.adm-escolhida{box-shadow:0 0 0 3px var(--brasa)}
 .adm-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}.adm-form :is(input,select){width:100%}
 .adm-shell{display:flex;flex-direction:column;gap:12px}.adm-shell>*{margin:0}

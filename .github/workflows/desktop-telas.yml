@@ -1,0 +1,51 @@
+# Testa o visual e as funções do Lume desktop no app de verdade, com dados inventados. Não gera instalador e não publica nada.
+# Roda sozinho a cada envio para o branch reforma-desktop, ou em Actions > "Desktop - testar telas" > Run workflow.
+name: Desktop - testar telas
+on:
+  workflow_dispatch:
+  push:
+    branches: [reforma-desktop]
+    paths: ['desktop/**', 'cloud/**', 'docs/visual/conferir-centro.js', '.github/workflows/desktop-telas.yml', '.github/workflows/desktop.yml']
+concurrency: { group: 'desktop-telas-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  funcoes:
+    name: Funções no app de verdade
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Testes do workflow de publicação
+        run: |
+          # a mesma lista do desktop.yml, para não haver duas
+          for t in $(grep -o "node test/[a-zA-Z0-9._/-]*js" ../.github/workflows/desktop.yml | cut -c6-); do echo "== $t"; node "$t" || exit 1; done
+      - name: 7-Zip no lugar do kit
+        run: mkdir -p vendor/7zip-full && cp "/c/Program Files/7-Zip/"7z.* vendor/7zip-full/
+      - name: Função por função
+        run: node test/real/funcoes.js "$RUNNER_TEMP/real"
+      - name: Resumo
+        if: always()
+        run: cat "$RUNNER_TEMP/real/resultado.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: funcoes, path: '${{ runner.temp }}/real', retention-days: 7, if-no-files-found: ignore }
+  telas:
+    name: Telas ${{ matrix.tamanho }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { tamanho: ['960x640', '1366x768', '1440x900', '1920x1080', bp] } }
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Nada por cima, cortado ou fora do centro
+        env: { TAM: '${{ matrix.tamanho }}' }
+        run: node test/tela/conferir.js "$RUNNER_TEMP/telas"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'telas-${{ matrix.tamanho }}', path: '${{ runner.temp }}/telas', retention-days: 7, if-no-files-found: ignore }

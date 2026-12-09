@@ -26,7 +26,7 @@ async function liga(wsUrl){
   const tamanho=(width,height)=>chama('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   const quando=(m,f)=>eventos.set(m,f);
   await chama('Runtime.enable');await chama('Page.enable');await chama('Emulation.setFocusEmulationEnabled',{enabled:true});
-  return {chama,js,ate,foto,tecla,clica,digita,tamanho,quando,erros,fecha:()=>ws.close()};
+  return {chama,js,ate,foto,tecla,clica,digita,tamanho,quando,erros,fecha:async()=>{await chama('Page.close').catch(()=>{});ws.close()}};
 }
 async function abre({gpu=false}={}){
   const perfil=fs.mkdtempSync(path.join(process.env.LUME_TELA_TMP||os.tmpdir(),'lume-edge-')),porta=9400+Math.floor(Math.random()*400);

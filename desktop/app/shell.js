@@ -183,7 +183,7 @@
       const first={},order=[];
       src.lista.forEach((x,i)=>{const l=letterOf(tituloDe(x));if(!(l in first)){first[l]=i;order.push(l)}});
       railState={src,first,order};
-      for(const b of rail.children)b.classList.toggle('on',b.dataset.letter in first);
+      for(const b of rail.children){const tem=b.dataset.letter in first;b.classList.toggle('on',tem);b.setAttribute('aria-disabled',String(!tem))}
     }
     if(rail.hidden){rail.hidden=false;document.body.classList.add('rail-on')}
     markCurrent();

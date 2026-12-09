@@ -12,11 +12,11 @@
   --carvao:#0f0d0b; --chapa:#1b1815; --chapa2:#2a2520; --linha:#3a332c; --botao:#2a2520;
   --texto:#f6f0e8; --apoio:#b5aa9d; --brasa:#ff7a1f; --sobre-brasa:#1c0d02; --luz:#ffc48a; --ponto:#ffc48a;
   --brasa-texto:#ff7a1f; --luz-texto:#ffc48a;      /* as mesmas, quando são cor de letra */
-  --ok:#86cf93; --erro:#ff7466; --sobre-erro:#1c0d02;
+  --ok:#86cf93; --erro:#ff8578; --sobre-erro:#1c0d02;
   --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5;
   /* as mesmas cores com transparência */
   --carvao-92:rgba(15,13,11,.92); --carvao-74:rgba(15,13,11,.74); --carvao-28:rgba(15,13,11,.28); --veu:rgba(15,13,11,.74);
-  --brasa-brilho:rgba(255,122,31,.42); --ok-16:rgba(134,207,147,.16); --erro-16:rgba(255,116,102,.16);
+  --brasa-brilho:rgba(255,122,31,.42); --ok-16:rgba(134,207,147,.16); --erro-16:rgba(255,133,120,.16);
   --palco:#000;                     /* fundo da tela do PS4, do Bartop e do jogo */
   --sombra:0 24px 70px rgba(0,0,0,.55);
   --fundo-luz:.34;--luz-console:#fff3e02e; --simbolo:1;

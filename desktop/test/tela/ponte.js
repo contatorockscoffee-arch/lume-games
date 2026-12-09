@@ -9,7 +9,7 @@
   const ipcRenderer={invoke:chama,send:(c,...a)=>void chama(c,...a),on:(c,f)=>{if(!ouvintes.has(c))ouvintes.set(c,[]);ouvintes.get(c).push(f)}};
   window.__recebe=(c,v)=>{for(const f of ouvintes.get(c)||[])f({},v)};
   new EventSource('/eventos?cenario='+cenario).onmessage=e=>window.__recebe(...JSON.parse(e.data));
-  const pecas={ipcRenderer,webUtils:{getPathForFile:()=>''},contextBridge:{exposeInMainWorld:(n,v)=>{window[n]=v}}};
+  const pecas={ipcRenderer,webUtils:{getPathForFile:()=>''},webFrame:{clearCache(){}},contextBridge:{exposeInMainWorld:(n,v)=>{window[n]=v}}};
   ((require,process)=>{
   /*PRELOAD*/
   })(()=>pecas,{env:{}});

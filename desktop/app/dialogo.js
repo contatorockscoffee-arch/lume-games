@@ -39,7 +39,7 @@
   };
   const escolher=(mensagem,opcoes)=>{
     const lista=document.createElement('div');lista.className='lista-escolha';
-    for(const o of opcoes){const b=botao(o.rotulo,'menu-item',d=>d.responde(o.id));if(o.extra){const e=document.createElement('em');e.textContent=o.extra;b.append(e)}lista.append(b)}
+    for(const o of opcoes){const b=botao(o.rotulo,'menu-item',d=>d.responde(o.id));if(o.extra){const e=document.createElement('em');e.textContent=o.extra;b.append(e)}b.dataset.esquerda='';lista.append(b)}
     return monta(mensagem,lista,[botao('Cancelar','ghost-button',d=>d.responde(null),true)],()=>lista.querySelector('button')?.focus());
   };
 
@@ -58,5 +58,11 @@
     const aviso=document.getElementById('toast');
     if(aviso&&e.target.contains?.(aviso)){if(aviso.classList.contains('show'))porCima(aviso);else guarda(aviso)}
   },true);
+  // Ao abrir, o foco vai para a primeira ação da janela, não para o X.
+  const abre=HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal=function(){
+    abre.call(this);
+    if(document.activeElement?.matches('.dialog-close')||document.activeElement===this)window.lumePad?.firstIn(this)?.focus({preventScroll:true});
+  };
   window.lumeDialogo={confirmar,perguntar,escolher,porCima,guarda};
 })();
