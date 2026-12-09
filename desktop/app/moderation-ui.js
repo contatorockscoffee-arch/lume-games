@@ -60,10 +60,10 @@
     const rr=e.target.closest('[data-report-room]');if(rr){const m=community()?.roomMessages.find(x=>x.id===rr.dataset.reportRoom);openReport({kind:'sala',room:community()?.room,id:rr.dataset.reportRoom},m?'Mensagem de '+m.author.nickname+': "'+m.text.slice(0,120)+'"':'');return}
     const rd=e.target.closest('[data-report-dm]');if(rd){const w=community()?.chatWith;const m=community()?.thread.find(x=>x.id===rd.dataset.reportDm);openReport({kind:'privado',user:w?.id,id:rd.dataset.reportDm},'Mensagem de '+(w?.nickname||'')+': "'+(m?.text||'').slice(0,120)+'"');return}
   },true);
-  q('#communityRulesOpen').addEventListener('click',async()=>{
+  q('#communityRulesOpen').addEventListener('click',async e=>{
     const box=q('#communityRules');
-    if(!box.hidden&&account.rulesAccepted){box.hidden=true;showLayout(true);return}
-    await renderRules();box.hidden=false;if(account.rulesAccepted)showLayout(true);box.scrollIntoView({block:'nearest'});
+    if(!box.hidden&&account.rulesAccepted){box.hidden=true;e.target.textContent='Regras';showLayout(true);return}
+    await renderRules();box.hidden=false;if(account.rulesAccepted){e.target.textContent='Fechar regras';showLayout(true)}box.scrollIntoView({block:'nearest'});
   });
   q('#chatReport').addEventListener('click',()=>{const w=community()?.chatWith;if(w)openReport({kind:'perfil',user:w.id},'Perfil de '+w.nickname)});
 

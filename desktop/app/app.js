@@ -134,7 +134,7 @@ var openDetails;                                     // definida mais abaixo e c
 el.form.addEventListener('submit',importItem);
 {let searchTimer=0;el.search.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.query=el.search.value.trim().toLowerCase();render()},90)})}
 for(const dialog of document.querySelectorAll('dialog')){
-  dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});          // clique fora fecha
+  dialog.addEventListener('click',event=>{if(event.target===dialog&&!dialog.matches('#profileDialog,#reportDialog'))dialog.close()});   // clique fora fecha, menos onde se escreve
   for(const button of dialog.querySelectorAll('[data-close]'))button.addEventListener('click',()=>dialog.close());
 }
 // Capas desenhadas por versões antigas (neon) que ficaram guardadas na lista: refaz com a cara de agora.

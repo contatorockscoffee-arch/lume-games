@@ -87,6 +87,9 @@ function olhar(){
   const d=document.documentElement;if(d.scrollWidth>d.clientWidth+1)nota('página mais larga que a janela','html',d.scrollWidth-d.clientWidth);
   if(janela&&janela.scrollWidth>janela.clientWidth+1)nota('janela com rolagem de lado',nome(janela).split(' "')[0],janela.scrollWidth-janela.clientWidth);
   const seletor='button,[role=button],summary,.ph-text,.pb,.nav-badge,.emu-set-tag,.rp-card-icon,.mod-tag,.mod-state,.oc-badge,.card-type,.card-transfer,.avatar-round,.dialog-close,a.ghost-button,a.primary-button';
-  const c=conferirCentro({limite:1,raiz,seletor});for(const x of c.ruins)nota('fora do centro',x.onde,x.parte+' '+(x.altura!==undefined?'altura '+x.altura:'largura '+x.largura));
+  // nome cortado com reticências não entra na conta do conferidor: nesses, mede a caixa das duas linhas
+  const cortados=[...raiz.querySelectorAll('[data-bloco]')].filter(e=>[...e.querySelectorAll('strong,small')].some(x=>x.scrollWidth>x.clientWidth));
+  for(const e of cortados){const x=e.querySelector('.person-text,.conv-text');if(!x)continue;e.dataset.semCentro='';const a=e.getBoundingClientRect(),b=x.getBoundingClientRect(),dy=b.top+b.height/2-a.top-a.height/2;if(Math.abs(dy)>1)nota('fora do centro',nome(e),'caixa altura '+dy.toFixed(1))}
+  const c=conferirCentro({limite:1,raiz,seletor});for(const e of cortados)delete e.dataset.semCentro;for(const x of c.ruins)nota('fora do centro',x.onde,x.parte+' '+(x.altura!==undefined?'altura '+x.altura:'largura '+x.largura));
   return {pecas:pecas.length,centro:c.vistos,ruins};
 }

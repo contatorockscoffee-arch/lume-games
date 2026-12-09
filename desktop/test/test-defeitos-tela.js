@@ -30,6 +30,10 @@ let falhas=0;const T=async(nome,f)=>{try{await f();console.log('ok   ',nome)}cat
       await p.js("(()=>{const l=lumeFtpPage.sides.remote;l.selected=new Set([l.entries.findIndex(e=>e.name==='jogo-teste.pkg')]);document.querySelector('[data-do=\"remote-move\"]').click()})()");await dorme(300);await p.js("(()=>{const d=document.querySelector('dialog.pergunta[open]');d.querySelector('input').value='/data/outra';d.querySelector('.primary-button').click()})()");await dorme(400);
       const c=m.chamadas.filter(([c])=>c==='ftpm-remote-edit').pop()?.[1][0];assert.deepEqual([c?.action,c?.name,c?.destination],['move','jogo-teste.pkg','/data/outra']);
     });
+    await T('a imagem do PS4 some enquanto há uma pergunta aberta e volta depois',async()=>{
+      const m=await s.mundo('dono');m.tratadores.set('rp-start',()=>({ok:true}));await p.js("void lumeNav.show('remoteplay')");await dorme(300);await p.js("void lumeRemotePlay.start({mode:'stream',host:'192.0.2.4',id:'x',name:'PS4 Teste'})");await dorme(300);m.chamadas.length=0;
+      const v=()=>m.chamadas.filter(([c])=>c==='rp-visible').map(([,a])=>a[0]);await p.js("void lumeDialogo.confirmar('Pergunta?')");await dorme(300);assert.deepEqual(v(),[false]);await p.js("document.querySelector('dialog.pergunta[open] .ghost-button').click()");await dorme(300);assert.deepEqual(v(),[false,true]);
+    });
     await T('L3 e R3 segurados juntos abrem o menu do jogo; um só não',async()=>{
       await p.chama('Page.addScriptToEvaluateOnNewDocument',{source:"window.__pad={connected:true,index:0,id:'teste',mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};navigator.getGamepads=()=>[window.__pad]"});
       await p.chama('Page.navigate',{url:s.url+'/retro/player.html?cenario=comum'});await p.ate("document.readyState==='complete'");await dorme(500);
