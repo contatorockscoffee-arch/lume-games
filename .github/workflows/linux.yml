@@ -134,12 +134,13 @@ jobs:
           faltou=0
           # Essenciais para dar boot, ver a tela e usar controle sem fio: a falta de qualquer um derruba o build.
           for s in CONFIG_DRM_I915=y CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y \
-                   CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_SND_HDA_INTEL=y CONFIG_UHID=y; do
+                   CONFIG_SATA_AHCI=y CONFIG_ATA_PIIX=y CONFIG_SND_HDA_INTEL=y CONFIG_UHID=y CONFIG_INPUT_UINPUT=y; do
             grep -qxF "$s" "$cfg" || { echo "kernel sem $s (essencial)"; faltou=1; }
           done
           grep -q 'key size reply for handle' "$(dirname "$cfg")/net/bluetooth/hci_event.c" || { echo "kernel sem a correção dos dois controles de Bluetooth"; faltou=1; }
           # Desejáveis (controles, Bluetooth, NVIDIA, codec de áudio): só avisam, a imagem sai mesmo assim.
-          for s in CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SENSORS_CORETEMP=y; do
+          for s in CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_BT_HCIBTUSB=m CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SENSORS_CORETEMP=y \
+                   CONFIG_USER_NS=y CONFIG_PID_NS=y CONFIG_NET_NS=y CONFIG_SECCOMP_FILTER=y; do
             grep -qxF "$s" "$cfg" || echo "::warning::kernel sem $s"
           done
           [ "$faltou" -eq 0 ] || exit 1
@@ -173,6 +174,17 @@ jobs:
             done
           done
           echo "ok: $tem emuladores, com as bibliotecas"
+          # Modo TV (spotifyd, uxplay, scrcpy, adb, cage, curl, bsdtar...): arquivos, AVX e as bibliotecas do Chrome oficial
+          # (o .deb do Chrome é baixado só aqui e nunca entra na imagem nem no Artifacts). Detalhes em linux/tools/modo-tv-conferir.sh.
+          bash "$GITHUB_WORKSPACE/linux/tools/modo-tv-conferir.sh" "$out" "$GITHUB_WORKSPACE" || exit 1
+          # tamanho do sistema e minutos das peças novas (antes do Modo TV: rootfs.tar com 670689280 bytes, montagem rápida de 36 a 48 min)
+          {
+            echo "### Tamanho do sistema (Modo TV)"
+            echo "- rootfs.tar: $(stat -c %s "$out/images/rootfs.tar") bytes (antes do Modo TV: 670689280); arquivos em target: $(du -sm "$out/target" | cut -f1) MB"
+            echo "- dentro do rootfs.ext2 (2304M): $("$out/host/sbin/dumpe2fs" -h "$out/images/rootfs.ext2" 2>/dev/null | grep -E '^(Block size|Block count|Free blocks):' | tr -s ' ' | tr '\n' ';')"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -F: '{ gsub(/ /, "") } $2 == "start" { i[$4 $3] = $1 } $2 == "end" { t[$4] += $1 - i[$4 $3] } END { for (p in t) printf "%6.1f min  %s\n", t[p] / 60, p }' \
+            "$out/build/build-time.log" | grep -E ' (host-rust-bin|spotifyd|uxplay|scrcpy|lume-adb|ffmpeg|gst1-[a-z-]+|gstreamer1|wlroots|cage|libnss|cups|at-spi2-core|mesa3d|avahi|protobuf|libabseil-cpp|pango|cairo)$' | sort -rn | tee -a "$GITHUB_STEP_SUMMARY"
           # A assinatura do disco (offset 440 do MBR) tem que ser 4c554d45, em ordem little-endian.
           img="$out/images/disk.img"
           test -s "$img"

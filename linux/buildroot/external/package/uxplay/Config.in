@@ -1,0 +1,19 @@
+config BR2_PACKAGE_UXPLAY
+	bool "uxplay"
+	depends on BR2_INSTALL_LIBSTDCPP # libplist
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_STATIC_LIBS
+	depends on BR2_USE_MMU # avahi
+	select BR2_PACKAGE_AVAHI
+	select BR2_PACKAGE_AVAHI_DAEMON
+	select BR2_PACKAGE_AVAHI_LIBDNSSD_COMPATIBILITY
+	select BR2_PACKAGE_DBUS
+	select BR2_PACKAGE_GSTREAMER1
+	select BR2_PACKAGE_GST1_PLUGINS_BASE
+	select BR2_PACKAGE_LIBPLIST
+	select BR2_PACKAGE_OPENSSL
+	help
+	  Servidor AirPlay (espelhamento de tela e som do iPhone). Mostra
+	  direto na tela pelo GStreamer (kmssink).
+
+	  https://github.com/FDH2/UxPlay
