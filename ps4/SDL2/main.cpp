@@ -1097,6 +1097,7 @@ static SDL_mutex* torrentMtx = nullptr;
 // Declarada aqui porque a renovação de links fica junto do worker de downloads,
 // enquanto a implementação do cliente BearSSL aparece mais abaixo no arquivo.
 static char* fetchText(const char* url, int* outLen, char* why, int whyLen);
+static int romListUrls(char urls[][600], int max);   // 2.6.4: renovar link de ROM consulta as listas de ROMs
 
 // 2.5.0: Loja de compactados. O .zip/.7z é baixado em <pasta de PKG>/lume-compactados/<arquivo>; depois de
 // extrair, o PKG de dentro vai para a pasta de PKG e "file" passa a ser o nome dele (daí em diante é um PKG comum).
@@ -1130,15 +1131,26 @@ static bool refreshCatalogUrl(const Dl* d, const char* oldUrl, char* out, int ou
         "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/updates.json",
         "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/dlc.json"
     };
-    for (size_t i = 0; i < sizeof feeds / sizeof feeds[0]; i++) {
+    // 2.6.4: item de lista de ROMs: o link novo vem da própria lista (a do Lume e as que o usuário colou).
+    // Antes só as listas de PKG eram consultadas e a ROM com link vencido (HTTP 410) nunca era renovada.
+    // Fila de ROMs e de PKG rodam ao mesmo tempo: a lista de endereços é de cada chamada, nunca static.
+    char (*romUrls)[600] = (char (*)[600])malloc(65 * 600); int nRom = 0;
+    if (romUrls && lume_game_is_romdl(d->game)) {
+        snprintf(romUrls[nRom++], 600, "%s", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json");
+        nRom += romListUrls(romUrls + nRom, 64);
+    }
+    const int nFeeds = (int)(sizeof feeds / sizeof feeds[0]);
+    for (int i = 0; i < nRom + nFeeds; i++) {
+        const char* feed = i < nRom ? romUrls[i] : feeds[i - nRom];
         int len = 0; char why[120] = "";
-        char* json = fetchText(feeds[i], &len, why, sizeof why);
+        char* json = fetchText(feed, &len, why, sizeof why);
         if (!json) continue;
         int found = lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
         free(json);
-        if (found && strcmp(out, oldUrl) != 0) return true;
+        if (found && strcmp(out, oldUrl) != 0) { free(romUrls); return true; }
         out[0] = 0;
     }
+    free(romUrls);
     return false;
 }
 
@@ -3535,8 +3547,7 @@ int main(int, char**) {
                     if (DIR* d = opendir(dir)) { struct dirent* e; char p[700]; while ((e = readdir(d)) != nullptr) if (e->d_name[0] != '.' && lume_rom_mesmo_nome(so, e->d_name)) { snprintf(p, sizeof p, "%s/%s", dir, e->d_name); remove(p); } closedir(d); }
                     remove(alvo);
                 }
-                printf("[lume] apagar do disco: %s
-", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
+                printf("[lume] apagar do disco: %s\n", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
                 if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
                 played = true;
             }
