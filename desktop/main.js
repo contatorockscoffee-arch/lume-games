@@ -26,7 +26,8 @@ const {createCatalogValidator}=require('./catalog-validator');
 const {createAcervo}=require('./acervo');
 const {createContaCatalogo}=require('./conta-catalogo');
 const {createCapasFalhas}=require('./capas-falhas');
-let ownerRef=null,packRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
+const {createCapasExtras,createContasCapa,doAmbiente}=require('./capas-extras');
+let ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
 // Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
 registerRetroScheme(protocol);
@@ -181,8 +182,12 @@ async function runCapasCi(owner){
 app.whenReady().then(()=>{
   // 2.8.0: modo dono (owner.json em userData) e pacote de capas (extraResources\capas).
   const falhas=createCapasFalhas({arquivo:()=>path.join(app.getPath('userData'),'cache','capas-falhas.json')});   // uma lista só de capas que não baixaram
-  const owner=ownerRef=createOwnerCovers({falhas,converter:converterImagem,app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
+  // 3.1.3: IGDB, SteamGridDB e ScreenScraper, só com conta (variáveis LUME_* no workflow das capas ou Ajustes do dono)
+  const contasCapa=createContasCapa({arquivo:()=>path.join(app.getPath('userData'),'fontes-capa.json'),safeStorage});
+  const extras=extrasRef=createCapasExtras({contas:()=>({...contasCapa.ler(),...doAmbiente()})});
+  const owner=ownerRef=createOwnerCovers({extras,falhas,converter:converterImagem,app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
   // electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]  (sem abrir janela)
+  ipcMain.handle('owner-contas-capa',async(_e,novos,opts)=>{if(!owner.enabled())throw new Error('Modo dono desligado.');return novos||opts?.apagar?contasCapa.mudar(novos||{},{apagar:Boolean(opts?.apagar)}):contasCapa.estado()});
   if(process.argv.includes('--exportar-capas')){owner.exportCli(process.argv).then(code=>app.exit(code));return}
   const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
   const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup,falhas,daConta:caminho=>contaRef?contaRef.capa(caminho):null,geral:()=>cloud?._internals.apiUrl()||''});
@@ -575,7 +580,7 @@ ipcMain.handle('open-external',(_e,url)=>{
 });
 
 ipcMain.handle('game-metadata',async(_event,{key,title,ps4,serial})=>{
-  if(ownerRef?.enabled()!==true)return [];      // 2.9.0: só a conta dona consulta Wikipédia/PlayStation Store/TheGamesDB
+  if(ownerRef?.enabled()!==true)return [];      // 2.9.0: só a conta dona consulta Wikipédia/PlayStation Store/TheGamesDB/IGDB/SteamGridDB
   if(ps4){
     try{
       const games=await lookupPlaystationStore(serial||title);
@@ -590,6 +595,11 @@ ipcMain.handle('game-metadata',async(_event,{key,title,ps4,serial})=>{
       // Keep cover synchronization available if the provider rejects the key.
     }
   }
+  // 3.1.3: IGDB e SteamGridDB pelo nome (só com conta cadastrada; o nome precisa bater)
+  try{
+    const games=await extrasRef?.porNome(title,{console:ps4?'ps4':''});
+    if(games?.length)return games;
+  }catch{/* fonte extra fora do ar: segue para a Wikipédia */}
   return lookupWikiGames(title);
 });
 

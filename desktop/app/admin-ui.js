@@ -490,7 +490,7 @@
   }
   async function editarFontesCapa(){
     const atual=fontesCapa().join('\n');
-    const r=await window.lumeDialogo.perguntar('Fontes de capa\nUma por linha. Use {codigo}, {nome} e {console}.\nEx.: https://example.com/capas/{codigo}.jpg',{valor:atual,linhas:6,ok:'Guardar'});
+    const r=await window.lumeDialogo.perguntar('Fontes de capa\nUma por linha. Use {codigo}, {nome} e {console}.\nEx.: https://example.com/capas/{codigo}.jpg\nAs contas do IGDB, SteamGridDB e ScreenScraper ficam em Ajustes > Catálogo e capas.',{valor:atual,linhas:6,ok:'Guardar'});
     if(r===null)return;
     const lista=r.split(/\r?\n|\s*;\s*/).map(s=>s.trim()).filter(s=>/^https:\/\/\S+$/i.test(s));
     localStorage.setItem(FONTES_KEY,JSON.stringify(lista));

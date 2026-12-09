@@ -46,6 +46,9 @@ sincronizadas, e a versão foi publicada assim, sem teste e direto no `main`. A 
 - O pacote de capas sai do workflow **Capas - atualizar pacote** (`.github/workflows/capas.yml`, toda segunda ou na hora),
   que roda o app desktop escondido (`electron . --gerar-capas-ci`) com a mesma busca do modo dono:
   PlayStation Store (CUSA) → libretro-thumbnails → Wikipédia → capa gerada.
+- 3.1.3: entre o libretro e a Wikipédia entram IGDB, SteamGridDB e ScreenScraper (`desktop/capas-extras.js`), só quando a conta
+  existe: segredos `LUME_IGDB_ID`, `LUME_IGDB_SECRET`, `LUME_STEAMGRIDDB_KEY`, `LUME_SS_DEVID`, `LUME_SS_DEVPASS`, `LUME_SS_USER`, `LUME_SS_PASS`
+  no workflow, ou Ajustes > Catálogo e capas no app do dono. Sem conta, a fonte é pulada. A conta nunca vai para log, banco ou pacote.
 - O resultado fica na release **`capas`** (nunca apague): `capas-desktop.tar`, `capas.pak` e `banco-capas.tar`
   (banco do dono; a rodada seguinte só busca o que falta). Os workflows do desktop e do PS4 baixam dali antes de compilar.
 - O relatório dos itens sem capa encontrada (`sem-capa.txt`) fica no Artifacts da execução. Não leia nem conte (regra 6).

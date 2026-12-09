@@ -1,5 +1,6 @@
 # Pacote de capas (desktop e PS4). Roda a mesma busca em camadas do modo dono, dentro do app desktop escondido:
-# PlayStation Store pelo CUSA → libretro-thumbnails → Wikipédia → (sem nada) capa gerada.
+# PlayStation Store pelo CUSA → libretro-thumbnails → IGDB / SteamGridDB / ScreenScraper (só com os segredos LUME_*) →
+# Wikipédia → (sem nada) capa gerada.
 # Resultado fica na release "capas" (sempre a mesma tag):
 #   capas-desktop.tar  → desktop/capas   (entra no instalador do desktop)
 #   capas.pak          → ps4/assets/misc (entra no PKG do PS4 e na imagem do Bartop)
@@ -72,6 +73,14 @@ jobs:
           LUME_CAPAS_REFAZER: ${{ inputs.refazer_geradas && '1' || '0' }}
           LUME_CAPAS_LIMITE_MIN: ${{ inputs.limite_min || '290' }}   # para a busca a tempo de exportar; a próxima rodada continua
           GITHUB_TOKEN: ${{ github.token }}
+          # 3.1.3: fontes extras, opcionais. Segredo que não existe chega vazio e a fonte é pulada (desktop/capas-extras.js).
+          LUME_IGDB_ID: ${{ secrets.LUME_IGDB_ID }}
+          LUME_IGDB_SECRET: ${{ secrets.LUME_IGDB_SECRET }}
+          LUME_STEAMGRIDDB_KEY: ${{ secrets.LUME_STEAMGRIDDB_KEY }}
+          LUME_SS_DEVID: ${{ secrets.LUME_SS_DEVID }}
+          LUME_SS_DEVPASS: ${{ secrets.LUME_SS_DEVPASS }}
+          LUME_SS_USER: ${{ secrets.LUME_SS_USER }}
+          LUME_SS_PASS: ${{ secrets.LUME_SS_PASS }}
         run: |
           export LUME_OWNER_PASTA="$RUNNER_TEMP\\banco"
           export LUME_CAPAS_SAIDA="$RUNNER_TEMP\\saida"

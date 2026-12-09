@@ -285,12 +285,30 @@ function coverStats(){
 function textoCapasConfig(dono){
   const intro=$('#coversIntro'),botao=$('#bulkMetadata'),chave=$('#gamesKey')?.closest('label'),stats=$('#coverStats');
   if(intro)intro.innerHTML=dono
-    ?'<strong>Modo dono.</strong> Em <strong>Capas</strong> o Lume busca em camadas: PlayStation Store pelo código CUSA, depois libretro-thumbnails, depois Wikipédia; sem nada, gera uma capa. Você também escolhe à mão. O pacote que vai no desktop e no PS4 é refeito pelo workflow <em>Capas - atualizar pacote</em> no GitHub (toda segunda ou na hora).'
+    ?'<strong>Modo dono.</strong> Em <strong>Capas</strong> o Lume busca em camadas: PlayStation Store pelo código CUSA, depois libretro-thumbnails, depois IGDB, SteamGridDB e ScreenScraper (só as que tiverem conta preenchida abaixo), depois Wikipédia; sem nada, gera uma capa. Você também escolhe à mão. O pacote que vai no desktop e no PS4 é refeito pelo workflow <em>Capas - atualizar pacote</em> no GitHub (toda segunda ou na hora).'
     :'As capas vêm prontas no <strong>pacote de capas do Lume</strong>, que é atualizado junto com o app. Este PC não busca capas na internet.';
   if(botao)botao.hidden=!dono;
   if(chave)chave.hidden=!dono;
   if(stats)stats.hidden=!dono;
+  if(dono)contasCapaEstado();
 }
+// 3.1.3: contas das fontes extras (IGDB, SteamGridDB, ScreenScraper). O app nunca devolve o valor guardado, só se está preenchido.
+const NOMES_FONTE={igdb:'IGDB',steamgriddb:'SteamGridDB',screenscraper:'ScreenScraper'};
+function pintarContasCapa(e){
+  if(!e||!e.campos)return;
+  for(const input of document.querySelectorAll('#contasCapa input[data-campo]')){input.value='';input.placeholder=e.campos[input.dataset.campo]?'guardado (digite para trocar)':''}
+  const n=$('#contasCapaEstado');
+  if(n)n.textContent=e.ativas?.length?'Em uso: '+e.ativas.map(f=>NOMES_FONTE[f]||f).join(', ')+'.':'Nenhuma fonte extra em uso.';
+}
+async function contasCapaEstado(novos,opts){
+  if(!window.desktop.ownerContasCapa)return;
+  try{pintarContasCapa(await window.desktop.ownerContasCapa(novos,opts))}catch{}
+}
+for(const input of document.querySelectorAll('#contasCapa input[data-campo]'))input.addEventListener('change',event=>{
+  const valor=event.target.value.trim();if(!valor)return;
+  contasCapaEstado({[event.target.dataset.campo]:valor});
+});
+$('#contasCapaApagar')?.addEventListener('click',()=>contasCapaEstado(null,{apagar:true}));
 textoCapasConfig(false);
 window.lumeCapasTexto=textoCapasConfig;
 $('#bulkMetadata').onclick=()=>{if(window.lumeOwner?.enabled)window.lumeOwner.open()};
