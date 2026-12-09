@@ -386,9 +386,16 @@
         <div id="contasCapa" class="owner-only">
           <p class="settings-label">Outras fontes de capa (opcional)</p>
           <p class="item-count">Cada fonte só é usada se a conta dela estiver preenchida. Fica guardado só neste PC e só vai para o site da própria fonte.</p>
+          <p class="item-count">Estes sites não têm "entrar com" para outros programas: cada um dá uma chave. O botão abre a página certa no navegador; copie a chave de lá e cole aqui.</p>
+          <div class="dialog-button-row"><button type="button" class="ghost-button focusable" data-site="https://dev.twitch.tv/console/apps/create">Abrir o IGDB (conta Twitch)</button></div>
+          <p class="item-count">Entre com a sua conta Twitch (ela pede a verificação em duas etapas ligada). Em "Register Your Application": qualquer nome, endereço http://localhost, categoria "Website Integration". Depois copie o Client ID e clique em "New Secret" para o Client Secret.</p>
           <label class="compact-field"><span>IGDB: Client ID (Twitch)</span><input id="contaCapa-igdbId" data-campo="igdbId" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
           <label class="compact-field"><span>IGDB: Client Secret (Twitch)</span><input id="contaCapa-igdbSecret" data-campo="igdbSecret" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <div class="dialog-button-row"><button type="button" class="ghost-button focusable" data-site="https://www.steamgriddb.com/profile/preferences/api">Abrir o SteamGridDB</button></div>
+          <p class="item-count">Entre (pode ser com a conta Steam) e clique em "Generate API Key". Copie a chave.</p>
           <label class="compact-field"><span>SteamGridDB: chave da API</span><input id="contaCapa-sgdbKey" data-campo="sgdbKey" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <div class="dialog-button-row"><button type="button" class="ghost-button focusable" data-site="https://www.screenscraper.fr/">Abrir o ScreenScraper</button></div>
+          <p class="item-count">Crie a sua conta no site. O devid e o devpassword são pedidos à equipe do ScreenScraper no fórum deles; o seu usuário e senha dão mais buscas por dia.</p>
           <label class="compact-field"><span>ScreenScraper: devid</span><input id="contaCapa-ssDevId" data-campo="ssDevId" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
           <label class="compact-field"><span>ScreenScraper: devpassword</span><input id="contaCapa-ssDevPass" data-campo="ssDevPass" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
           <label class="compact-field"><span>ScreenScraper: seu usuário (opcional)</span><input id="contaCapa-ssUser" data-campo="ssUser" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
