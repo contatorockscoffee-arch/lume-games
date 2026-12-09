@@ -1,6 +1,7 @@
 // A lista do servidor dentro do app: busca, troca na tela sem reabrir e aviso ao servidor do que chegou. Incluído só pelo main.cpp
 // (usa as funções dele). O que grava e confere no disco está em lume_lista.h.
 #pragma once
+#include "lume_lista.h"
 #define LISTAS_DIR DATA_DIR "/listas"
 #ifdef LUME_LINUX
 #define LISTA_INTERVALO (5u * 60u * 1000u)
