@@ -378,7 +378,10 @@ TrackerResponse announce_all(const std::vector<std::string>& urls, const Announc
     for (size_t base = 0; base < usable.size(); base += MAX_PARALLEL) {
         std::vector<std::thread> threads;
         size_t end = std::min(usable.size(), base + MAX_PARALLEL);
+        threads.reserve(end - base);
         for (size_t i = base; i < end; ++i) {
+          // PS4 2.6.5: sem linha livre, este tracker fica para a próxima vez (antes o erro fechava o Lume)
+          try {
             threads.emplace_back([&, i]() {
                 try {
                     results[i].tr = announce_one(usable[i], req);
@@ -388,6 +391,7 @@ TrackerResponse announce_all(const std::vector<std::string>& urls, const Announc
                     results[i].error = "unknown error";
                 }
             });
+          } catch (...) { results[i].error = "sem linha livre"; }
         }
         for (auto& t : threads) t.join();
     }

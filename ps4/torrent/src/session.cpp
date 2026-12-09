@@ -22,6 +22,23 @@ namespace bt {
 
 using Clock = std::chrono::steady_clock;
 
+// PS4 2.6.7: condition_variable::wait_for chama pthread_cond_timedwait, e no PS4 o "tempo esgotado" volta com um código
+// que o libc++ não conhece. Ele trata como erro grave dentro de uma função que não pode lançar erro e chama
+// std::terminate (CE-34878-0 logo ao abrir, ao retomar um torrent: registro do PS4 em __do_timed_wait, chamado por
+// progress_thread). Nenhum try/catch segura isso. Por isso o torrent nunca usa espera com tempo marcado: espera em
+// fatias curtas de sleep, soltando a trava em cada fatia. Quem chama tem a trava; volta com ela.
+template <class Pred> static bool lume_espera(std::unique_lock<std::mutex>& lk, std::chrono::milliseconds total, Pred pred) {
+    const auto fim = std::chrono::steady_clock::now() + total;
+    while (!pred()) {
+        if (std::chrono::steady_clock::now() >= fim) return false;
+        lk.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        lk.lock();
+    }
+    return true;
+}
+
+
 namespace {
 
 void mkdir_p(const std::string& path) {
@@ -171,7 +188,7 @@ bool Session::should_run() const noexcept {
 
 bool Session::sleep_or_stop(int seconds) {
     std::unique_lock<std::mutex> lk(wake_mutex_);
-    wake_cv_.wait_for(lk, std::chrono::seconds(seconds),
+    lume_espera(lk, std::chrono::seconds(seconds),
                       [this] { return stop_requested_.load() || is_complete(); });
     return !stop_requested_.load();
 }
@@ -279,6 +296,16 @@ template <class F> static void lume_guarda(const char* onde, F&& f) {
     catch (...) { std::printf("[torrent] erro em %s\n", onde); }
 }
 
+// PS4 2.6.5: o PS4 limita quantas linhas paralelas um app pode ter. Quando acaba, criar mais uma lança erro; o erro
+// saía da função com outras linhas ainda vivas e o C++ fechava o Lume inteiro (CE-34878-0 logo ao abrir, ao retomar
+// um torrent). Agora a linha que não pôde ser criada volta vazia (não "joinable") e o torrent segue com as que tem.
+template <class F> static std::thread lume_linha(const char* onde, F&& f) {
+    try { return std::thread(std::forward<F>(f)); }
+    catch (const std::exception& e) { std::printf("[torrent] sem linha livre para %s: %s\n", onde, e.what()); }
+    catch (...) { std::printf("[torrent] sem linha livre para %s\n", onde); }
+    return std::thread();
+}
+
 void Session::tracker_thread() {
     std::string event = "started";
     while (should_run()) {
@@ -370,7 +397,7 @@ void Session::progress_thread() {
       lume_guarda("progresso", [&] {   // um erro numa volta não derruba a linha: tenta de novo na próxima
         {
             std::unique_lock<std::mutex> lk(wake_mutex_);
-            wake_cv_.wait_for(lk, std::chrono::milliseconds(500),
+            lume_espera(lk, std::chrono::milliseconds(500),
                               [this] { return stop_requested_.load() || is_complete(); });
         }
 
@@ -433,7 +460,7 @@ void Session::resolve_metadata() {
             std::optional<PeerAddr> peer = next_peer();
             if (!peer) {
                 std::unique_lock<std::mutex> lk(wake_mutex_);
-                wake_cv_.wait_for(lk, std::chrono::seconds(1),
+                lume_espera(lk, std::chrono::seconds(1),
                                   [&] { return stop_requested_.load() || workers_stop.load(); });
                 continue;
             }
@@ -460,12 +487,17 @@ void Session::resolve_metadata() {
 
     static constexpr int METADATA_WORKERS = 8;
     std::vector<std::thread> workers;
-    for (int i = 0; i < METADATA_WORKERS; ++i) workers.emplace_back(worker);
+    workers.reserve(METADATA_WORKERS);
+    for (int i = 0; i < METADATA_WORKERS; ++i) {
+        std::thread t = lume_linha("metadados", [&] { lume_guarda("metadados", worker); });
+        if (!t.joinable()) break;   // sem linha livre: segue com as que já tem
+        workers.push_back(std::move(t));
+    }
 
     const auto started = Clock::now();
     while (!found.load() && !stop_requested_.load()) {
         std::unique_lock<std::mutex> lk(wake_mutex_);
-        wake_cv_.wait_for(lk, std::chrono::seconds(1),
+        lume_espera(lk, std::chrono::seconds(1),
                           [&] { return found.load() || stop_requested_.load(); });
         if (opts_.metadata_timeout_sec > 0 &&
             Clock::now() - started > std::chrono::seconds(opts_.metadata_timeout_sec))
@@ -645,16 +677,17 @@ void Session::run_peer_pool() {
             if (!addr) break;
             auto done = std::make_shared<std::atomic<bool>>(false);
             PeerAddr a = *addr;
-            workers.push_back(WorkerEntry{
-                std::thread([this, a, done]() {
-                    lume_guarda("conexao", [&] { peer_worker(a); });
-                    done->store(true, std::memory_order_release);
-                }),
-                done});
+            std::thread t = lume_linha("conexao", [this, a, done]() {
+                lume_guarda("conexao", [&] { peer_worker(a); });
+                done->store(true, std::memory_order_release);
+            });
+            if (!t.joinable()) { release_peer(a, false); break; }   // sem linha livre: tenta de novo na próxima volta
+            workers.reserve(workers.size() + 1);
+            workers.push_back(WorkerEntry{std::move(t), done});
         }
 
         std::unique_lock<std::mutex> lk(wake_mutex_);
-        wake_cv_.wait_for(lk, std::chrono::milliseconds(250),
+        lume_espera(lk, std::chrono::milliseconds(250),
                           [this] { return stop_requested_.load() || is_complete(); });
     }
 
@@ -696,9 +729,9 @@ void Session::start() {
             // Resumed magnet: metadata already on disk.
         }
 
-        t_progress = std::thread([this] { lume_guarda("progresso", [this] { progress_thread(); }); });
-        t_tracker  = std::thread([this] { lume_guarda("tracker", [this] { tracker_thread(); }); });
-        if (dht_) t_dht = std::thread([this] { lume_guarda("dht", [this] { dht_thread(); }); });
+        t_progress = lume_linha("progresso", [this] { lume_guarda("progresso", [this] { progress_thread(); }); });
+        t_tracker  = lume_linha("tracker", [this] { lume_guarda("tracker", [this] { tracker_thread(); }); });
+        if (dht_) t_dht = lume_linha("dht", [this] { lume_guarda("dht", [this] { dht_thread(); }); });
 
         if (!meta_) {
             resolve_metadata();
