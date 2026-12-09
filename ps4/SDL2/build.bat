@@ -137,17 +137,11 @@ set asset_images_files=
 for %%f in (assets\\images\\*) do set asset_images_files=!asset_images_files! assets/images/%%~nxf
 
 set asset_misc_files=
-if /I "%LUME_CLEAN_BUILD%"=="1" (
-    Rem Build de manutenção: não empacotar jogos, ROMs, DLCs ou listas antigas.
-    if exist assets\\misc\\homebrew.json set asset_misc_files=!asset_misc_files! assets/misc/homebrew.json
-    if exist assets\\misc\\emulators.json set asset_misc_files=!asset_misc_files! assets/misc/emulators.json
-) else (
-    for %%f in (assets\\misc\\*) do set asset_misc_files=!asset_misc_files! assets/misc/%%~nxf
-)
+for %%f in (assets\\misc\\*) do set asset_misc_files=!asset_misc_files! assets/misc/%%~nxf
 
-Rem Base de dados dos jogos/ROMs (omitida na build limpa)
+Rem Base de dados dos jogos/ROMs
 set asset_retro_files=
-if /I not "%LUME_CLEAN_BUILD%"=="1" for %%f in (assets\\retrodb\\*) do set asset_retro_files=!asset_retro_files! assets/retrodb/%%~nxf
+for %%f in (assets\\retrodb\\*) do set asset_retro_files=!asset_retro_files! assets/retrodb/%%~nxf
 
 set asset_videos_files=
 for %%f in (assets\\videos\\*) do set asset_videos_files=!asset_videos_files! assets/videos/%%~nxf

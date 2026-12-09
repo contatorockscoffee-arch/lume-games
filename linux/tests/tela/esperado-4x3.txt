@@ -1,5 +1,4 @@
 largura=1440
-painel_na_tela=1
 energia_sem_ler=-1
 energia_bola=-1
 desligar=1

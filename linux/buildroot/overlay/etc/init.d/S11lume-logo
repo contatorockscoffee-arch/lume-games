@@ -1,0 +1,10 @@
+#!/bin/sh
+# Logo do Lume enquanto o Bartop liga, logo depois de a placa de vídeo ficar pronta (S10). Ver /usr/bin/lume-logo.
+# Roda solto, em segundo plano: aconteça o que acontecer, o boot não espera por ele.
+
+case "${1:-}" in
+    start) /usr/bin/lume-logo ligando > /dev/null 2>&1 & ;;
+    stop|restart|reload) ;;
+    *) echo "uso: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

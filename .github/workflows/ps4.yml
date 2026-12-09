@@ -28,6 +28,8 @@ jobs:
         run: sh ps4/tests/test_roms_grupos.sh
       - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
         run: sh ps4/tests/test_pastas_roms.sh
+      - name: Interface do PS4 - telas, letras, navegação e tempo dos quadros (dados inventados)
+        run: LUME_SO="ps4:1920:" sh ps4/tests/test_interface.sh
 
   ps4:
     needs: torrent

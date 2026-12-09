@@ -330,15 +330,18 @@ extern "C" int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList*
 }
 
 // ================================================================ som (ALSA)
-static snd_pcm_t* pcm = nullptr; static uint32_t pcmFrames = 256, pcmHz = 48000;
+// O asound.conf do lume-audio usa a placa direto (hw:, sem misturador): só um abre por vez, o jogo ou os sons do menu
+// (lume_som_menu.h). Quem chega com a saída em uso recebe erro, como no próprio ALSA, e nunca divide o mesmo pcm.
+static snd_pcm_t* pcm = nullptr; static uint32_t pcmFrames = 256, pcmHz = 48000; static bool pcmEmUso = false;
+static int pcmLiberar(int r) { __atomic_clear(&pcmEmUso, __ATOMIC_RELEASE); return r; }
 extern "C" int sceAudioOutInit(void) { return 0; }
 extern "C" int sceAudioOutOpen(int, int, int, uint32_t len, uint32_t freq, uint32_t) {
-    if (pcm) return 1;
+    if (__atomic_test_and_set(&pcmEmUso, __ATOMIC_ACQUIRE)) return ERR_FAIL;
     int r = snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
-    if (r < 0) { printf("[linux] som: %s\n", snd_strerror(r)); pcm = nullptr; return ERR_FAIL; }
+    if (r < 0) { printf("[linux] som: %s\n", snd_strerror(r)); pcm = nullptr; return pcmLiberar(ERR_FAIL); }
     // ~4 blocos de fila no hardware (21 ms a 48 kHz): o ritmo continua vindo do sceAudioOutOutput, que bloqueia
     r = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, freq, 1, (unsigned)((uint64_t)len * 4 * 1000000 / freq));
-    if (r < 0) { printf("[linux] som: %s\n", snd_strerror(r)); snd_pcm_close(pcm); pcm = nullptr; return ERR_FAIL; }
+    if (r < 0) { printf("[linux] som: %s\n", snd_strerror(r)); snd_pcm_close(pcm); pcm = nullptr; return pcmLiberar(ERR_FAIL); }
     pcmFrames = len; pcmHz = freq; return 1;
 }
 extern "C" int sceAudioOutOutput(int handle, const void* buf) {
@@ -351,6 +354,10 @@ extern "C" int sceAudioOutOutput(int handle, const void* buf) {
         p += n * 2; left -= (snd_pcm_uframes_t)n;
     }
     return 0;
+}
+extern "C" int sceAudioOutClose(int handle) {
+    if (handle != 1 || !pcm) return ERR_FAIL;
+    snd_pcm_close(pcm); pcm = nullptr; return pcmLiberar(0);
 }
 
 // ================================================================ só existe no PS4

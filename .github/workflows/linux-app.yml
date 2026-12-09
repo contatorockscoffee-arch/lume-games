@@ -4,9 +4,9 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', 'ps4/tests/telas/**', 'ps4/tests/test_interface.sh', 'ps4/tests/test_fluidez.cpp', '.github/workflows/linux-app.yml']
   push:
-    branches: [linux-emuladores]
+    branches: [linux-emuladores, reforma-console]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,9 @@ jobs:
 
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)
         run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
+
+      - name: Interface do Bartop em 16:9 e 4:3 - telas, letras, navegação e tempo dos quadros (dados inventados)
+        run: LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/test_interface.sh
 
       - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
         run: |
@@ -65,6 +68,16 @@ jobs:
           done
           ls -la "$RUNNER_TEMP/fotos"
           test -s "$RUNNER_TEMP/fotos/lume-800x600.png"
+
+      # O programa de verdade com um jogo inventado: menu do jogo, estados, confirmação de saída e todas as abas.
+      - name: Usar o Lume do começo ao fim (4:3 reduzido e 1080p)
+        run: |
+          P="$PWD/linux/buildroot/external/package/lume-core-snes9x2010"; V=$(sed -n 's/^LUME_CORE_SNES9X2010_VERSION = //p' "$P/lume-core-snes9x2010.mk")
+          git clone -q https://github.com/libretro/snes9x2010 "$RUNNER_TEMP/snes"; git -C "$RUNNER_TEMP/snes" checkout -q "$V"
+          for r in "$P"/*.patch; do patch -d "$RUNNER_TEMP/snes" -p1 < "$r"; done
+          make -C "$RUNNER_TEMP/snes" -j"$(nproc)" platform=unix > "$RUNNER_TEMP/snes.txt" 2>&1 || { tail -n 20 "$RUNNER_TEMP/snes.txt"; exit 1; }
+          cp "$RUNNER_TEMP/snes/snes9x2010_libretro.so" /app0/sce_module/lume_snes9x2010.prx
+          E=0; for tela in 800x600 1920x1080; do sh linux/tests/app/roteiro.sh $tela "$RUNNER_TEMP/fotos/uso-$tela" || E=1; done; exit $E
 
       - uses: actions/upload-artifact@v4
         if: always()

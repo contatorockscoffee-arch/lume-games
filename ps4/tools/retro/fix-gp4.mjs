@@ -12,5 +12,13 @@ for (const d of needed) {
   x = x.replace(/(<dir targ_name="assets">\r?\n)/, `$1\t\t\t<dir targ_name="${d}" />\n`);
   added.push(d);
 }
+// Fundo do menu do PS4: entra ao lado do ícone, com a mesma forma de linha que o create-gp4 usou.
+const PIC = 'sce_sys/pic1.png';
+if (fs.existsSync(PIC) && !x.includes(`targ_path="${PIC}"`)) {
+  const antes = x;
+  x = x.replace(/([ \t]*)<file\b[^>]*targ_path="sce_sys\/icon0\.png"[^>]*?(?:\/>|><\/file>)/,
+    (linha, recuo) => `${linha}\n${recuo}${linha.trim().replaceAll('icon0.png', 'pic1.png')}`);
+  console.log(x === antes ? 'gp4: AVISO: icon0.png não está na lista; o PKG sai sem o pic1.png' : 'gp4: pic1.png incluído');
+}
 fs.writeFileSync(file, x);
 console.log(added.length ? `gp4: pastas adicionadas: ${added.join(', ')}` : 'gp4: nada a ajustar');

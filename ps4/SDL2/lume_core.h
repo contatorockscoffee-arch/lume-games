@@ -4,9 +4,6 @@
 #pragma once
 // Versão mostrada na interface (main.cpp usa a mesma).
 #define LUME_VERSION_STR "2.5.3"
-// Build completa sobre a base de emulação 2.2.2 do Cláudio.
-// Mantém a tela/núcleo de emulação e reativa Loja, Games, ROMs e Downloads.
-#define LUME_CLEAN_BUILD 0
 #include <stdint.h>
 #include <stddef.h>
 
@@ -26,21 +23,17 @@ enum {
 // Estados de um item na fila/histórico de downloads (informados pelo app com lume_dl_set).
 enum { LUME_DL_DOWNLOADING = 0, LUME_DL_QUEUED, LUME_DL_DONE, LUME_DL_INSTALLING, LUME_DL_INSTALLED, LUME_DL_FAILED, LUME_DL_DELETED, LUME_DL_PAUSED };
 // Ações pedidas pela interface ao app (lidas com lume_take_action).
-// LUME_ACT_SEARCH: abrir o teclado do PS4 e devolver o texto com lume_set_search.
 // LUME_ACT_LAUNCH: abrir o app instalado (title ID em lume_game_title_id).
 // LUME_ACT_CLOUD: linha da coluna direita de Configurações (game = 0 conta, 1 sincronizar, 2 copiar para o
 // pendrive, 3 adicionar lista de ROMs pelo teclado, 4 "não perguntar de novo" no convite da conta,
 // 5 linha "Atualizações do Lume" (procurar/instalar), 6 "Instalar agora" na janela da atualização).
 // LUME_ACT_PAIR_CANCEL: a pessoa fechou a tela do código de conexão.
-// Modo emulador (aba Emuladores em tela cheia; só com a biblioteca sob demanda, ver lume_set_system_count):
-// LUME_ACT_EMU_ENTER: entrou no modo emulador (o app libera as capas da Loja).
-// LUME_ACT_EMU_LEAVE: saiu do modo emulador (o app tira os jogos do console aberto; a Loja recarrega as capas).
-// LUME_ACT_CONSOLE_OPEN: game = console aberto: o app tira os jogos do console anterior, adiciona os deste
-//   (lume_add_rom) e chama lume_console_loaded(game).
-// LUME_ACT_CONSOLE_CLOSE: game = console fechado (voltou para os cards): o app tira os jogos dele (lume_remove_roms).
+// Biblioteca sob demanda (ver lume_set_system_count):
+// LUME_ACT_CONSOLE_OPEN: game = console que a tela precisa, ou LUME_SYS_MAX = todos (aba Jogos): o app tira os jogos que estavam na
+//   memória, adiciona os pedidos (lume_add_rom) e chama lume_console_loaded(game).
 enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, LUME_ACT_DELETE_PKG, LUME_ACT_FORGET, LUME_ACT_RETRY, LUME_ACT_PLAY, LUME_ACT_REFRESH_LIB,
-       LUME_ACT_SEARCH, LUME_ACT_LAUNCH, LUME_ACT_CLOUD, LUME_ACT_PAIR_CANCEL, LUME_ACT_PAUSE, LUME_ACT_RESUME,
-       LUME_ACT_EMU_ENTER, LUME_ACT_EMU_LEAVE, LUME_ACT_CONSOLE_OPEN, LUME_ACT_CONSOLE_CLOSE,
+       LUME_ACT_LAUNCH, LUME_ACT_CLOUD, LUME_ACT_PAIR_CANCEL, LUME_ACT_PAUSE, LUME_ACT_RESUME,
+       LUME_ACT_CONSOLE_OPEN,
        LUME_ACT_PROFILE,     // 2.4.0: game = avatar escolhido (0..LUME_AVATAR_MAX-1) para salvar no perfil da conta
        LUME_ACT_WIFI,        // Bartop: 0 procurar redes, 1 conectar (lume_wifi_ui_id/senha), 2 esquecer, 3 fechou a janela
        LUME_ACT_CONTROLES,   // Bartop: 0 procurar e parear, 1 esquecer (lume_controles_ui_id), 2 fechou a janela
@@ -59,19 +52,16 @@ void lume_register_system(int sys, const char* name, const char* label, const ch
                           const char* coreName, const char* folder);
 // Card do console na aba Emuladores: texto de baixo ("Nintendo · 1990") e a foto do aparelho (RGBA, sem fundo).
 void lume_system_info(int sys, const char* sub);
+void lume_system_warn(int sys, const char* text);      // aviso curto no card ("Falta a BIOS"); vazio = pronto
 void lume_set_system_art(int sys, const uint8_t* rgba, int w, int h);
 
 enum {
-    LF_B13, LF_B15, LF_B17, LF_B20, LF_B22, LF_B26, LF_B30, LF_B46,
-    LF_R13, LF_R15, LF_R17, LF_R20, LF_COUNT
+    LF_S20, LF_S24, LF_R24, LF_M24, LF_R28, LF_M28, LF_M36, LF_L40, LF_L58, LF_L64, LF_L120, LF_COUNT   // Hind: S semibold, R regular, M medium, L light
 };
 
 void        lume_init(int width, int height);
-const char* lume_font_name(int id);                       // "b13" -> assets/fonts/b13.png + .fnt
+const char* lume_font_name(int id);                       // "r24" -> assets/fonts/r24.png + .fnt
 int         lume_add_font(int id, const uint8_t* rgba, int w, int h, const char* meta, int metaLen);
-void        lume_set_logo(const uint8_t* rgba, int w, int h);
-int         lume_load_catalog(const char* text, int len);  // formato texto (legado); retorna a quantidade
-const char* lume_cover_file(int index);
 void        lume_set_cover(int index, const uint8_t* rgba, int w, int h);
 void        lume_prepare_for_game(void);                    // libera imagens do catálogo antes do emulador
 void        lume_button(int button, int down);
@@ -115,6 +105,12 @@ void        lume_set_cover_poster(int index, const uint32_t* argb, int w, int h)
 int         lume_cover_poster(int index, const uint32_t** argb, int* w, int* h);   // 1 = pôster na RAM (para gravar)
 int         lume_cover_wanted(int index);                    // 1 = a capa aparece agora (grade ou fila na tela)
 int         lume_queue_cover_indices(int* out, int cap);     // itens da fila na tela que ainda estão sem capa
+// Capas no tamanho exato da tela (estante, grade, detalhes), feitas pela thread de capas do app. lume_art_want entrega um pedido por
+// vez (a imagem de partida é lume_cover_poster); lume_art_make só faz conta e pode rodar em qualquer thread; lume_art_done devolve o
+// resultado (px de lume_alloc, que passa a ser da interface; nulo = não deu). Sem a thread, a interface prepara algumas por quadro.
+int         lume_art_want(int* game, uint32_t* ger, int* w, int* h);
+int         lume_art_make(const uint32_t* src, int sw, int sh, uint32_t* dst, int dw, int dh);
+void        lume_art_done(int game, uint32_t ger, uint32_t* px, int w, int h);
 // Varre um feed sem alterar o catálogo (pode rodar em outra thread): chama cb para cada capa.
 int         lume_feed_scan(const char* json, int len, void (*cb)(const char* url, const char* key, void* user), void* user);
 void        lume_key_for_url(const char* url, char out[24]);
@@ -163,19 +159,48 @@ int         lume_emu_state(int* sys);
 // Libera todas as capas decodificadas (cards, painéis, janela de detalhes). O cache em disco fica; a
 // janela visível volta pelo lume_cover_prefetch_indices.
 void        lume_release_covers(void);
-// Busca por nome nas abas Início e Conteúdos ("" = sem busca).
-void        lume_set_search(const char* utf8);
 const char* lume_search_text(void);
 
 // Tela durante o jogo: o app desenha o quadro do emulador em lume_framebuffer() e pode sobrepor estes.
 uint32_t*   lume_framebuffer(void);
 void        lume_draw_loading(const char* title, const char* sub);
-void        lume_draw_game_menu(const char* title, const char* const* items, int n, int sel, const char* foot);
 void        lume_draw_hud(const char* line1, const char* line2); // contador de FPS/temperatura no jogo
 void        lume_draw_osd(const char* text);       // aviso curto no canto (ex.: "Estado salvo")
 void        lume_invalidate(void);                 // redesenhar a interface inteira no próximo lume_tick
 
-// Configurações (aba Configurações e menu de pausa). Chaves: "emu_empty" (0/1), "smooth" (0/1),
+// Menu do jogo (L3 + R3): painel à esquerda, com a foto do jogo parado atrás. Os ids mudam quando a imagem muda.
+typedef struct { const char* nome; const char* valor; int icone, setas, perigo; } LumeMenuItem;   // icone: LMI_*; setas: muda com esquerda/direita
+typedef struct {
+    const char *titulo, *sub, *rodape, *dicaX, *dicaBola;
+    const LumeMenuItem* itens; int n, sel, linhas2;          // linhas2: nome em cima e valor embaixo (opções do emulador)
+    float entra;                                             // 0 a 1
+    const uint32_t* fundo; uint32_t fundoId;                 // foto do jogo (tela inteira); nulo = sem memória: painel cheio
+    const uint32_t* capa; int capaW, capaH; uint32_t capaId;
+    const uint32_t* previa; int previaW, previaH; uint32_t previaId; const char* previaTxt;   // imagem do espaço salvo
+    const char *pergunta, *perguntaTxt, *perguntaSim; int perguntaSel;                        // confirmação: 0 sim, 1 Cancelar
+} LumeMenu;
+enum { LMI_CONTINUAR = 4, LMI_SALVAR, LMI_CARREGAR, LMI_BOTOES, LMI_TELA, LMI_TV, LMI_REINICIAR, LMI_SAIR, LMI_DISCO, LMI_JOGADORES, LMI_CONTADOR, LMI_OPCOES, LMI_ABERTURA, LMI_CERTO, LMI_TAMANHO = 29 };
+void        lume_menu_begin(void);                     // a tela tem outra coisa: refaz tudo no próximo lume_draw_game_menu
+int         lume_menu_rows(const LumeMenu* m);         // quantos itens cabem
+void        lume_draw_game_menu(const LumeMenu* m);
+
+// Abertura do Lume (não usa o catálogo: pode rodar enquanto outra thread o carrega). saiMs < 0 = a marca ainda fica.
+void        lume_set_wordmark(const uint8_t* rgba, int w, int h);
+uint32_t*   lume_opening(int ms, int saiMs);
+void        lume_opening_end(void);                    // a tela do Lume entra, com as capas subindo
+
+void        lume_set_clock(int minutes);               // minutos desde a meia-noite; -1 = não mostrar
+int         lume_take_sound(void);                     // som pedido pela interface (LSM_*, lume_som_menu.h) ou -1
+// Favoritos: texto com um número por linha, gravado pelo app quando lume_fav_dirty devolve 1.
+void        lume_fav_load(const char* text, int len);
+int         lume_fav_dump(char* out, int cap);
+int         lume_fav_dirty(void);
+// Desempenho: fn(tarefa, n, dado) roda tarefa(0..n-1) em várias threads e só volta no fim (0 = não deu, a interface faz sozinha).
+void        lume_set_parallel(int (*fn)(void (*task)(int, void*), int n, void* data));
+void        lume_set_level(int level);                 // economia: 0 tudo, 1 símbolos parados, 2 sem reflexos, 3 sem troca gradual de cor
+int         lume_dirty_area(int* x, int* y, int* w, int* h);   // retângulo refeito no último lume_render; devolve quantos pontos (0 = nada)
+
+// Configurações (aba Ajustes e menu do jogo). Chaves: "emu_empty" (0/1), "smooth" (0/1),
 // "scale" (0 proporção original, 1 pixels inteiros, 2 esticar), "scanlines" (0, 1 leve, 2 forte).
 int         lume_setting(const char* key);
 int         lume_setting_count(const char* key);
@@ -192,7 +217,7 @@ void        lume_cloud_info(const char* account, const char* sync);
 void        lume_pair_show(const char* code, const char* url, const uint8_t* qr, int qrSize, const char* status);
 void        lume_pair_hide(void);
 // Convite "Salve suas coisas na nuvem: entre ou crie sua conta Lume". Cruz pede LUME_ACT_CLOUD game 0 (login
-// por código), Círculo fecha, Quadrado pede LUME_ACT_CLOUD game 4 (não perguntar de novo).
+// por código). A conta é obrigatória: não há botão para fechar. No Bartop, Triângulo abre o Wi-Fi.
 void        lume_account_prompt(int show);
 int         lume_account_prompt_open(void);
 

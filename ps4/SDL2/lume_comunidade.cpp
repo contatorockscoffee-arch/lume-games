@@ -108,7 +108,7 @@ static void erroDe(int s, const char* resp, const char* why) {
     char e[200] = "";
     if (resp) { const char* v = strstr(resp, "\"error\""); if (v) { v = strchr(v + 7, '"'); if (v) lume_comm_json_str(v, e, sizeof e); } }
     if (s == 428) { setAviso(3, e[0] ? e : "Aceite as regras da Comunidade para participar."); return; }
-    if (s == 401) { setAviso(0, "Conecte sua Conta Lume em Configurações para entrar na Comunidade."); return; }
+    if (s == 401) { setAviso(0, "Conecte sua Conta Lume em Ajustes para entrar na Comunidade."); return; }
     if (e[0]) { setAviso(s == 403 ? 4 : -1, e); return; }
     if (s == 403) { setAviso(4, "Sua conta não pode participar da Comunidade agora (silenciada ou banida)."); return; }
     if (s == 429) { avisar("Muitas mensagens seguidas. Espere um pouco."); return; }
@@ -171,7 +171,7 @@ static void jsonEsc(const char* s, char* out, int n) {   // texto -> "string" JS
     out[j++] = '"'; out[j] = 0;
 }
 static int thread(void*) {
-    if (!lume_cloud_linked()) { setAviso(0, "Conecte sua Conta Lume em Configurações para entrar na Comunidade."); rodando = 0; return 0; }
+    if (!lume_cloud_linked()) { setAviso(0, "Conecte sua Conta Lume em Ajustes para entrar na Comunidade."); rodando = 0; return 0; }
     if (aceitarPendente) {
         char* r = nullptr; int len = 0; char why[160] = "";
         int s = lume_cloud_api("POST", "/community/rules", "{}", &r, &len, why, sizeof why); free(r);
