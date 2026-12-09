@@ -199,7 +199,11 @@ static void press(int b) {
         return;
     }
     if (flOn) { filtrosPress(b); return; }
-    if (tab == TAB_COMM) commPress(b); else if (tab == TAB_DOWNLOADS) downloadsPress(b); else if (tab == TAB_SETTINGS) ajustesPress(b); else if (tab == TAB_LIB && !libLevel) consolesPress(b); else gradePress(b);
+    if (tab == TAB_COMM) commPress(b); else if (tab == TAB_DOWNLOADS) downloadsPress(b); else if (tab == TAB_SETTINGS) ajustesPress(b);
+#ifdef LUME_LINUX
+    else if (tab == TAB_TV) tvPress(b);
+#endif
+    else if (tab == TAB_LIB && !libLevel) consolesPress(b); else gradePress(b);
 }
 
 // ---------------------------------------------------------------- som de cada toque: compara o foco antes e depois

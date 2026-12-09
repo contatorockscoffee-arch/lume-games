@@ -1,0 +1,125 @@
+#!/bin/sh
+# Spotify no Bartop: o spotifyd é um receptor Spotify Connect (o Bartop aparece como caixa de som "Lume Bartop" no
+# app do celular, na mesma rede). Não guarda senha: o celular entrega um acesso ao receptor, que fica em cache.
+# O controle é local, pelo MPRIS no D-Bus do sistema (sem Web API).
+#
+# Uso: lume-spotify ligar | desligar | boot | estado | tocar | anterior | proxima | mais | menos
+#   ligar/desligar  liga ou desliga de vez (grava spotify=1/0 no settings.txt do Lume) e acerta o som (lume-audio)
+#   boot            no começo do boot (S60lume-tv): liga se a pessoa deixou ligado
+#   estado          linhas chave=valor para o painel do Lume: ligado, conectado, tocando, volume, titulo, artista, aviso
+#
+# Para os testes: LUME_SETTINGS (settings.txt), LUME_TV_DIR (/data/lume-tv), LUME_DBUS_SEND (dbus-send),
+# LUME_SPOTIFYD (o programa), LUME_RUN (/run) e LUME_AUDIO (lume-audio).
+
+SETTINGS=${LUME_SETTINGS:-/data/lume-retro/settings.txt}
+DIR=${LUME_TV_DIR:-/data/lume-tv}
+RUN=${LUME_RUN:-/run}
+DS=${LUME_DBUS_SEND:-dbus-send}
+SPOTIFYD=${LUME_SPOTIFYD:-/usr/bin/spotifyd}
+AUDIO=${LUME_AUDIO:-/usr/bin/lume-audio}
+PID=$RUN/lume-spotifyd.pid
+CONF=$RUN/lume-spotifyd.conf
+MP=/org/mpris/MediaPlayer2
+PL=org.mpris.MediaPlayer2.Player
+
+ligado_no_menu() { grep -q '^spotify=1' "$SETTINGS" 2>/dev/null; }
+rodando() { [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+
+grava_escolha() { # $1 = 0 | 1 (a mesma chave que o Lume grava em Ajustes)
+    mkdir -p "$(dirname "$SETTINGS")"
+    if grep -q '^spotify=' "$SETTINGS" 2>/dev/null; then sed -i "s/^spotify=.*/spotify=$1/" "$SETTINGS"; else echo "spotify=$1" >> "$SETTINGS"; fi
+}
+
+inicia() {
+    rodando && return 0
+    [ -x "$SPOTIFYD" ] || { echo "lume-spotify: spotifyd não está nesta imagem" >&2; return 1; }
+    mkdir -p "$DIR/spotify-cache" "$RUN"
+    # nome na lista de dispositivos do celular, som pelo ALSA "default" (misturado com o jogo pelo lume-audio),
+    # volume próprio (não mexe no volume do jogo) e cache limitado no /data
+    cat > "$CONF" <<EOF
+[global]
+device_name = "Lume Bartop"
+device_type = "speaker"
+backend = "alsa"
+device = "default"
+volume_controller = "softvol"
+initial_volume = 60
+bitrate = 160
+cache_path = "$DIR/spotify-cache"
+max_cache_size = 300000000
+use_mpris = true
+dbus_type = "system"
+EOF
+    # prioridade abaixo do jogo: o emulador nunca espera pelo Spotify
+    nice -n 5 "$SPOTIFYD" --no-daemon --config-path "$CONF" >> "$DIR/spotifyd.log" 2>&1 &
+    echo $! > "$PID"
+}
+para() {
+    rodando && kill "$(cat "$PID")" 2>/dev/null
+    rm -f "$PID"
+    killall spotifyd 2>/dev/null
+    return 0
+}
+
+# ---- MPRIS (org.mpris.MediaPlayer2.spotifyd.instanceNNN)
+nome() {
+    $DS --system --print-reply --reply-timeout=1500 --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null |
+        sed -n 's/.*string "\(org\.mpris\.MediaPlayer2\.spotifyd[^"]*\)".*/\1/p' | head -n 1
+}
+prop() { # $1 nome, $2 propriedade
+    $DS --system --print-reply --reply-timeout=1500 --dest="$1" $MP org.freedesktop.DBus.Properties.Get string:$PL string:"$2" 2>/dev/null
+}
+metodo() { $DS --system --print-reply --reply-timeout=1500 --dest="$1" $MP $PL."$2" > /dev/null 2>&1; }
+# texto do primeiro 'string "..."' depois da linha com a chave (o título vem logo abaixo; o artista, dentro de um array)
+campo() { awk -v k="string \"$1\"" 'achou && /string "/ { sub(/^[^"]*"/, ""); sub(/"[^"]*$/, ""); print; exit } index($0, k) { achou = 1 }'; }
+limpa() { tr -d '\n\r' | cut -c 1-150; }
+
+estado() {
+    if ! rodando; then
+        echo ligado=0
+        ligado_no_menu && echo "aviso=O Spotify está ligando. Espere alguns segundos." || echo "aviso=O Spotify está desligado. Ligue em Ajustes, na parte Modo TV."
+        return 0
+    fi
+    echo ligado=1
+    n=$(nome)
+    if [ -z "$n" ]; then
+        echo conectado=0
+        echo "aviso=No app do Spotify, toque em Dispositivos e escolha Lume Bartop (o celular precisa estar na mesma rede)."
+        return 0
+    fi
+    st=$(prop "$n" PlaybackStatus | sed -n 's/.*string "\([A-Za-z]*\)".*/\1/p')
+    md=$(prop "$n" Metadata)
+    t=$(echo "$md" | campo xesam:title | limpa)
+    a=$(echo "$md" | campo xesam:artist | limpa)
+    v=$(prop "$n" Volume | sed -n 's/.*double \([0-9.]*\).*/\1/p')
+    if [ -z "$t" ] && [ "$st" != Playing ] && [ "$st" != Paused ]; then
+        echo conectado=0
+        echo "aviso=Escolha uma música no celular: ela toca aqui."
+        return 0
+    fi
+    echo conectado=1
+    [ "$st" = Playing ] && echo tocando=1 || echo tocando=0
+    [ -n "$v" ] && echo "volume=$(awk -v v="$v" 'BEGIN { printf "%d", v * 100 + 0.5 }')"
+    echo "titulo=$t"
+    echo "artista=$a"
+}
+
+volume() { # $1 = +5 | -5 (por cento)
+    n=$(nome); [ -n "$n" ] || return 1
+    v=$(prop "$n" Volume | sed -n 's/.*double \([0-9.]*\).*/\1/p'); [ -n "$v" ] || v=0.6
+    novo=$(awk -v v="$v" -v d="$1" 'BEGIN { x = v + d / 100; if (x < 0) x = 0; if (x > 1) x = 1; printf "%.2f", x }')
+    $DS --system --print-reply --reply-timeout=1500 --dest="$n" $MP org.freedesktop.DBus.Properties.Set string:$PL string:Volume variant:double:"$novo" > /dev/null 2>&1
+}
+
+case "${1:-estado}" in
+    ligar)    grava_escolha 1; "$AUDIO" aplicar > /dev/null 2>&1; inicia ;;
+    desligar) grava_escolha 0; para; "$AUDIO" aplicar > /dev/null 2>&1; true ;;
+    boot)     if ligado_no_menu; then inicia; else para; fi ;;
+    estado)   estado ;;
+    tocar)    n=$(nome); [ -n "$n" ] && metodo "$n" PlayPause ;;
+    anterior) n=$(nome); [ -n "$n" ] && metodo "$n" Previous ;;
+    proxima)  n=$(nome); [ -n "$n" ] && metodo "$n" Next ;;
+    mais)     volume 5 ;;
+    menos)    volume -5 ;;
+    *)        echo "uso: lume-spotify ligar | desligar | boot | estado | tocar | anterior | proxima | mais | menos" >&2; exit 2 ;;
+esac

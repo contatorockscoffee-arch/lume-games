@@ -15,8 +15,8 @@
 
 typedef struct {
     SDL_Renderer* r;
-    SDL_Texture *jogo, *pre, *linhas, *camada[2];
-    int jw, jh, pw, ph, lh, lch, lscan, cw[2], ch[2];
+    SDL_Texture *jogo, *pre, *linhas, *camada[3];   // camadas: 0 aviso, 1 contador, 2 painel do Spotify
+    int jw, jh, pw, ph, lh, lch, lscan, cw[3], ch[3];
 } LumeGpu;
 
 static inline SDL_Texture* lume_gpu_tex(SDL_Renderer* r, SDL_Texture** t, int* tw, int* th, int w, int h, int uso) {

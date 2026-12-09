@@ -173,6 +173,9 @@ static void desenhaDicas() {
     else if (tab == TAB_JOGOS || tab == TAB_LIB) { if (!estanteOn()) dica(B_X, acaoJogo(g)); dica(B_TRI, "Opções"); dica(B_QUAD, "Buscar"); if (tab == TAB_LIB) dica(B_BOLA, "Consoles"); }
     else if (grade) { int a = primaryAction(g); dica(B_X, "Detalhes"); if (a != LUME_ACT_NONE) dica(B_TRI, actionLabel(a, g)); dica(B_QUAD, "Buscar"); dica(B_OPT, "Filtros"); }
     else if (tab == TAB_COMM && commEst == 2) { if (commAberta < 0) dica(B_X, "Abrir sala"); else { dica(B_X, "Escrever"); dica(B_BOLA, "Salas"); } dica(B_QUAD, "Atualizar"); }
+#ifdef LUME_LINUX
+    else if (tab == TAB_TV) dica(B_X, tvSel == TV_SPOTIFY ? "Ligar ou desligar" : "Abrir");
+#endif
     else if (tab == TAB_SETTINGS) { int tp = nAj ? ajs[ajSel].tipo : AJ_OPCAO; if (tp == AJ_OPCAO) { dica(B_X, "Mudar"); dica(B_TRI, "Valor anterior"); } else if (tp != AJ_INFO) dica(B_X, "Abrir"); }
     if (grade && nVis) dica(B_L2R2, "Letras"); if (!emuModo) dica(B_L1R1, "Abas"); else if (libLevel) dica(B_L1R1, "Sair do modo emulador"); dicasDesenha(MX(), SW - MX());
 }
@@ -216,7 +219,11 @@ static void desenhaTudo() {
     if ((syncMode == 1 || syncMode == 3) && q != 1) { desenhaSync(); desenhaAviso(); quadroFim(); return; }
     gAlfa = (int)(255 * entraA.v); gDy = fround((1 - entraA.v) * 18);
     if (tab == TAB_LIB && !libLevel) desenhaConsoles(); else if (estanteOn()) desenhaEstante(); else if (isGridTab(tab)) desenhaGrade(tab == TAB_LIB ? PL_NAME[SYS_PL[libSys]] : TAB_NAME[tab]);
-    else if (tab == TAB_DOWNLOADS) desenhaDownloads(); else if (tab == TAB_COMM) desenhaComunidade(); else desenhaAjustes();
+    else if (tab == TAB_DOWNLOADS) desenhaDownloads(); else if (tab == TAB_COMM) desenhaComunidade();
+#ifdef LUME_LINUX
+    else if (tab == TAB_TV) desenhaTV();
+#endif
+    else desenhaAjustes();
     gAlfa = 255; gDy = 0; desenhaTopo(); desenhaDicas(); desenhaLetraGrande(); desenhaFiltros();
     if (q != janQual) { if (q) { animPoe(janA, 0); animVai(janA, 1, 220); } janQual = q; }
     if (q) desenhaJanela(q); desenhaAviso(); quadroFim();

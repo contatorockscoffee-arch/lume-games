@@ -34,7 +34,38 @@ placa_hdmi() {
     lista_placas | sed -n 's/^card [0-9]*: \([^ ]*\) \[.*device \([0-9]*\): .*\(HDMI\|Digital\).*/\1 \2/p' | head -n 1
 }
 
+# Spotify ligado (spotify=1 no settings.txt, ver lume-spotify): o som dele e o do jogo tocam juntos, então a saída
+# passa por uma mistura (dmix). Desligado, fica como sempre foi: direto na placa, sem nada no caminho.
+mistura() { grep -q '^spotify=1' "$LUME_SETTINGS" 2>/dev/null; }
+
 grava_conf() { # $1 = placa, $2 = device, $3 = nome da saída
+    if mistura; then
+        # 256 quadros por período e 4 períodos (~21 ms a 48 kHz): a mesma folga que o Lume pede sozinho.
+        # ipc_perm 0666: o navegador do Modo TV roda com outro usuário e precisa entrar na mesma mistura.
+        cat > "$CONF" <<EOF
+# Gerado por lume-audio ($3, com mistura para o Spotify). Não edite: rode "lume-audio p2" ou "lume-audio hdmi".
+pcm.lumemistura {
+    type dmix
+    ipc_key 4242
+    ipc_perm 0666
+    slave {
+        pcm "hw:$1,$2"
+        rate 48000
+        period_size 256
+        buffer_size 1024
+    }
+}
+pcm.!default {
+    type plug
+    slave.pcm "lumemistura"
+}
+ctl.!default {
+    type hw
+    card $1
+}
+EOF
+        return 0
+    fi
     cat > "$CONF" <<EOF
 # Gerado por lume-audio ($3). Não edite: rode "lume-audio p2" ou "lume-audio hdmi".
 pcm.!default {

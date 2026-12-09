@@ -40,6 +40,7 @@
 #include "lume_linux_queda.h"  // queda: o log mostra onde
 #include "lume_wifi.h"         // Configurações > Wi-Fi
 #include "lume_controles.h"    // Configurações > Controles sem fio
+#include "lume_tv_app.h"       // aba TV: Netflix, YouTube, espelhar o celular (o Lume fecha e o lume-tv assume a tela)
 #include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
 
@@ -3202,6 +3203,7 @@ static void presentRaw() {
 // Configurações do Bartop: som (P2/HDMI), resolução e formato do menu. O que está em uso na tela e no som
 // (lido do settings.txt na abertura); -1 = nunca escolhido (= padrão 0).
 static int linuxAplicado[3] = {-1, -1, -1};
+static int spotifyAplicado = -1;   // Spotify (Ajustes > Modo TV): o que está valendo agora
 // Chamado depois de gravar o settings.txt. Som: roda o lume-audio (se a saída não existe, volta a escolha).
 // Qualquer mudança reabre o Lume (o S95lume abre de novo em 3 s) para o som e a tela valerem.
 static void lume_linux_aplicar() {
@@ -3209,6 +3211,12 @@ static void lume_linux_aplicar() {
     int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
     int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
     bool reabrir = res != resAntes || fmt != fmtAntes;
+    // Spotify: liga ou desliga o receptor; o som passa a misturar (ou não) com o do jogo, então o Lume reabre
+    int spot = lume_setting("spotify");
+    if (spot != (spotifyAplicado < 0 ? 0 : spotifyAplicado)) {
+        if (system(spot ? "/usr/bin/lume-spotify ligar >> /data/lume.log 2>&1" : "/usr/bin/lume-spotify desligar >> /data/lume.log 2>&1") != 0) printf("[spotify] lume-spotify %s falhou\n", spot ? "ligar" : "desligar");
+        spotifyAplicado = spot; reabrir = true;
+    }
     if (som != somAntes) {
         char cmd[80]; snprintf(cmd, sizeof cmd, "/usr/bin/lume-audio %s >> /data/lume.log 2>&1", som ? "hdmi" : "p2");
         if (system(cmd) != 0) {
@@ -3416,7 +3424,8 @@ int main(int, char**) {
     // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
     { int len = 0; char* st = readFile(SETTINGS_FILE, &len);
       int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
-      linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar; free(st);
+      linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar;
+      spotifyAplicado = lume_linux_setting_txt(st, "spotify"); free(st);
       window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
     lume_queda_instalar();
 #else
@@ -3627,7 +3636,7 @@ int main(int, char**) {
 #ifdef LUME_LINUX
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
-        lume_wifi_passo(); lume_controles_passo();
+        lume_wifi_passo(); lume_controles_passo(); lume_tv_passo();
         // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
         if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
         {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
@@ -3688,6 +3697,10 @@ int main(int, char**) {
             else if (act == LUME_ACT_CLOUD && (game == 7 || game == 8)) lume_remoto_responder(game == 7);
             else if (act == LUME_ACT_WIFI) lume_wifi_acao(game);
             else if (act == LUME_ACT_CONTROLES) lume_controles_acao(game);
+            else if (act == LUME_ACT_TV) {   // o Lume fecha; o S95lume chama o lume-tv e abre o Lume de novo quando ele terminar
+                const char* t = lume_tv_acao(game);
+                if (t) { lume_draw_loading(t, "Para voltar ao Lume, aperte PS no controle (ou Select + Start juntos)"); presentRaw(); SDL_Delay(600); lume_linux_sair(); }
+            }
             else if (act == LUME_ACT_ENERGIA) {   // o init fecha o Lume (S95lume stop) e grava o disco
                 printf("[lume] pedido para %s\n", game == 1 ? "desligar" : "reiniciar");
                 if (system(game == 1 ? "(sleep 1; poweroff) > /dev/null 2>&1 &" : "(sleep 1; reboot) > /dev/null 2>&1 &") != 0) lume_toast("Não deu certo. Tente de novo.");

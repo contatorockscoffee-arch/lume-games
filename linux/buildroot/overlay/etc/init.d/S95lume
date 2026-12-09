@@ -11,6 +11,15 @@ laco() {
         echo "=== $(date) abrindo o Lume" >> /data/lume.log
         HOME=/root SDL_VIDEODRIVER=kmsdrm /app0/lume >> /data/lume.log 2>&1
         echo "=== $(date) o Lume fechou ($?)" >> /data/lume.log
+        # Modo TV: o Lume fechou de propósito para o navegador ou o espelhamento usarem a tela (lume-tv).
+        # Quando eles terminam, o Lume abre de novo na hora. Isso não conta como falha de uma versão nova.
+        if [ -s /run/lume-proximo ]; then
+            p=$(cat /run/lume-proximo); rm -f /run/lume-proximo
+            echo "=== $(date) Modo TV: lume-tv $p" >> /data/lume.log
+            # shellcheck disable=SC2086
+            /usr/bin/lume-tv $p >> /data/lume.log 2>&1
+            continue
+        fi
         /usr/bin/lume-atualizacao fechou   # versão recém-instalada que não fica aberta: volta para a anterior
         sleep 3
     done

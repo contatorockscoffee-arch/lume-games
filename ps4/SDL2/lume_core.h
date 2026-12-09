@@ -40,7 +40,9 @@ enum { LUME_ACT_NONE = 0, LUME_ACT_DOWNLOAD, LUME_ACT_CANCEL, LUME_ACT_INSTALL, 
        LUME_ACT_ENERGIA,     // Bartop: 0 reiniciar, 1 desligar (já confirmado na janela)
        LUME_ACT_COMM,        // Comunidade (abaixo)
        LUME_ACT_EMU_MODO,    // PS4: game 1 entrou no modo emulador (soltar a Loja), 0 saiu (carregar de novo)
-       LUME_ACT_APAGAR_ROM };  // 2.6.4: apagar do disco a ROM da biblioteca (game), já confirmado na janela      // Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
+       LUME_ACT_APAGAR_ROM,  // 2.6.4: apagar do disco a ROM da biblioteca (game), já confirmado na janela
+       LUME_ACT_TV };        // Bartop: aba TV. game 0..4 navegador (Netflix, Disney+, Prime Video, Max, YouTube), 5 iPhone, 6 Android, 7 Android sem fio, 20 instalar o navegador
+// Comunidade: game 0 abriu sala (buscar), 1 enviar lume_comm_ui_text(), 2 aceitar regras, 3 atualizar
 
 // Consoles da biblioteca de jogos (backups do próprio usuário, rodando nos cores libretro). A lista
 // vem do app (tabela SYSTEMS em lume_retro.cpp): cada um é registrado com lume_register_system,
@@ -181,6 +183,14 @@ uint32_t*   lume_framebuffer(void);
 void        lume_draw_loading(const char* title, const char* sub);
 void        lume_draw_hud(const char* line1, const char* line2); // contador de FPS/temperatura no jogo
 void        lume_draw_osd(const char* text);       // aviso curto no canto (ex.: "Estado salvo")
+#ifdef LUME_LINUX
+// Bartop: painel do Spotify por cima do jogo (linux/app/compat/lume_spotify.h) e o pedaço da tela que ele ocupa
+void        lume_spotify_area(int* x, int* y, int* w, int* h);
+// Aba TV: estado do navegador (0 não instalado, 1 baixando com pct, 2 instalado com a versão) e se a aba está na tela
+void        lume_tv_navegador(int estado, int pct, const char* versao);
+int         lume_tv_visivel(void);
+void        lume_draw_spotify(int ligado, int conectado, int tocando, int volume, const char* titulo, const char* artista, const char* aviso);
+#endif
 void        lume_invalidate(void);                 // redesenhar a interface inteira no próximo lume_tick
 
 // Menu do jogo (L3 + R3): painel à esquerda, com a foto do jogo parado atrás. Os ids mudam quando a imagem muda.

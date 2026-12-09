@@ -80,12 +80,12 @@ static int atoi_(const char* s) { int v = 0; while (*s == ' ') s++; while (*s >=
 // ---------------------------------------------------------------- estado da interface
 // Jogos = tudo que dá para jogar agora (ROMs guardadas e, no PS4, o que foi baixado da Loja); Loja = o que dá para baixar.
 // TAB_HOME é a Loja do PS4 e TAB_ROMS a do Bartop, que só tem ROMs; cada aparelho mostra uma delas.
-enum { TAB_JOGOS, TAB_HOME, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_COUNT };
-static const char* TAB_NAME[TAB_COUNT] = {"Jogos", "Loja", "Loja", "Emuladores", "Downloads", "Ajustes", "Comunidade"};
+enum { TAB_JOGOS, TAB_HOME, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_TV, TAB_COUNT };   // TAB_TV: só no Bartop (lume_tv.h)
+static const char* TAB_NAME[TAB_COUNT] = {"Jogos", "Loja", "Loja", "Emuladores", "Downloads", "Ajustes", "Comunidade", "TV"};
 #ifdef LUME_LINUX
 #define LUME_LINUX_OU(linux, ps4) linux
 static const bool LOJA_ROMS = true;
-static const int NAV_TABS[] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};
+static const int NAV_TABS[] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};
 #else
 #define LUME_LINUX_OU(linux, ps4) ps4
 static const bool LOJA_ROMS = false;
@@ -146,6 +146,7 @@ static Setting SETTINGS[] = {
     {"som", "Saída de som", "P2 é a saída verde da placa-mãe. HDMI manda o som pela TV. O Lume reabre para trocar.", CH_SOM, 2, 0},
     {"tela_res", "Resolução da tela", "Automática acompanha o monitor. Se ele não aceitar a escolhida, volta à automática. O Lume reabre.", CH_RES, 9, 0},
     {"tela_formato", "Formato do menu na tela", "Automático usa o menu 4:3 ou 16:9 conforme a tela. Esticar tira as faixas que sobrarem. O Lume reabre.", CH_FORMATO, 2, 0},
+    {"spotify", "Spotify no Bartop", "O Bartop aparece como caixa de som no app do Spotify. No jogo, L1 + L2 + R1 + R2 + X + Bola abre o painel. O Lume reabre.", CH_LIGA, 2, 0},
     {"remoto", "Acesso remoto pelo computador", "No computador, abra Conectar Bartop e autorize aqui na TV. Desligar esquece os autorizados.", CH_LIGA, 2, 1},
 #endif
     {"vista", "Jeito de ver os jogos", "Estante mostra uma capa grande por vez; grade mostra várias.", CH_VISTA, 2, 0},
@@ -1060,6 +1061,7 @@ static void enPress(int b) {
 #include "lume_estado.h"
 static int voltaPara = -1; static bool esperava = false;     // onde o foco estava antes de ler as pastas de novo
 #include "lume_telas.h"
+#include "lume_tv.h"          // Bartop: aba TV (streaming, espelhamento e Spotify)
 #include "lume_janelas.h"
 #include "lume_menu_jogo.h"
 
@@ -1998,6 +2000,34 @@ void lume_draw_osd(const char* text) {
     if (!text || !*text) return; T = &TEMAS[0]; quadroInicio(); int w = imin(textW(LF_M24, text) + 90, 976 - MX()), h = 56, x = SW - w - MX(), y = 48;
     fillRound(x, y, w, h, 28, withA(T->chapa, 240)); drawIcone(IC_CERTO, x + 36, y + h / 2, 26, T->luz, 28); drawTextFit(LF_M24, x + 62, textYCenter(LF_M24, y, h), text, T->texto, w - 88); quadroSobre();
 }
+#ifdef LUME_LINUX
+// Bartop: painel do Spotify por cima do jogo (linux/app/compat/lume_spotify.h). Faixa no pé da tela, no meio.
+void lume_spotify_area(int* x, int* y, int* w, int* h) { *w = imin(920, SW - 2 * MX()); *h = 248; *x = (SW - *w) / 2; *y = SH - *h - 44; }
+void lume_draw_spotify(int ligado, int conectado, int tocando, int volume, const char* titulo, const char* artista, const char* aviso) {
+    T = &TEMAS[0]; quadroInicio(); int x, y, w, h; lume_spotify_area(&x, &y, &w, &h);
+    fillRound(x, y, w, h, 30, withA(T->carvao, 238)); strokeRound(x, y, w, h, 30, 2, withA(T->luz, 160));
+    drawText(LF_M24, x + 34, y + 20, "Spotify", T->luz);
+    drawTextR(LF_R24, x + w - 34, y + 20, "L1 L2 R1 R2 X Bola: volta ao jogo", T->apoio);
+    const char* t1; const char* t2;
+    if (!ligado) { t1 = "O Spotify está desligado"; t2 = "Ligue em Ajustes, na parte Modo TV."; }
+    else if (!conectado) { t1 = "Nenhum celular tocando aqui"; t2 = "No app do Spotify, toque em Dispositivos e escolha Lume Bartop."; }
+    else { t1 = titulo && *titulo ? titulo : "Música sem nome"; t2 = artista && *artista ? artista : ""; }
+    if (aviso && *aviso && (!ligado || !conectado)) t2 = aviso;
+    drawTextFit(LF_M36, x + 34, y + 62, t1, T->texto, w - 68);
+    drawTextFit(LF_R28, x + 34, y + 114, t2, T->apoio, w - 68);
+    if (!ligado) { quadroSobre(); return; }
+    // controles: ◀ ▶ música  •  ✕ tocar/pausar  •  ▲ ▼ volume (barra)  •  ◯ fechar
+    int cy = y + h - 44, cx = x + 34; const int tam = 30;
+    drawIcone(IC_ESQ, cx + 15, cy, tam, T->texto); drawIcone(IC_DIR, cx + 50, cy, tam, T->texto); cx = drawText(LF_R24, cx + 76, textYCenter(LF_R24, cy - 18, 36), "Música", T->apoio) + 34;
+    drawIcone(IC_X, cx + 15, cy, tam, T->x); drawIcone(tocando ? IC_PAUSA : IC_PLAY, cx + 52, cy, tam, T->texto);
+    cx = drawText(LF_R24, cx + 78, textYCenter(LF_R24, cy - 18, 36), tocando ? "Pausar" : "Tocar", T->apoio) + 34;
+    drawIcone(IC_CIMA, cx + 15, cy, tam, T->texto); drawIcone(IC_BAIXO, cx + 50, cy, tam, T->texto);
+    cx = drawText(LF_R24, cx + 76, textYCenter(LF_R24, cy - 18, 36), "Volume", T->apoio) + 16;
+    int bw = imax(60, x + w - 34 - 150 - cx); if (volume >= 0) barra(cx, cy - 5, bw, 10, volume / 100.0f, T->luz); cx += bw + 26;
+    drawIcone(IC_BOLA, cx + 15, cy, tam, T->bola); drawText(LF_R24, cx + 40, textYCenter(LF_R24, cy - 18, 36), "Fechar", T->apoio);
+    quadroSobre();
+}
+#endif
 
 // ---- Comunidade: dados vindos do app (lume_comunidade.cpp)
 void lume_comm_ui_begin(int estado, const char* aviso) { commEst = estado; scpy(commAviso, sizeof commAviso, aviso); nCommSalas = 0; nCommMsgs = 0; nCommRegras = 0; }
