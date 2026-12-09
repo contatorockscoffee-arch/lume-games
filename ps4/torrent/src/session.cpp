@@ -279,6 +279,16 @@ template <class F> static void lume_guarda(const char* onde, F&& f) {
     catch (...) { std::printf("[torrent] erro em %s\n", onde); }
 }
 
+// PS4 2.6.5: o PS4 limita quantas linhas paralelas um app pode ter. Quando acaba, criar mais uma lança erro; o erro
+// saía da função com outras linhas ainda vivas e o C++ fechava o Lume inteiro (CE-34878-0 logo ao abrir, ao retomar
+// um torrent). Agora a linha que não pôde ser criada volta vazia (não "joinable") e o torrent segue com as que tem.
+template <class F> static std::thread lume_linha(const char* onde, F&& f) {
+    try { return std::thread(std::forward<F>(f)); }
+    catch (const std::exception& e) { std::printf("[torrent] sem linha livre para %s: %s\n", onde, e.what()); }
+    catch (...) { std::printf("[torrent] sem linha livre para %s\n", onde); }
+    return std::thread();
+}
+
 void Session::tracker_thread() {
     std::string event = "started";
     while (should_run()) {
@@ -460,7 +470,12 @@ void Session::resolve_metadata() {
 
     static constexpr int METADATA_WORKERS = 8;
     std::vector<std::thread> workers;
-    for (int i = 0; i < METADATA_WORKERS; ++i) workers.emplace_back(worker);
+    workers.reserve(METADATA_WORKERS);
+    for (int i = 0; i < METADATA_WORKERS; ++i) {
+        std::thread t = lume_linha("metadados", [&] { lume_guarda("metadados", worker); });
+        if (!t.joinable()) break;   // sem linha livre: segue com as que já tem
+        workers.push_back(std::move(t));
+    }
 
     const auto started = Clock::now();
     while (!found.load() && !stop_requested_.load()) {
@@ -645,12 +660,13 @@ void Session::run_peer_pool() {
             if (!addr) break;
             auto done = std::make_shared<std::atomic<bool>>(false);
             PeerAddr a = *addr;
-            workers.push_back(WorkerEntry{
-                std::thread([this, a, done]() {
-                    lume_guarda("conexao", [&] { peer_worker(a); });
-                    done->store(true, std::memory_order_release);
-                }),
-                done});
+            std::thread t = lume_linha("conexao", [this, a, done]() {
+                lume_guarda("conexao", [&] { peer_worker(a); });
+                done->store(true, std::memory_order_release);
+            });
+            if (!t.joinable()) { release_peer(a, false); break; }   // sem linha livre: tenta de novo na próxima volta
+            workers.reserve(workers.size() + 1);
+            workers.push_back(WorkerEntry{std::move(t), done});
         }
 
         std::unique_lock<std::mutex> lk(wake_mutex_);
@@ -696,9 +712,9 @@ void Session::start() {
             // Resumed magnet: metadata already on disk.
         }
 
-        t_progress = std::thread([this] { lume_guarda("progresso", [this] { progress_thread(); }); });
-        t_tracker  = std::thread([this] { lume_guarda("tracker", [this] { tracker_thread(); }); });
-        if (dht_) t_dht = std::thread([this] { lume_guarda("dht", [this] { dht_thread(); }); });
+        t_progress = lume_linha("progresso", [this] { lume_guarda("progresso", [this] { progress_thread(); }); });
+        t_tracker  = lume_linha("tracker", [this] { lume_guarda("tracker", [this] { tracker_thread(); }); });
+        if (dht_) t_dht = lume_linha("dht", [this] { lume_guarda("dht", [this] { dht_thread(); }); });
 
         if (!meta_) {
             resolve_metadata();
