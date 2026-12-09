@@ -8,7 +8,9 @@ falha() { echo "FALHOU ($TELA): $1"; R=1; }
 ok() { echo "ok: $1"; }
 rm -rf /data/lume /data/lume-retro /tmp/lume-aberto /tmp/lume-botao* /tmp/lume-foto; mkdir -p "$D" /data/lume/roms/snes
 printf 'servidor=https://example.invalid\ntoken=inventado\n' > "$D/nuvem.txt"      # sem conta, a janela do convite cobre tudo; aqui não há rede
-echo 1 > "$D/covers-sync.txt"; printf 'tempos=1\n' > "$D/settings.txt"
+# Loja só com itens inventados: as listas que vêm no pacote saem desta cópia, para nenhuma foto mostrar catálogo
+rm -f /app0/assets/misc/*.json; { printf '{"DATA":{'; for i in 1 2 3 4 5 6 7 8 9; do [ $i = 1 ] || printf ','; printf '"https://example.com/%s.sfc":{"name":"Inventado %s","console":"snes"}' $i $i; done; printf '}}'; } > "$D/archive-roms.json"
+echo 1 > "$D/covers-ok"; printf 'tempos=1\n' > "$D/settings.txt"
 # cor de fundo verde e fica parado; título e vetores como em linux/tests/jogadores/rom-snes.sh
 Z() { head -c "$1" /dev/zero; }
 { printf '\251\217\215\000\041\251\000\215\041\041\251\340\215\042\041\251\003\215\042\041\251\017\215\000\041\200\376'; Z 32677; printf 'JOGO TESTE           '
