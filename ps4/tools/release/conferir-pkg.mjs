@@ -29,7 +29,10 @@ if (head.readUInt32BE(0x74) === 0x1e) fail('o PKG é um patch; o Lume usa soment
 // Tabela de itens do PKG: 32 bytes por item (código no começo, posição em 16, tamanho em 20).
 const n = head.readUInt32BE(0x10), tabela = ler(head.readUInt32BE(0x18), n * 32), itens = new Map();
 for (let i = 0; i < n; i++) itens.set(tabela.readUInt32BE(i * 32), [tabela.readUInt32BE(i * 32 + 16), tabela.readUInt32BE(i * 32 + 20)]);
-for (const [codigo, nome, w, h] of [[0x1200, 'icon0.png', 512, 512], [0x1006, 'pic1.png', 1920, 1080]]) {
+// 2.6.2: sem pic1.png (0x1006). Com ele o PS4 deixa a imagem por cima do app até o app pedir para tirar, e o Lume nunca pede:
+// na 2.6.0 e na 2.6.1 o Lume rodava (com som) atrás da imagem parada.
+if (itens.has(0x1006)) fail('o PKG não pode ter o pic1.png: o PS4 deixa essa imagem por cima do Lume.');
+for (const [codigo, nome, w, h] of [[0x1200, 'icon0.png', 512, 512]]) {
   const png = fs.readFileSync(path.join(ROOT, 'sce_sys', nome));
   if (png.readUInt32BE(16) !== w || png.readUInt32BE(20) !== h || png[24] !== 8 || png[25] !== 2) fail(`${nome} tem que ser ${w}x${h}, 24 bits, sem transparência.`);
   if (!itens.has(codigo)) fail(`${nome} não está no PKG.`);
@@ -41,4 +44,4 @@ fs.closeSync(fd);
 const outDir = path.join(ROOT, 'release-out');
 fs.rmSync(outDir, { recursive: true, force: true }); fs.mkdirSync(outDir);
 fs.copyFileSync(pkgPath, path.join(outDir, `Lume-Games-PS4-${version}-teste.pkg`));
-console.log(`OK: PKG completo ${version} (APP_VER ${appVer}), com ícone e fundo. Nada foi assinado nem publicado.`);
+console.log(`OK: PKG completo ${version} (APP_VER ${appVer}), com ícone e sem imagem de espera. Nada foi assinado nem publicado.`);

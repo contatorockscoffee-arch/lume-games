@@ -10,7 +10,8 @@ Precisa de: libfreetype6 libharfbuzz0b libcairo2 librsvg2-2 (pacotes do Ubuntu/D
 Saídas:
     ps4/assets/fonts/<nome>.png + .fnt         desenho das letras e medidas
     ps4/assets/images/nome-lume.png            "Lume" em Hind Light 190, branco com transparência
-    ps4/sce_sys/icon0.png, pic1.png            ícone e fundo no menu do PS4 (24 bits, sem transparência)
+    ps4/sce_sys/icon0.png                       ícone no menu do PS4 (24 bits, sem transparência)
+    docs/visual/logo/fundo-ps4.png              fundo com a marca (fora do pacote: ver gerar_arte)
     linux/buildroot/overlay/usr/share/lume/logo.bgrx.gz   logo do Bartop ligando (ver usr/bin/lume-logo)
 
 Formato do .fnt (lido por lume_add_font, em ps4/SDL2/lume_core.cpp; tudo inteiro):
@@ -387,7 +388,8 @@ def gerar_arte():
             for c in range(3):
                 fundo = int(CARVAO[c] + (BRASA[c] - CARVAO[c]) * luz + lim)
                 saida[s + c] = min(255, d[o + 2 - c] + (fundo * a + 127) // 255)
-    png(os.path.join(SCE_SYS, 'pic1.png'), w, h, 3, saida)
+    # 2.6.2: o pic1.png NÃO vai para o pacote: o PS4 deixa essa imagem por cima do app até ele pedir para tirar (e o Lume não pede).
+    png(os.path.join(LOGO, 'fundo-ps4.png'), w, h, 3, saida)
 
     # Bartop ligando: a logo em fundo preto (o da tela de texto), pronta para copiar para a tela (azul, verde, vermelho, 0)
     alt_m = 128
