@@ -3,6 +3,7 @@
 #include "lume_https.h"
 #include "lume_core.h"   // lume_alloc / lume_free
 #include "bearssl.h"
+#include "lume_archive_cookie.h"   // o Cookie do Archive só vai para archive.org
 
 // ---------------------------------------------------------------- utilidades de texto
 static int hlen(const char* s) { int n = 0; while (s && s[n]) n++; return n; }
@@ -210,8 +211,16 @@ extern "C" int lume_https_get(const char* url, LumeNet* net, char* why, int whyL
     if (!u || !next || !redir) { hcpy(why, whyLen, "Sem memória"); return LUME_HTTPS_ERR_NET; }
     hcpy(next, 3072, url); why[0] = 0;
     int result = LUME_HTTPS_ERR_REDIRECT;
+    // 2026-12-09: o Cookie da sessão do Archive só vai para archive.org (lume_archive_cookie.h)
+    const char* hdrOrig = net->extraHeaders; char* semCookie = nullptr;
     for (int hop = 0; hop < 8; hop++) {
         if (!parseUrl(next, *u)) { hcpy(why, whyLen, "Endereço inválido: "); happ(why, whyLen, next); result = LUME_HTTPS_ERR_PROTO; break; }
+        net->extraHeaders = hdrOrig;
+        if (hdrOrig && !lume_archive_host(u->host)) {
+            if (!semCookie) semCookie = (char*)lume_alloc(4096);
+            if (semCookie) { lume_tira_cookie(hdrOrig, semCookie, 4096); net->extraHeaders = semCookie; }
+            else { hcpy(why, whyLen, "Sem memória"); result = LUME_HTTPS_ERR_NET; break; }
+        }
         result = requestOnce(*u, net, why, whyLen, redir, 3072);
         if (result >= 300 && result < 400 && redir[0]) {
             if (startsCI(redir, "http://") || startsCI(redir, "https://")) hcpy(next, 3072, redir);
@@ -229,6 +238,7 @@ extern "C" int lume_https_get(const char* url, LumeNet* net, char* why, int whyL
         break;
     }
     if (result == LUME_HTTPS_ERR_REDIRECT && !why[0]) hcpy(why, whyLen, "Redirecionamentos demais");
+    net->extraHeaders = hdrOrig; if (semCookie) lume_free(semCookie);
     lume_free(u); lume_free(next); lume_free(redir);
     return result;
 }

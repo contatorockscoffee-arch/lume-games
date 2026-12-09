@@ -20,6 +20,7 @@
 #include "bearssl.h"
 #include "lume_https.h"
 #include "lume_cloud.h"
+#include "lume_archive_cookie.h"
 #include "qrcodegen.h"
 
 #ifndef CLOUD_CFG   // os testes usam outra pasta
@@ -115,17 +116,6 @@ void lume_cloud_setup(const void* lumeNetBase, bool (*initFn)(void)) {
 }
 int lume_cloud_linked(void) { return tok[0] != 0; }
 const char* lume_cloud_email(void) { return email; }
-int lume_cloud_archive_proxy(const char* original, char* url, int urlN, char* headers, int headersN) {
-    if (!original || !url || urlN <= 0 || !tok[0]) return 0;
-    const char* p = strstr(original, "://"); if (!p || strncasecmp(original, "https://", 8)) return 0;
-    p += 3; char host[256]; int k = 0; while (p[k] && p[k] != '/' && p[k] != '?' && k < (int)sizeof(host) - 1) { host[k] = p[k]; k++; } host[k] = 0;
-    for (int i = 0; host[i]; i++) if (host[i] >= 'A' && host[i] <= 'Z') host[i] = (char)(host[i] + 32);
-    size_t hn = strlen(host); if (strcmp(host, "archive.org") && (hn < 12 || strcasecmp(host + hn - 12, ".archive.org"))) return 0;
-    char enc[1300]; urlEnc(original, enc, sizeof enc);
-    snprintf(url, urlN, "%s/archive/proxy?u=%s", server, enc);
-    if (headers && headersN > 0) snprintf(headers, headersN, "Authorization: Bearer %s\r\n", tok);
-    return 1;
-}
 
 // ------------------------------------------------------------------ HTTP
 struct Mem { int timeoutMs; uint8_t* buf; size_t len, cap, max; int status; };   // timeoutMs PRIMEIRO (ver main.cpp)
@@ -145,6 +135,37 @@ static int call(const char* method, const char* pathQ, const void* body, size_t 
     k += snprintf(hdr + k, sizeof hdr - k, "Accept: application/json, text/plain, */*\r\n%s", extra ? extra : "");
     n.extraHeaders = hdr;
     return lume_https_request(method, url, &n, body, blen, ctype, why, wl);
+}
+
+// 2026-12-09: sem relay. O Lume pede ao servidor só o Cookie da sessão do Archive (poucos bytes, guardado
+// por 10 min) e baixa direto do archive.org. Nenhum byte do download passa pelo Railway.
+static char arqCookie[1200]; static Uint32 arqCookieT = 0; static int arqCookieTem = 0;
+static int archiveCookie(char* out, int n) {
+    if (!mtx) return 0;
+    SDL_LockMutex(mtx);
+    bool fresco = arqCookieT && SDL_GetTicks() - arqCookieT < 10 * 60 * 1000;
+    if (!fresco) {
+        SDL_UnlockMutex(mtx);
+        Mem m; char why[200] = ""; char h[1200] = ""; int ok = 0;
+        int st = (netInit && !netInit()) ? -1 : call("GET", "/archive/cookie", nullptr, 0, nullptr, nullptr, m, why, sizeof why);
+        if (st == 200 && m.buf) ok = lume_archive_cookie_hdr((const char*)m.buf, h, sizeof h);
+        else printf("[nuvem] cookie do Archive: HTTP %d %s\n", st, why);
+        free(m.buf);
+        SDL_LockMutex(mtx); snprintf(arqCookie, sizeof arqCookie, "%s", h); arqCookieTem = ok; arqCookieT = SDL_GetTicks(); if (!arqCookieT) arqCookieT = 1;
+    }
+    int r = arqCookieTem; if (r) snprintf(out, n, "%s", arqCookie);
+    SDL_UnlockMutex(mtx); return r;
+}
+int lume_cloud_archive_proxy(const char* original, char* url, int urlN, char* headers, int headersN) {
+    if (!original || !url || urlN <= 0 || !tok[0]) return 0;
+    const char* p = strstr(original, "://"); if (!p || strncasecmp(original, "https://", 8)) return 0;
+    p += 3; char host[256]; int k = 0; while (p[k] && p[k] != '/' && p[k] != '?' && k < (int)sizeof(host) - 1) { host[k] = p[k]; k++; } host[k] = 0;
+    for (int i = 0; host[i]; i++) if (host[i] >= 'A' && host[i] <= 'Z') host[i] = (char)(host[i] + 32);
+    size_t hn = strlen(host); if (strcmp(host, "archive.org") && (hn < 12 || strcasecmp(host + hn - 12, ".archive.org"))) return 0;
+    // direto do archive.org com o Cookie da sessão (lume_https só o manda para *.archive.org)
+    char c[1200]; if (!headers || headersN <= 0 || !archiveCookie(c, sizeof c)) return 0;
+    snprintf(url, urlN, "%s", original); snprintf(headers, headersN, "%s", c);
+    return 1;
 }
 
 // ------------------------------------------------------------------ sincronização
