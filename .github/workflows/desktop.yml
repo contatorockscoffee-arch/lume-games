@@ -88,6 +88,10 @@ jobs:
           node test/test-admin-catalogo.js
           node test/test-consoles-loja-298.js
           node test/test-baixar-2913.js
+          node test/test-capas-pacote.js
+          node test/test-acervo.js
+          node test/test-conta-catalogo.js
+          node test/test-minha-lista.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

@@ -1,6 +1,6 @@
 // A lista deste PC, do lado da tela. Carregado antes do app.js. Cards, fontes e a versão do catálogo geral são gravados juntos num
 // arquivo (acervo.js): a versão nunca fica marcada sem os cards dela. Também guarda o que a conta já respondeu: cards que a
-// pessoa removeu, capas escolhidas e o rascunho do catálogo geral. Regras: docs/catalogo.md. Teste: test/test-acervo-tela.js.
+// pessoa removeu, capas escolhidas e o rascunho do catálogo geral. Regras: docs/catalogo.md. Teste: test/test-minha-lista.js.
 (function(){
   const D=window.desktop||{};
   const limpa=e=>String(e&&e.message||e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');

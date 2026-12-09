@@ -1,6 +1,6 @@
 // "Minha lista" (Configurações): aplica aqui o que os outros aparelhos mudaram, envia a lista, mostra o que cada aparelho já
 // recebeu e o que não vai para o PS4/Bartop. Um bloco só, montado por este arquivo; o visual fica em conta-catalogo.css.
-// O trabalho de juntar e enviar é do conta-catalogo.js (processo principal). Teste: test/test-conta-ponta-a-ponta.js.
+// O trabalho de juntar e enviar é do conta-catalogo.js (processo principal). Teste: test/test-minha-lista.js.
 (function(){
   const A=window.lumeAdminCatalogo,L=window.lumeAcervo,D=window.desktop;
   // Classificação "loja|tipo|console" que o servidor usa nas listas do PS4 e do Bartop. REGRA sobe quando o resultado muda.
