@@ -52,7 +52,7 @@ function ensureCover(image,item){
   if(!image||!item)return;
   const fallback=()=>retroCover(item.title,item.serial||typeLabel(item.type),0);
   // 2.3.0: capa que não carrega conta como "faltando" para o Sincronizar todas as capas.
-  image.addEventListener('error',()=>{item.coverBroken=true;image.src=fallback()},{once:true});
+  image.addEventListener('error',()=>{if(state.items.includes(item))lumeAcervo.quebrou(item);image.src=fallback()},{once:true});
   if(!item.cover||(image.complete&&!image.naturalWidth))image.src=fallback();
 }
 
@@ -104,7 +104,7 @@ refreshArchiveAuth();
 $('#autoExtract').addEventListener('change',event=>{preferences.autoExtract=event.target.checked;savePreferences()});
 $('#gamesKey').addEventListener('change',event=>{
   const chave=event.target.value.trim();if(chave===(preferences.gamesKey||''))return;
-  preferences.gamesKey=chave;savePreferences();refreshMetadata();
+  preferences.gamesKey=chave;savePreferences();
 });
 
 const downloadOne=downloadDesktop;
@@ -207,8 +207,8 @@ openDetails=function(id){
   }
 };
 
-function applyGameMetadata(item,game,manual=false){
-  if(game.cover&&(manual||!item.catalogCover))item.cover=game.cover;
+// Dados escolhidos à mão em "Buscar capa e dados". A capa vai por lumeAcervo.escolherCapa.
+function applyGameMetadata(item,game){
   if(game.description&&(!game.sourceUrl||!item.description||item.virtual))item.description=game.description;
   if(game.date)item.date=game.date.slice(0,4);
   item.providerId=game.id;
@@ -250,14 +250,15 @@ async function lookupMetadata(item){
       row.className='ghost-button metadata-result';
       if(game.cover){
         const cover=document.createElement('img');
-        cover.src=game.cover;
+        cover.src=capaLocal(game.cover);
         cover.alt='';
         row.append(cover);
       }
       row.append(document.createTextNode([game.title,game.platform,game.date.slice(0,4)].filter(Boolean).join(' · ')));
-      row.onclick=()=>{
-        applyGameMetadata(item,game,true);
+      row.onclick=async()=>{
+        applyGameMetadata(item,game);
         saveItems();
+        if(game.cover){status.textContent='Guardando a capa…';try{await lumeAcervo.escolherCapa(membrosDoGrupo(item),{url:game.cover})}catch(error){status.textContent=metadataError(error);return}}
         render();
         metadataDialog.close();
         openDetails(item.id);
@@ -269,60 +270,8 @@ async function lookupMetadata(item){
   }
 }
 $('#closeMetadata').onclick=()=>metadataDialog.close();
-let metadataRunning=false,metadataStop=false;
-const attempted=new Map();
-async function refreshMetadata(manual=false){
-  if(!window.lumeOwner?.enabled)return;       // 2.9.0: sem busca automática de capas para quem não é dono
-  const button=$('#bulkMetadata'),status=$('#settingsStatus');
-  const key=(manual?$('#gamesKey').value:preferences.gamesKey||'').trim();
-  const source=key||'wiki';
-  if(metadataRunning)return;
-  metadataRunning=true;
-  let updated=0,checked=0,resumed=false;
-  // 2.3.0: o botão fica livre: clicar nele para esta busca automática e começa a "Sincronizar todas as capas".
-  try{
-    if(manual)attempted.clear();else await window.lumeLoja?.pronto?.();
-    while(!metadataStop){
-      const item=state.items.find(game=>game.type==='jogos'&&!game.catalogCover&&
-        (!game.providerId||!game.cover||game.cover.startsWith('data:'))&&
-        (manual||!(game.coverCheckedUntil>Date.now())&&!window.lumeLoja?.temCapa?.(game))&&   // 2.9.10: com capa, não pergunta de novo a cada abertura
-        attempted.get(game.id)!==source);
-      if(!item)break;
-      status.textContent='Buscando capas e descrições… '+checked+' consultados.';
-      const matches=await lookup(item,item.title,key);
-      if(matches.retryAt){
-        const delay=Math.max(0,matches.retryAt-Date.now());
-        const prefix=updated+' capas atualizadas. A Wikipédia limitou as consultas. ';
-        if(resumed||delay>15*60*1000){
-          status.textContent=prefix+'Você pode retomar a partir de '+retryTime(matches.retryAt)+'.';
-          return;
-        }
-        status.textContent=prefix+'A busca retoma às '+retryTime(matches.retryAt)+'.';
-        resumed=true;
-        await new Promise(resolve=>setTimeout(resolve,delay+250));
-        continue;
-      }
-      attempted.set(item.id,source);
-      checked++;
-      const exact=matches.filter(game=>matchTitle(game.title)===matchTitle(item.title)&&game.cover);
-      if(!state.items.includes(item))continue;
-      if(exact.length!==1){
-        item.coverCheckedUntil=Date.now()+24*60*60*1000;
-        saveItems();
-        continue;
-      }
-      applyGameMetadata(item,exact[0]);
-      saveItems();
-      updated++;
-    }
-    status.textContent=updated+' atualizados. '+(checked-updated)+' sem correspondência única.';
-  }catch(error){status.textContent=updated+' atualizados. '+metadataError(error)}
-  finally{metadataRunning=false;button.disabled=false;render()}
-}
-// ---------------------------------------------------------------- 2.3.0: Sincronizar todas as capas
-// Confere a lista inteira e preenche só as capas que faltam (sem capa, capa provisória ou capa que não carrega).
-// Fonte principal: PlayStation Store pelo código CUSA (resposta da Sony para esse código = aceita direto).
-// Sem CUSA: Wikipédia/TheGamesDB, aceitando só quando o nome bate exatamente (regra antiga).
+// ---------------------------------------------------------------- contagem de capas
+// Quem procura capa é um lugar só: a janela Capas (owner-capas.js e owner-covers.js).
 const coverMissing=item=>item.type==='jogos'&&(!item.cover||String(item.cover).startsWith('data:')||item.coverBroken);
 function coverStats(){
   const games=state.items.filter(item=>item.type==='jogos');
@@ -330,45 +279,6 @@ function coverStats(){
   const node=$('#coverStats');
   if(node)node.innerHTML=games.length?'<b>'+games.length.toLocaleString('pt-BR')+'</b> jogos · <b>'+(games.length-missing).toLocaleString('pt-BR')+'</b> com capa · <b class="'+(missing?'warn':'ok')+'">'+missing.toLocaleString('pt-BR')+'</b> sem capa':'Nenhum jogo na lista ainda.';
   return {total:games.length,missing};
-}
-let coverRun=null;
-async function syncAllCovers(){
-  if(coverRun||!window.lumeOwner?.enabled)return;
-  const button=$('#bulkMetadata'),stop=$('#stopCovers'),status=$('#settingsStatus'),track=$('#coverTrack'),bar=$('#coverBar');
-  // a busca automática em segundo plano para e esta assume
-  if(metadataRunning){metadataStop=true;status.textContent='Parando a busca automática…';while(metadataRunning)await new Promise(r=>setTimeout(r,150))}
-  metadataStop=false;
-  const key=($('#gamesKey').value||preferences.gamesKey||'').trim();
-  const queue=state.items.filter(coverMissing);
-  const run=coverRun={cancel:false,done:0,found:0,none:0,total:queue.length};
-  button.disabled=true;stop.hidden=false;track.hidden=!queue.length;bar.style.width='0%';
-  const paint=()=>{bar.style.width=(run.total?Math.round(run.done/run.total*100):100)+'%';status.textContent='Conferindo capas… '+run.done+' de '+run.total+' · '+run.found+' novas';};
-  let wikiPausedUntil=0,lastRender=Date.now();
-  async function work(){
-    while(!run.cancel&&queue.length){
-      const item=queue.shift();
-      const serial=String(item.serial||'').toUpperCase();
-      const cusa=/^CUSA\d{5}$/.test(serial);
-      try{
-        if(!cusa&&!key&&Date.now()<wikiPausedUntil){run.none++;continue}
-        const matches=await lookup(item,item.title,key);
-        if(matches.retryAt){wikiPausedUntil=matches.retryAt;run.none++;continue}
-        const official=cusa?matches.find(game=>game.id==='sony:'+serial&&game.cover):null;
-        const exact=matches.filter(game=>matchTitle(game.title)===matchTitle(item.title)&&game.cover);
-        const pick=official||(exact.length===1?exact[0]:null);
-        if(pick&&state.items.includes(item)){applyGameMetadata(item,pick,true);item.coverBroken=false;item.coverCheckedUntil=0;run.found++;saveItems()}
-        else{item.coverCheckedUntil=Date.now()+24*60*60*1000;run.none++}
-      }catch{run.none++}
-      finally{run.done++;paint();if(Date.now()-lastRender>4000&&run.found){lastRender=Date.now();render()}}
-    }
-  }
-  paint();
-  try{await Promise.all(Array.from({length:Math.min(4,queue.length||1)},work))}
-  finally{
-    coverRun=null;button.disabled=false;stop.hidden=true;track.hidden=true;
-    render();const after=coverStats();
-    status.textContent=(run.cancel?'Parado. ':'Pronto. ')+run.found+' capa(s) nova(s)'+(run.none?' · '+run.none+' sem capa encontrada':'')+(after.missing?' · ainda faltam '+after.missing+'.':' · nenhuma capa faltando.');
-  }
 }
 // 2.9.4: o texto antigo dizia que este app busca capas na Store/Wikipédia, mas desde a 2.9.0 só o modo dono busca;
 // os outros usam o pacote de capas que vem no app, e o botão não fazia nada. Agora o texto e o botão seguem o modo dono.
@@ -384,12 +294,6 @@ function textoCapasConfig(dono){
 textoCapasConfig(false);
 window.lumeCapasTexto=textoCapasConfig;
 $('#bulkMetadata').onclick=()=>{if(window.lumeOwner?.enabled)window.lumeOwner.open()};
-$('#stopCovers').onclick=()=>{if(coverRun)coverRun.cancel=true};
-window.lumeCovers={sync:syncAllCovers,stats:coverStats,get running(){return Boolean(coverRun)}};
-el.form.addEventListener('submit',()=>{
-  if(!el.importButton.disabled)return;
-  el.importDialog.addEventListener('close',()=>refreshMetadata(),{once:true});
-});
+window.lumeCovers={stats:coverStats};
 
 render();
-refreshMetadata();

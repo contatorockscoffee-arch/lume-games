@@ -42,8 +42,8 @@ const capasDaLista=new Map();
 function capaGuardada(item){                       // procurar no catálogo inteiro a cada novidade pesaria: guarda por item
   if(!item?.id)return '';
   if(!capasDaLista.get(item.id)){
-    const capa=state.items.find(entry=>entry.id===item.id)?.cover||item.cover||'';
-    capasDaLista.set(item.id,capa&&!capa.startsWith('data:')?capaLocal(capa):'');
+    const atual=state.items.find(entry=>entry.id===item.id),capa=atual?.cover||item.cover||'';
+    capasDaLista.set(item.id,capa&&!capa.startsWith('data:')?atual?.cover?capaDoItem(atual):capaLocal(capa):'');
   }
   return capasDaLista.get(item.id);
 }

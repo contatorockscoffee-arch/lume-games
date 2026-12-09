@@ -1,8 +1,8 @@
 // 2.8.0: o pacote de capas (ou o banco do dono) vem primeiro; com pacote e sem modo dono não há busca de capa.
-// 2.7.0 — Loja: capas que faltam (cache no PC, em segundo plano), ficha técnica no painel do jogo e
+// 2.7.0 — Loja: capas que faltam (o dono procura em segundo plano, pelo mesmo caminho da janela Capas), ficha técnica no painel do jogo e
 // descrição curta em português (Wikipédia, buscada pelo loja-info.js em segundo plano).
 (function(){
-  if(!window.desktop?.lojaCoversKnown)return;
+  if(!window.desktop?.capasLookup)return;
   const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
   const items=()=>(typeof state!=='undefined'&&Array.isArray(state.items))?state.items:[];
 
@@ -37,14 +37,13 @@
     const file=primaryFile(item);
     const name=cleanName(item.title);
     const serial=String(item.serial||'').toUpperCase();
-    const coverKey=/^CUSA\d{5}$/.test(serial)?'ps4:'+serial:(platform&&platform!=='unknown'&&loose(name)?platform+':'+loose(name):'');
     const infoKey=loja&&platform&&platform!=='unknown'&&loose(name)?platform+':'+loose(name):'';
     // 2.8.0: chave do pacote de capas (a mesma do PS4; ver FORMATO-PACOTE-CAPAS.md)
     const K=window.capasChave;
     const tipoKey=kind==='rom'?'rom':(['homebrew','emulator','app','theme'].includes(kind)?'hb':(loja?'jogo':''));
     const consoleId=K?K.consoleOf(platform):'';
     const specKey=K&&tipoKey?K.keyFor({tipo:tipoKey,plataforma:platform,console:consoleId,nome:name,serial,id:item.title}):'';
-    return {kind,loja,platform,name,serial,file,coverKey,infoKey,specKey,tipoKey,consoleId};
+    return {kind,loja,platform,name,serial,file,infoKey,specKey,tipoKey,consoleId};
   }
 
   // ---------------------------------------------------------------- ficha técnica
@@ -114,58 +113,53 @@
   }
 
   // ---------------------------------------------------------------- capas
-  let known=new Map();
+  // Ordem: a escolhida (pela pessoa, ou pelo dono na Administração) → a do pacote → a guardada neste PC → a do catálogo, pela internet → desenhada.
+  // Tudo passa pelo cofre do PC (capas-guardadas.js), que também conhece o jogo. Se uma não abre, entra a seguinte.
   const isMissing=item=>!item.cover||String(item.cover).startsWith('data:')||item.coverBroken;
-  const previous=typeof ensureCover==='function'?ensureCover:null;
-  // a capa do cache local entra quando o item está sem capa ou com capa quebrada
+  const previous=typeof ensureCover==='function'?ensureCover:null,doPacote=new Set();
   ensureCover=function(image,item){
     if(!image||!item)return;
-    const pk=packMap.size?packMap.get(describe(item).specKey):'';
-    if(pk&&pk!=='gerada'){
-      image.addEventListener('error',()=>{packMap.delete(describe(item).specKey);previous?.(image,{...item,cover:''})},{once:true});
+    const chave=describe(item).specKey,pk=packMap.get(chave)||'';
+    const pacote=()=>{
+      if(!pk||pk==='gerada')return false;
+      image.addEventListener('error',()=>{packMap.delete(chave);previous?.(image,{...item,cover:''})},{once:true});
       if(image.getAttribute('src')!==pk)image.src=pk;
-      image.dataset.lojaCover='1';
+      image.dataset.lojaCover='1';doPacote.add(chave);return true;
+    };
+    if(!capaPropria(item)&&pacote())return;
+    if(!isMissing(item)&&(item.capaEscolhida||item.catalogCover)){
+      const src=capaDoItem(item),falhou=()=>{window.lumeAcervo?.quebrou(item);if(!pacote())previous?.(image,{...item,cover:''})};
+      if(image.getAttribute('src')===src&&image.complete&&!image.naturalWidth){falhou();return}
+      image.addEventListener('error',falhou,{once:true});
+      if(image.getAttribute('src')!==src)image.src=src;
       return;
     }
-    if(pk==='gerada'){previous?.(image,{...item,cover:''});return}                 // item gerado: o app desenha a capa
-    const local=isMissing(item)?known.get(describe(item).coverKey):'';
-    if(local){
-      image.addEventListener('error',()=>{known.delete(describe(item).coverKey);previous?.(image,{...item,cover:''})},{once:true});
-      if(image.getAttribute('src')!==local)image.src=local;
-      image.dataset.lojaCover='1';
-      return;
-    }
-    previous?.(image,item);
-    // capa do catálogo que falhar depois: tenta o cache (se já existir) antes da capa provisória
-    image.addEventListener('error',()=>{const url=known.get(describe(item).coverKey);if(url){image.src=url;image.dataset.lojaCover='1'}},{once:true});
+    if(pacote())return;
+    previous?.(image,pk==='gerada'?{...item,cover:''}:item);
   };
-  function paintKey(key,url){
-    const grid=document.getElementById('grid');if(!grid)return;
+  function paintKey(key){
     const byId=new Map(items().map(i=>[i.id,i]));
-    for(const card of $$('.media-card',grid)){
-      const item=byId.get(card.dataset.id);if(!item||describe(item).coverKey!==key||!isMissing(item))continue;
-      const img=$('.card-cover',card);if(img){img.src=url;img.dataset.lojaCover='1'}
-    }
-    const dlg=document.getElementById('detailsDialog');
-    if(dlg?.open&&typeof state!=='undefined'){const item=items().find(i=>i.id===state.selected);if(item&&describe(item).coverKey===key&&isMissing(item)){const c=$('.details-cover',dlg);if(c)c.src=url}}
+    for(const card of $$('#grid .media-card')){const item=byId.get(card.dataset.id);if(item&&describe(item).specKey===key)ensureCover($('.card-cover',card),item)}
+    const dlg=document.getElementById('detailsDialog'),item=dlg?.open&&byId.get(state.selected);
+    if(item&&describe(item).specKey===key)ensureCover($('.details-cover',dlg),item);
   }
-  window.desktop.onLojaCoverFound?.(({key,url})=>{known.set(key,url);paintKey(key,url)});
   let progress={running:false};
   let validation={running:false,done:0,total:0,ok:0,fail:0,pending:0};
+  window.desktop.onOwnerFound?.(e=>{if(e?.url){packMap.set(e.chave,e.url);paintKey(e.chave)}});
+  window.desktop.onOwnerProgress?.(p=>{progress=p;paintSettings()});
   window.desktop.onCatalogValidationProgress?.(p=>{validation=p;paintSettings()});
-  window.desktop.onLojaCoversProgress?.(p=>{progress=p;paintSettings()});
 
   function missingList(force){
     const out=[],seen=new Set();
     for(const item of items()){
       if(!isMissing(item))continue;
       const d=describe(item);
-      if(!d.loja||!d.coverKey||known.has(d.coverKey)||seen.has(d.coverKey))continue;
+      if(!d.specKey||seen.has(d.specKey))continue;
       if(semLer(d))continue;
       const pk=packMap.get(d.specKey);if(pk&&(pk!=='gerada'||!force))continue;
-      seen.add(d.coverKey);
+      seen.add(d.specKey);
       const fileBase=d.file?.name?d.file.name.replace(/(?:\.part\d+\.rar|\.(?:zip|7z)\.\d+)$/i,'').replace(EXT,''):'';
-      out.push({key:d.coverKey,serial:d.serial,platform:d.platform,kind:d.loja==='rom'?'rom':'game',names:[item.title,fileBase,d.name].filter(Boolean),label:d.name});
+      out.push({chave:d.specKey,nome:d.name,console:d.consoleId,tipo:d.tipoKey,serial:d.serial,names:[item.title,fileBase].filter(Boolean)});
     }
     return out;
   }
@@ -173,8 +167,8 @@
     if(usePacote())return {total:0,pacote:true};
     await pacoteEmDia();
     const list=missingList(force);
-    if(!list.length&&!force){paintSettings();return {total:0}}
-    try{return await window.desktop.lojaCoversFill(list,{force})}catch{return {total:0}}
+    if(!list.length){paintSettings();return {total:0}}
+    try{return await window.desktop.ownerAuto(list,{force})}catch{return {total:0}}
   }
 
   // itens da Loja (jogos e ROMs) que ainda não têm descrição: só o nome limpo e o console vão para a Wikipédia
@@ -242,7 +236,6 @@
       }
       else p.hidden=true;                       // sem descrição: some o resumo antigo (ele repetia o que a ficha já mostra)
     }
-    if(isMissing(item)){const url=known.get(f.coverKey);if(url){const c=$('.details-cover',box);if(c)c.src=url;const bg=$('.details-backdrop',box);if(bg)bg.style.backgroundImage='url("'+url+'")'}}
   };
 
   // ---------------------------------------------------------------- Configurações › Capas
@@ -252,8 +245,8 @@
     const ob=document.getElementById('lojaOwnerOpen');if(ob)ob.hidden=!isOwner();
     if(usePacote())node.textContent='Capas: vêm no pacote do Lume ('+packState.total.toLocaleString('pt-BR')+' itens). Não há busca de capa neste app.';
     else if(progress.running)node.textContent='Capas da Loja: conferindo '+progress.done+' de '+progress.total+' · '+progress.found+' novas';
-    else if(progress.total!==undefined&&progress.done!==undefined)node.textContent='Capas da Loja: '+progress.found+' novas'+(progress.similar?' ('+progress.similar+' por semelhança)':'')+(progress.none?' · '+progress.none+' sem capa (veja o relatório)':'')+'.';
-    else node.textContent='Capas da Loja no PC: '+known.size+'. As que faltam são buscadas sozinhas em segundo plano.';
+    else if(progress.total!==undefined&&progress.done!==undefined)node.textContent='Capas da Loja: '+progress.found+' novas'+(progress.gerada?' · '+progress.gerada+' não encontradas':'')+(progress.adiadas?' · '+progress.adiadas+' ficaram para depois (o site não respondeu)':'')+'.';
+    else node.textContent='As capas que faltam são buscadas sozinhas em segundo plano.';
     const run=document.getElementById('lojaCoverRun');if(run)run.disabled=Boolean(progress.running);
     const info=document.getElementById('lojaInfoStatus');
     if(info){
@@ -276,7 +269,7 @@
     const anchor=document.getElementById('coverStats')||document.getElementById('bulkMetadata');if(!anchor)return;
     const box=document.createElement('div');
     box.id='lojaCoverBox';box.className='loja-cover-box';
-    box.innerHTML='<p id="lojaCoverStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="lojaCoverRun" class="ghost-button focusable">Buscar capas da Loja agora</button><button type="button" id="lojaCoverReport" class="ghost-button focusable">Abrir relatório de capas</button><button type="button" id="lojaOwnerOpen" class="ghost-button focusable" hidden>Capas do dono…</button></div><p id="lojaInfoStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="lojaInfoRun" class="ghost-button focusable">Buscar descrições agora</button><button type="button" id="lojaInfoFolder" class="ghost-button focusable">Abrir pasta das descrições</button></div><p id="catalogValidationStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="catalogValidationRun" class="ghost-button focusable">Validar links e tamanhos</button><button type="button" id="catalogValidationOpen" class="ghost-button focusable">Abrir relatório de validação</button></div>';
+    box.innerHTML='<p id="lojaCoverStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="lojaCoverRun" class="ghost-button focusable">Buscar capas da Loja agora</button><button type="button" id="lojaCoverReport" class="ghost-button focusable">Ver itens sem capa</button><button type="button" id="lojaOwnerOpen" class="ghost-button focusable" hidden>Capas do dono…</button></div><p id="lojaInfoStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="lojaInfoRun" class="ghost-button focusable">Buscar descrições agora</button><button type="button" id="lojaInfoFolder" class="ghost-button focusable">Abrir pasta das descrições</button></div><p id="catalogValidationStatus" class="item-count"></p><div class="loja-cover-actions"><button type="button" id="catalogValidationRun" class="ghost-button focusable">Validar links e tamanhos</button><button type="button" id="catalogValidationOpen" class="ghost-button focusable">Abrir relatório de validação</button></div>';
     (anchor.closest('.settings-section,section,fieldset')||anchor.parentElement).append(box);
     $('#lojaCoverRun',box).onclick=()=>fillCovers(true);
     $('#lojaOwnerOpen',box).onclick=()=>window.lumeOwner?.open();
@@ -284,7 +277,7 @@
     $('#lojaInfoFolder',box).onclick=()=>window.desktop.lojaInfoFolder();
     $('#catalogValidationRun',box).onclick=async()=>{if(validation.running){await window.desktop.catalogValidationPause();return}const all=items();validation={running:true,done:0,total:all.length,ok:0,fail:0,pending:0};paintSettings();await window.desktop.catalogValidationStart(all)};
     $('#catalogValidationOpen',box).onclick=()=>window.desktop.catalogValidationOpen();
-    $('#lojaCoverReport',box).onclick=async()=>{const ok=await window.desktop.lojaOpen('relatorio').catch(()=>false);if(!ok&&typeof showToast==='function')showToast('Ainda não há relatório: ele é criado quando alguma capa da Loja não é encontrada.')};
+    $('#lojaCoverReport',box).onclick=()=>window.lumeOwner?.open('gerada');
     paintSettings();
   }
 
@@ -292,7 +285,6 @@
   let timer=null;
   function schedule(delay=6000){clearTimeout(timer);timer=setTimeout(()=>{const go=async()=>{if(!isOwner())return;if(!progress.running)await fillCovers(false);if(!infoProgress.running)fillInfo(false)};window.requestIdleCallback?requestIdleCallback(go,{timeout:5000}):go()},delay)}
   (async()=>{
-    try{const m=await window.desktop.lojaCoversKnown();known=new Map(Object.entries(m||{}))}catch{}
     try{const v=await window.desktop.catalogValidationState();validation=v.progress||{running:false,done:Object.keys(v.report?.items||{}).length,total:items().length,ok:0,fail:0,pending:0}}catch{}
     try{await reloadPack()}finally{abriu()}
     await loadInfo();
@@ -304,5 +296,5 @@
     window.lumeEmulacao?.cada(5000,()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}});
   })();
   window.lumeNav?.onChange(view=>{if(view==='configuracoes'){mountSettings();paintSettings()}});
-  window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||known.has(d.coverKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get known(){return known},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
+  window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get doPacote(){return doPacote.size},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();

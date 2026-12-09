@@ -7,31 +7,33 @@ aprovada e testada no PS4 antes de gerar um novo PKG.
 
 ## Interface
 
-- A ordem das abas é `Loja`, `Games`, `ROMs`, `Downloads`, `Emuladores` e
-  `Configurações` (pedido do usuário na 2.3.0).
+- A ordem das abas é `Jogos`, `Loja`, `Emuladores`, `Downloads` e `Ajustes`; no
+  Bartop há também `Comunidade`, antes de `Ajustes` (reforma visual aprovada pelo
+  dono em dezembro de 2026). O app abre em `Jogos`.
 - O cabeçalho é fixo: só L1/R1 trocam de aba. O direcional nunca sobe até o
-  cabeçalho, e Options/Bola não trocam de aba (exceção: Bola nos cards do
-  modo emulador volta para a Loja). O foco não pode ficar preso na grade.
-- Loja, Games e ROMs têm a fileira de seções/ordenação em cima (direcional
-  para cima) e a barra A–Z na lateral: L2/R2 pulam de letra. Desde 2.4.0 (pedido do
-  usuário, igual ao desktop 2.5.0) a Loja tem só as seções Jogos, Homebrew e emuladores
-  e ROMs, sem Home, e abre em Jogos. Jogos e ROMs têm a fileira "Console" sempre à
-  mostra; Homebrew e emuladores não tem filtro de console.
-- O e-mail da conta não aparece na tela: o cabeçalho mostra o avatar e Configurações
+  cabeçalho, e Options/Bola não trocam de aba. O foco não pode ficar preso na grade.
+- Jogos, Loja e os jogos de um console pulam de letra com L2/R2; na grade, a barra A–Z
+  fica na lateral. A fileira de consoles fica sempre à mostra (direcional para cima).
+  Options abre Filtros (ordem, tipo, console, jeito de ver e tamanho).
+- No PS4 a Loja tem as seções Jogos, Compactados, Homebrew e emuladores e ROMs, e abre em
+  Jogos. Compactados e Homebrew e emuladores não têm filtro de console.
+- A estante é só para escolher jogos. Downloads é uma lista, Emuladores é uma grade de
+  consoles e Ajustes é uma lista que rola.
+- O e-mail da conta não aparece na tela: o cabeçalho mostra o avatar e Ajustes
   mostra o apelido (2.4.0).
 - A busca (Quadrado) usa o teclado desenhado pelo Lume e filtra enquanto digita.
 - A interface é legível em framebuffer 1920x1080 e não pode voltar a usar o
   layout gigante que corta o rodapé em TVs com overscan.
-- Games mostra conteúdo instalado; ROMs mostra a biblioteca de ROMs baixadas;
-  o catálogo de ROMs fica na Loja pelo filtro `ROMs`.
-- Os contadores do topo representam os itens reais: biblioteca instalada,
-  consoles/emuladores disponíveis e downloads ativos.
+- Jogos reúne tudo que já dá para abrir: ROMs baixadas e o que veio da Loja. O
+  catálogo de ROMs fica na Loja, na seção `ROMs` (no Bartop, a Loja inteira).
+- Os contadores são números reais: jogos em cada lista, jogos de cada console e, na
+  aba Downloads, os que estão em andamento.
+- Reiniciar e Sair, no menu durante o jogo, pedem confirmação, e o foco começa em Cancelar.
 
 ## Catálogo e fontes
 
-- Desde 2.3.10, a Loja oferece `Fonte: Todas / Archive / Fast / Outras`.
-  A fonte combina com tipo e busca, sem alterar fila, URLs ou arquivos.
-  Cruz confirma os chips da Loja, para atravessá-los até Fonte sem trocar o tipo.
+- A fonte de cada opção aparece nos detalhes do jogo (o antigo filtro `Fonte` já não existia).
+  Cruz confirma o console na fileira; andar por ela não troca a lista.
 
 - As fontes padrão de jogos, DLC, demos, homebrew, emuladores, temas e ROMs
   devem ser preservadas quando uma versão completa é gerada.

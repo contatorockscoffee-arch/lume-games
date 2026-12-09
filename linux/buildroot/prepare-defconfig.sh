@@ -72,8 +72,8 @@ setcfg BR2_x86_x86_64_v2 y
 # glibc e C++: o Lume e os cores usam C++ e threads
 setcfg BR2_TOOLCHAIN_BUILDROOT_GLIBC y
 setcfg BR2_TOOLCHAIN_BUILDROOT_CXX y
-# Espaço para o Lume, os cores e os primeiros jogos (/data fica no mesmo disco)
-setcfg BR2_TARGET_ROOTFS_EXT2_SIZE '"1G"'
+# Espaço para o Lume, os cores, o pacote de capas e os primeiros jogos (/data fica no mesmo disco)
+setcfg BR2_TARGET_ROOTFS_EXT2_SIZE '"2304M"'
 # O sistema também sai em .tar (com dono e permissões certos): atualiza o Bartop sem apagar o /data
 # (linux/buildroot/overlay/usr/bin/lume-atualizar-sistema)
 setcfg BR2_TARGET_ROOTFS_TAR y

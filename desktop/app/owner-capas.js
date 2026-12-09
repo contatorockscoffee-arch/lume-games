@@ -115,11 +115,35 @@
   async function pickSearch(){
     const grid=$('#ocGrade',pickDlg);grid.innerHTML='<p class="item-count">Buscando…</p>';
     let found=[];try{found=await window.desktop.ownerCandidates({console:pickItem.console,nome:pickItem.nome,query:$('#ocQuery',pickDlg).value,pasta:pickPasta})||[]}catch{}
-    grid.innerHTML=found.length?found.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" alt="" src="'+esc(c.url)+'"><span>'+esc(c.name)+'</span></button>').join(''):'<p class="item-count">Nada parecido nesta base'+(pickItem.console?'':' (este item não tem console de base de capas)')+'. Use uma imagem do PC ou um link.</p>';
+    grid.innerHTML=found.length?found.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" alt="" src="'+esc(capaLocal(c.url))+'"><span>'+esc(c.name)+'</span></button>').join(''):'<p class="item-count">Nada parecido nesta base'+(pickItem.console?'':' (este item não tem console de base de capas)')+'. Use uma imagem do PC ou um link.</p>';
     grid._found=found;
   }
-  async function afterPick(entry){
-    setEntry(entry);window.lumeLoja?.reloadPack();paint();pickDlg.close();
+  // A escolha vale para os cards desse item em todos os aparelhos da conta (antes ficava só no banco deste PC).
+  const cardsDa=chave=>state.items.filter(item=>window.lumeLoja?.describe(item).specKey===chave);
+  async function naConta(chave,origem){
+    const cards=cardsDa(chave);if(!cards.length)return;
+    if(origem)await lumeAcervo.escolherCapa(cards,origem);else await lumeAcervo.porCapa(cards,'');
+    if(typeof render==='function')render();
+  }
+  // capa desenhada pelo app → imagem, para o PS4 e o Bartop mostrarem a mesma
+  async function desenhada(item){
+    const i=new Image();i.src=retroCover(item.nome,item.serial||'',0);await i.decode();
+    const c=document.createElement('canvas');c.width=480;c.height=640;c.getContext('2d').drawImage(i,0,0,480,640);
+    return new Uint8Array(await (await new Promise(ok=>c.toBlob(ok,'image/jpeg',.9))).arrayBuffer());
+  }
+  // escolhas feitas à mão antes de a conta guardar capas: vão uma vez
+  const LEVADAS='lume-capas-dono-na-conta';
+  async function levarEscolhas(){
+    if(localStorage.getItem(LEVADAS)==='1'||!window.lumeLoja||!state.items.length)return;
+    const porChave=new Map();for(const item of state.items){const k=window.lumeLoja.describe(item).specKey;if(k&&!lumeAcervo.conta.capas.has(item.id)){if(!porChave.has(k))porChave.set(k,[]);porChave.get(k).push(item)}}
+    const keys=[...porChave.keys()];let falhou=false;
+    for(let i=0;i<keys.length;i+=4000)for(const [k,e] of Object.entries(await window.desktop.ownerState(keys.slice(i,i+4000))||{}))
+      if(e.manual&&e.id)try{if(!await lumeAcervo.escolherCapa(porChave.get(k),{chave:k}))falhou=true}catch{falhou=true}
+    if(!falhou)localStorage.setItem(LEVADAS,'1');
+    if(typeof render==='function')render();
+  }
+  async function afterPick(entry,origem={chave:entry.chave}){
+    setEntry(entry);await naConta(entry.chave,origem);window.lumeLoja?.reloadPack();paint();pickDlg.close();
   }
   function openPick(it){
     pickItem=it;pickPasta='capa';
@@ -151,8 +175,8 @@
         try{await afterPick(await window.desktop.ownerPick(pickItem.chave,payload(pickItem),{tipo:'url',url:$('#ocLink',pickDlg).value}))}
         catch(error){$('#ocPickMsg',pickDlg).textContent=String(error.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'')}
       };
-      $('#ocGerar',pickDlg).onclick=async()=>{await afterPick(await window.desktop.ownerGenerate(pickItem.chave,payload(pickItem)))};
-      $('#ocRemover',pickDlg).onclick=async()=>{await window.desktop.ownerClear(pickItem.chave);delete states[pickItem.chave];window.lumeLoja?.reloadPack();paint();pickDlg.close()};
+      $('#ocGerar',pickDlg).onclick=async()=>{const it=pickItem;await afterPick(await window.desktop.ownerGenerate(it.chave,payload(it)),{dados:await desenhada(it)})};
+      $('#ocRemover',pickDlg).onclick=async()=>{await window.desktop.ownerClear(pickItem.chave);delete states[pickItem.chave];await naConta(pickItem.chave,null);window.lumeLoja?.reloadPack();paint();pickDlg.close()};
     }
     $('#ocPickTitulo',pickDlg).textContent='Escolher capa: '+it.nome;
     $('#ocQuery',pickDlg).value=it.nome;$('#ocLink',pickDlg).value='';$('#ocPickMsg',pickDlg).textContent=states[it.chave]?.manual?'Escolha manual atual: '+(states[it.chave].fonte||''):'';
@@ -196,9 +220,10 @@
 
   window.lumeOwner={
     get enabled(){return owner},
-    async open(){
+    async open(estado){
       if(!owner)return;
       if(!dlg)build();
+      if(estado){filtro.estado=estado;filtro.page=0;$('#ocEstado',dlg).value=estado}
       dlg.showModal();$('#ocResumo',dlg).textContent='Lendo a biblioteca e a Loja…';
       await gather();await loadStates();paint();
     },
@@ -210,7 +235,7 @@
     const changed=on!==owner;owner=on;
     document.body.classList.toggle('owner-on',owner);window.lumeNav?.ajeitaTopo();window.lumeAjustes?.pinta();
     window.lumeCapasTexto?.(owner);
-    if(changed){window.lumeLoja?.ownerChanged?.();if(owner&&typeof refreshMetadata==='function')refreshMetadata()}
+    if(changed){window.lumeLoja?.ownerChanged?.();if(owner){setTimeout(()=>levarEscolhas().catch(()=>{}),9000);window.lumeAdminUi?.migrar?.().catch(()=>{})}}
     else if(!owner)window.lumeLoja?.reloadPack?.();
   }
   window.lumeOwner.refresh=refresh;

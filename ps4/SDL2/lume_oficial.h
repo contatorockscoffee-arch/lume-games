@@ -54,19 +54,4 @@ static void lume_oficial_arquivo(const char* nome, char* out, int n) {
     for (const char* s = ".json"; *s && i < n - 1; s++) out[i++] = *s;
     out[i] = 0;
 }
-
-// O que fazer depois de consultar o servidor. versaoServidor: -1 = sem resposta. versaoGuardada: a da marca (0 se não houver).
-// 0 = nada (mantém como está), 1 = baixar as listas oficiais e gravar a marca, 2 = apagar a marca (voltar às listas de antes).
-static int lume_oficial_decide(int versaoServidor, int versaoGuardada) {
-    if (versaoServidor < 0) return 0;
-    if (versaoServidor == 0) return versaoGuardada > 0 ? 2 : 0;
-    return 1;   // sempre baixa: as listas são pequenas e o conteúdo pode mudar sem a versão (capa enviada depois)
-}
-
-// Bartop (sempre ligado): o dono publicou uma versão diferente da que está na tela e ela já foi baixada. O Lume
-// reabre sozinho (3 s) para mostrá-la, mas só com o controle parado há 1 minuto e nada em andamento.
-#define LUME_OFICIAL_PARADO_MS 60000u
-static int lume_oficial_reabrir(int naTela, int baixada, unsigned paradoMs, int ocupado) {
-    return baixada > 0 && baixada != naTela && paradoMs >= LUME_OFICIAL_PARADO_MS && !ocupado;
-}
 #endif

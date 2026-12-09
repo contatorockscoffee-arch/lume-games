@@ -1,0 +1,44 @@
+#!/bin/sh
+# Desenha a logo do Lume no centro da tela enquanto o Bartop liga (até o Lume abrir).
+#   lume-logo            só desenha
+#   lume-logo ligando    limpa a tela antes e deixa as mensagens do sistema abaixo da logo
+# É só enfeite: sem tela pronta, ou em formato diferente do esperado, sai sem fazer nada e o boot segue igual.
+# A imagem sai de ps4/tools/gen-assets/gerar-visual.py (4 bytes por ponto: azul, verde, vermelho, 0).
+#
+# Para os testes: LUME_FB, LUME_FB_SYS, LUME_TTY e LUME_LOGO trocam os caminhos.
+set -u
+FB=${LUME_FB:-/dev/fb0}
+SYS=${LUME_FB_SYS:-/sys/class/graphics/fb0}
+TTY=${LUME_TTY:-/dev/tty1}
+LOGO=${LUME_LOGO:-/usr/share/lume/logo.bgrx.gz}
+W=398
+H=128
+
+[ -w "$FB" ] && [ -s "$LOGO" ] || exit 0
+[ "$(cat "$SYS/bits_per_pixel" 2>/dev/null)" = 32 ] || exit 0
+TAM=$(cat "$SYS/virtual_size" 2>/dev/null)
+LARG=${TAM%,*}; ALT=${TAM#*,}
+PASSO=$(cat "$SYS/stride" 2>/dev/null)
+case "x$LARG$ALT$PASSO" in x | x*[!0-9]*) exit 0 ;; esac
+[ "$LARG" -ge 640 ] && [ "$ALT" -ge 480 ] && [ "$PASSO" -ge $((LARG * 4)) ] && [ $((PASSO % 8)) -eq 0 ] || exit 0
+
+X=$(((LARG - W) / 4 * 2))   # par: a cópia anda de 2 em 2 pontos
+Y=$(((ALT - H) / 2))
+TMP=$(mktemp) || exit 0
+trap 'rm -f "$TMP"' EXIT
+zcat "$LOGO" > "$TMP" 2>/dev/null
+[ "$(wc -c < "$TMP")" -eq $((W * H * 4)) ] || exit 0
+
+if [ "${1:-}" = ligando ]; then
+    LINHAS=$(stty size < "$TTY" 2>/dev/null | cut -d' ' -f1)
+    [ "${LINHAS:-0}" -gt 0 ] 2>/dev/null || LINHAS=$((ALT / 16))
+    P=$(((Y + H) * LINHAS / ALT + 3))
+    printf '\033[2J\033[%d;%dr\033[%d;1H' "$P" "$LINHAS" "$P" > "$TTY" 2>/dev/null
+fi
+
+i=0
+while [ "$i" -lt "$H" ]; do
+    dd if="$TMP" of="$FB" bs=8 skip=$((i * W / 2)) count=$((W / 2)) seek=$(((Y + i) * PASSO / 8 + X / 2)) conv=notrunc 2>/dev/null || exit 0
+    i=$((i + 1))
+done
+exit 0

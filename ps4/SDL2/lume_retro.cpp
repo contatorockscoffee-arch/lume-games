@@ -29,12 +29,14 @@
 #include "libretro.h"
 #include "lume_core.h"
 #include "lume_retro.h"
+#include "lume_nomes_consoles.h"
 #include "lume_png.h"
 #include "lume_imagem.h"
 #include "lume_ritmo.h"
 #include "lume_ambiente.h"   // chamadas do emulador sem dados (NULL)
 #include "lume_jogadores.h"  // adaptadores de vários jogadores
 #include "lume_perf.h"       // relógio para os emuladores (Lutro)
+#include "lume_som_menu.h"   // a saída de som é do jogo ou do menu, um de cada vez
 #include "lume_console.h"    // ajustes por console (MSX, Atari 5200)
 #include "lume_abertura.h"   // abertura original do console (BIOS)
 #include "lume_saves.h"      // memory card e bateria: caminho e gravação
@@ -44,6 +46,7 @@
 #include "lume_https.h"
 #include "lume_botoes.h"
 #include "lume_estados.h"
+#include "lume_hora.h"
 #include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -67,6 +70,7 @@ extern "C" char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, i
 #define SAVE_DIR  DATA "/saves"
 #define STATE_DIR DATA "/states"
 #define TMP_DIR   DATA "/tmp"
+#define PREVIA_DIR "/data/lume-retro/previas"     // imagem de cada espaço de estado (lume_pausa.h)
 #define DB_DIR    "/app0/assets/retrodb"
 
 // ------------------------------------------------------------------ tabela de cores
@@ -313,14 +317,21 @@ static void baseName(const char* path, char* out, int n) { // sem pasta e sem ex
 // ------------------------------------------------------------------ fila de ROMs (listas de ROMs, main.cpp)
 void lume_retro_register(void) { registerSystems(); }
 // Console de um item da lista: pelo campo "console" (pasta, outro nome aceito, nome ou sigla do card) ou,
-// sem ele, pela extensão do arquivo, quando só um console usa essa extensão. -1 = não reconhecido.
+// sem ele, pela extensão do arquivo, quando só um console usa essa extensão. -1 = não reconhecido, -2 = sem o emulador.
 int lume_retro_sys_for(const char* console, const char* file) {
     registerSystems();
     if (console && *console) {
         int s = sysOfFolder(console); if (s >= 0 && !(SYSTEMS[s].flags & SF_NOGAME)) return s;
-        for (int k = 0; k < NSYS; k++) if (sysOn[k] && !(SYSTEMS[k].flags & SF_NOGAME) &&
-            (!strcasecmp(console, SYSTEMS[k].name) || !strcasecmp(console, SYSTEMS[k].label) || !strcasecmp(console, SYSTEMS[k].shortName))) return k;
-        return -1;
+        // nome por extenso, com ou sem o fabricante. -2 = console conhecido, mas este aparelho não tem o emulador
+        char limpo[96]; if (!lume_nome_limpo(console, limpo, sizeof limpo)) return -1;
+        const char* pasta = lume_console_por_extenso(limpo); int desligado = -1;
+        for (int k = 0; k < NSYS; k++) {
+            const SysDef& S = SYSTEMS[k]; if (S.flags & SF_NOGAME) continue;
+            if (!(pasta ? !strcmp(pasta, S.folder) : lume_nome_igual(limpo, S.folder) || lume_nome_na_lista(limpo, S.alias) || lume_nome_igual(limpo, S.name) || lume_nome_igual(limpo, S.label) || lume_nome_igual(limpo, S.shortName))) continue;
+            if (sysOn[k]) return k;
+            desligado = -2;
+        }
+        return desligado;
     }
     const char* e = file ? extOf(file) : "";
     static const char* AMBIG = "zip|7z|bin|rom|iso|img|cue|chd|m3u|dsk|tap|cas|exe|com|tzx|pce";
@@ -763,7 +774,7 @@ static int netScanBase(const char* base, int* errors) {
 static int netThreadMain(void*) {
     netNew.n = 0; nNetBiosNew = 0; netArcadeDirNew[0] = 0; netMsg[0] = 0;
     int total = 0;
-    if (netInitFn && !netInitFn()) snprintf(netMsg, sizeof netMsg, "A rede do PS4 não iniciou");
+    if (netInitFn && !netInitFn()) snprintf(netMsg, sizeof netMsg, "A rede não iniciou");
     else {
         const char* base = netPickBase(); snprintf(netChosen, sizeof netChosen, "%s", base);
         printf("[retro] jogos na rede: usando %s\n", base);
@@ -848,7 +859,7 @@ int lume_retro_scan_library(void) {
     for (int s = 0; s < NSYS; s++) if (sysOn[s] && (SYSTEMS[s].flags & SF_NOGAME)) {
         char path[80]; snprintf(path, sizeof path, "builtin:%s", SYSTEMS[s].folder);
         if (lume_add_rom(s, SYSTEMS[s].name, path, 0, "", "Ação", "", 0, "1 a 8 jogadores",
-                         "Jogo de bombas em arena que já vem pronto dentro do Lume. Junte a família: cada controle do PS4 é um jogador.") >= 0) total++;
+                         "Jogo de bombas em arena que já vem pronto dentro do Lume. Junte a família: cada controle é um jogador.") >= 0) total++;
     }
     // jogos do servidor (última lista que a thread trouxe), menos os que já estão no PS4
     if (netMtx) {
@@ -909,7 +920,7 @@ static int builtinGames(int s, int foundLocal, bool add) {
     if (SYSTEMS[s].flags & SF_NOGAME) {
         if (!add) return 1;
         return lume_add_rom(s, SYSTEMS[s].name, path, 0, "", "Ação", "", 0, "1 a 8 jogadores",
-                            "Jogo de bombas em arena que já vem pronto dentro do Lume. Junte a família: cada controle do PS4 é um jogador.") >= 0 ? 1 : 0;
+                            "Jogo de bombas em arena que já vem pronto dentro do Lume. Junte a família: cada controle é um jogador.") >= 0 ? 1 : 0;
     }
     return 0;
 }
@@ -1490,6 +1501,7 @@ static size_t audioBatch(const int16_t* data, size_t frames) { pushAudio(data, f
 static int16_t oneBuf[512 * 2]; static int oneN = 0;
 static void audioSample(int16_t l, int16_t r) { oneBuf[oneN * 2] = l; oneBuf[oneN * 2 + 1] = r; if (++oneN == 512) { pushAudio(oneBuf, oneN); oneN = 0; } }
 static bool audioStart() {
+    lume_som_pausar();   // o menu solta a saída antes de o jogo abrir
     if (audioPort < 0) {
         int ri = sceAudioOutInit();
         // A saída principal (a da TV) é aberta com o usuário "sistema" (0xFF), como no exemplo oficial do
@@ -1502,7 +1514,11 @@ static bool audioStart() {
     audioRun = 1; audioThread = SDL_CreateThread(audioMain, "lume-audio", nullptr);
     return audioThread != nullptr;
 }
-static void audioStop() { if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; } }
+static void audioStop() {
+    if (audioThread) { audioRun = 0; SDL_WaitThread(audioThread, nullptr); audioThread = nullptr; }
+    if (audioPort > 0) { sceAudioOutClose(audioPort); audioPort = -1; }
+    lume_som_retomar();  // menu de pausa, fim do jogo e erros: os sons do menu voltam
+}
 
 // ------------------------------------------------------------------ controle
 static int pads[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padUser[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, padOn[8];   // usados: LUME_MAX_JOG
@@ -1649,7 +1665,7 @@ static void readTemps() {
     t = 0; r = sceKernelGetSocSensorTemperature(0, &t); tSoc = tempFix(r, t);
 }
 static void tempText(char* out, int n) {
-    if (tCpu < 0 && tSoc < 0) { snprintf(out, n, "Temperatura: o PS4 não informou"); return; }
+    if (tCpu < 0 && tSoc < 0) { snprintf(out, n, "Temperatura não informada"); return; }
     char a[32] = "", b[40] = "";
     if (tCpu >= 0) snprintf(a, sizeof a, "CPU %d \xC2\xB0" "C", tCpu);
     if (tSoc >= 0) snprintf(b, sizeof b, "%sAPU %d \xC2\xB0" "C", tCpu >= 0 ? "  \xE2\x80\xA2  " : "", tSoc);
@@ -1658,228 +1674,6 @@ static void tempText(char* out, int n) {
 
 // ------------------------------------------------------------------ menu de pausa
 static void osd(const char* t) { snprintf(osdText, sizeof osdText, "%s", t); osdUntil = SDL_GetTicks() + 2000; }
-enum { M_CONTINUE, M_SAVE, M_LOAD, M_DISK, M_SMOOTH, M_SCALE, M_SCAN, M_OPTS, M_RESET, M_EXIT, M_MTAP, M_HUD, M_BUTTONS, M_INTRO };
-static const int MENU_ROWS = 9; // linhas visíveis (o resto rola)
-
-// Desenha o menu sobre `snap` mostrando no máximo MENU_ROWS itens em volta do selecionado.
-static void drawMenu(uint32_t* snap, const char* title, const char* const* items, int n, int sel, const char* foot) {
-    uint32_t* fb = lume_framebuffer();
-    if (snap) memcpy(fb, snap, (size_t)FB_W * FB_H * 4);
-    int first = sel - MENU_ROWS / 2; if (first > n - MENU_ROWS) first = n - MENU_ROWS; if (first < 0) first = 0;
-    int cnt = n - first < MENU_ROWS ? n - first : MENU_ROWS;
-    lume_draw_game_menu(title, items + first, cnt, sel - first, foot);
-    presentFn();
-}
-// Lê o controle do jogador 1 e devolve os botões que acabaram de ser apertados (com repetição no direcional).
-#ifdef LUME_LINUX
-static void fotoMenu() {   // lume-botao foto com o menu de pausa aberto (ele só redesenha quando algo muda)
-    static SDL_Surface* s = SDL_CreateRGBSurfaceFrom(lume_framebuffer(), FB_W, FB_H, 32, FB_W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
-    if (s) lume_linux_foto(s);
-    if (lume_remoto_pede_quadro()) lume_remoto_quadro(lume_framebuffer(), FB_W, FB_H, FB_W * 4, FB_W, FB_H, 0, 0, FB_W, FB_H, 1);
-}
-#else
-static void fotoMenu() {}
-#endif
-static uint32_t menuButtons(uint32_t& prev, uint32_t& heldSince) {
-    fotoMenu();
-#ifdef LUME_LINUX
-    if (lume_linux_fechar_pendente()) return ORBIS_PAD_BUTTON_CIRCLE;   // pediram para fechar o Lume: sai dos menus
-#endif
-    pollPads(); uint32_t b = ps[0].raw;
-    uint32_t down = prev == ~0u ? 0 : (b & ~prev);
-    const uint32_t DIRS = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT;
-    if (b & DIRS) { if (down & DIRS) heldSince = SDL_GetTicks(); else if (SDL_GetTicks() - heldSince > 380) { down |= b & DIRS; heldSince = SDL_GetTicks() - 300; } }
-    prev = b; return down;
-}
-static const char* optValueLabel(const char* v) {
-    if (!strcmp(v, "enabled")) return "Ligado"; if (!strcmp(v, "disabled")) return "Desligado";
-    if (!strcmp(v, "auto") || !strcmp(v, "Auto")) return "Automático"; return v;
-}
-
-// "Opções do emulador": as opções que o próprio core oferece (como no RetroArch).
-static void coreOptionsMenu(uint32_t* snap, const char* coreName) {
-    if (!nOpts) { osd("Este emulador não tem opções"); return; }
-    static char labels[256][200]; const char* items[256];
-    int sel = 0; uint32_t prev = ~0u, hs = 0; bool redraw = true;
-    char title[120]; snprintf(title, sizeof title, "Opções do emulador \xE2\x80\xA2 %s", coreName);
-    for (;;) {
-        uint32_t d = menuButtons(prev, hs);
-        if (d & ORBIS_PAD_BUTTON_UP) { sel = (sel + nOpts - 1) % nOpts; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % nOpts; redraw = true; }
-        if (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) {
-            Opt& o = opts[sel]; int n = optChoiceCount(o);
-            if (n > 1) {
-                int i = (optIndex(o) + ((d & ORBIS_PAD_BUTTON_LEFT) ? n - 1 : 1)) % n;
-                optChoice(o, i, o.value, sizeof o.value); optsUpdated = optsChanged = true; redraw = true;
-            }
-        }
-        if (d & ORBIS_PAD_BUTTON_CIRCLE) break;
-        if (redraw) {
-            for (int i = 0; i < nOpts; i++) {
-                const char* desc = opts[i].desc[0] ? opts[i].desc : opts[i].key;
-                if (i == sel) snprintf(labels[i], sizeof labels[i], "%s:  < %s >", desc, optValueLabel(opts[i].value));
-                else snprintf(labels[i], sizeof labels[i], "%s:  %s", desc, optValueLabel(opts[i].value));
-                items[i] = labels[i];
-            }
-            drawMenu(snap, title, items, nOpts, sel, "Esquerda/direita muda   \xE2\x80\xA2   Bola volta");
-            redraw = false;
-        }
-        SDL_Delay(16);
-    }
-    optsSave();
-}
-
-// "Botões do controle" (2.4.8): troca o botão de cada função, para todos os consoles ou só para este.
-static void buttonsMenu(uint32_t* snap, const char* conName) {
-    enum { R_SCOPE = 0, R_FUNC0 = 1, R_SWAP = R_FUNC0 + BT_NFUNC, R_RESET, R_BACK, R_N };
-    static char labels[R_N][200]; const char* items[R_N];
-    bool onlyThis = lume_bt_console_has(&botoes, curCon);
-    int sel = R_FUNC0; uint32_t prev = ~0u, hs = 0; bool redraw = true;
-    char title[120]; snprintf(title, sizeof title, "Botões do controle \xE2\x80\xA2 %s", conName);
-    for (;;) {
-        uint32_t d = menuButtons(prev, hs);
-        const char* layer = onlyThis ? curCon : nullptr;
-        if (d & ORBIS_PAD_BUTTON_UP) { sel = (sel + R_N - 1) % R_N; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % R_N; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_CIRCLE) break;
-        bool change = d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS);
-        int step = (d & ORBIS_PAD_BUTTON_LEFT) ? -1 : 1;
-        if (change && sel == R_SCOPE) { onlyThis = !onlyThis; redraw = true; }
-        else if (change && sel >= R_FUNC0 && sel < R_FUNC0 + BT_NFUNC) { lume_bt_cycle(&botoes, layer, sel - R_FUNC0, step); botoesChanged = true; redraw = true; }
-        else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_SWAP) { lume_bt_swap_phys(&botoes, layer, BT_CRUZ, BT_BOLA); botoesChanged = true; redraw = true; osd("Cruz e Bola trocados"); }
-        else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_RESET) {
-            lume_bt_reset(&botoes, layer); botoesChanged = true; redraw = true;
-            osd(onlyThis ? "Este console voltou a usar os botões de todos os consoles" : "Botões de todos os consoles voltaram ao padrão");
-        }
-        else if ((d & ORBIS_PAD_BUTTON_CROSS) && sel == R_BACK) break;
-        if (redraw) {
-            botoesApply();
-            int m[BT_NFUNC]; lume_bt_effective(&botoes, onlyThis ? curCon : nullptr, m);
-            snprintf(labels[R_SCOPE], sizeof labels[R_SCOPE], sel == R_SCOPE ? "Valer para:  < %s >" : "Valer para:  %s", onlyThis ? conName : "Todos os consoles");
-            for (int f = 0; f < BT_NFUNC; f++) {
-                int c = lume_bt_conflict(m, f); char extra[64] = "";
-                if (c >= 0) snprintf(extra, sizeof extra, "   (também em %s)", BT_FUNC_KEY[c]);
-                snprintf(labels[R_FUNC0 + f], sizeof labels[0], sel == R_FUNC0 + f ? "Função %s:  < %s >%s" : "Função %s:  %s%s", BT_FUNC_NAME[f], BT_PHYS_NAME[m[f]], extra);
-            }
-            snprintf(labels[R_SWAP], sizeof labels[0], "Inverter Cruz e Bola");
-            snprintf(labels[R_RESET], sizeof labels[0], onlyThis ? "Restaurar padrão (usar os de todos os consoles)" : "Restaurar padrão");
-            snprintf(labels[R_BACK], sizeof labels[0], "Voltar");
-            for (int i = 0; i < R_N; i++) items[i] = labels[i];
-            drawMenu(snap, title, items, R_N, sel, "Esquerda/direita troca o botão   \xE2\x80\xA2   Fica salvo   \xE2\x80\xA2   Bola volta");
-            redraw = false;
-        }
-        SDL_Delay(16);
-    }
-    botoesApply(); botoesSave();
-}
-
-// "Salvar estado" / "Carregar estado" (2.4.8): escolhe o espaço (1 a LUME_STATE_SLOTS) vendo a data e a hora
-// de cada um. Devolve o espaço escolhido ou 0 (voltou). Carregar não aceita espaço vazio.
-static int slotsMenu(uint32_t* snap, bool save) {
-    static char labels[LUME_STATE_SLOTS][120]; const char* items[LUME_STATE_SLOTS]; bool has[LUME_STATE_SLOTS];
-    for (int i = 0; i < LUME_STATE_SLOTS; i++) {
-        char p[420]; lume_state_path(p, sizeof p, stateBase, i + 1);
-        struct stat st; has[i] = stat(p, &st) == 0 && st.st_size > 0;
-        if (has[i]) { time_t t = st.st_mtime; struct tm tmv; memset(&tmv, 0, sizeof tmv); localtime_r(&t, &tmv);
-            lume_state_label(labels[i], sizeof labels[i], i + 1, 1, tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900, tmv.tm_hour, tmv.tm_min); }
-        else lume_state_label(labels[i], sizeof labels[i], i + 1, 0, 0, 0, 0, 0, 0);
-        items[i] = labels[i];
-    }
-    int sel = stateSlot - 1; uint32_t prev = ~0u, hs = 0; bool redraw = true; const char* foot;
-    const char* title = save ? "Salvar estado \xE2\x80\xA2 escolha o espaço" : "Carregar estado \xE2\x80\xA2 escolha o espaço";
-    const char* footBase = save ? "Cruz salva (substitui o que estiver no espaço)   \xE2\x80\xA2   Bola volta" : "Cruz carrega   \xE2\x80\xA2   Bola volta";
-    foot = footBase;
-    for (;;) {
-        uint32_t d = menuButtons(prev, hs);
-        if (d & ORBIS_PAD_BUTTON_UP) { sel = (sel + LUME_STATE_SLOTS - 1) % LUME_STATE_SLOTS; foot = footBase; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % LUME_STATE_SLOTS; foot = footBase; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_CIRCLE) return 0;
-        if (d & ORBIS_PAD_BUTTON_CROSS) { if (save || has[sel]) return sel + 1; foot = "Este espaço está vazio: escolha um com data"; redraw = true; }
-        if (redraw) { drawMenu(snap, title, items, LUME_STATE_SLOTS, sel, foot); redraw = false; }
-        SDL_Delay(16);
-    }
-}
-
-static int pauseMenu(const char* title) {
-    uint32_t* fb = lume_framebuffer();
-    uint32_t* snap = (uint32_t*)malloc((size_t)FB_W * FB_H * 4); if (snap) memcpy(snap, fb, (size_t)FB_W * FB_H * 4);
-    static const char* SET_KEY[4] = {"smooth", "scale", "scanlines", "hud"};
-    static const char* SET_NAME[4] = {"Suavização", "Tamanho", "TV antiga", "Contador na tela"};
-    auto si = [](int id) { return id == M_HUD ? 3 : id - M_SMOOTH; };
-    char foot[200]; { readTemps(); char tt[96]; tempText(tt, sizeof tt);
-      snprintf(foot, sizeof foot, "Cruz confirma   \xE2\x80\xA2   Esquerda/direita muda   \xE2\x80\xA2   Bola volta ao jogo   \xE2\x80\xA2   %s", tt); }
-    const LumeAbertura* intro = lume_abertura(SYSTEMS[curSys].folder); Opt* introOpt = nullptr;
-    if (intro) for (int i = 0; i < nOpts; i++) if (!strcmp(opts[i].key, intro->chave)) introOpt = &opts[i];
-    bool introBios = introOpt && lume_abertura_tem_bios(intro, BIOS_DIR);
-    int ids[14]; int n = 0;
-    ids[n++] = M_CONTINUE; ids[n++] = M_SAVE; ids[n++] = M_LOAD;
-    if (hasDisk && diskCb.get_num_images && diskCb.get_num_images() > 1) ids[n++] = M_DISK;
-    if (lume_jog_modos(mtapKind)) ids[n++] = M_MTAP;
-    ids[n++] = M_BUTTONS; ids[n++] = M_SMOOTH; ids[n++] = M_SCALE; ids[n++] = M_SCAN; ids[n++] = M_HUD;
-    if (introOpt) ids[n++] = M_INTRO;
-    ids[n++] = M_OPTS;
-    ids[n++] = M_RESET; ids[n++] = M_EXIT;
-    static char labels[14][120]; const char* items[14];
-    int sel = 0; uint32_t prev = ~0u, hs = 0; int result = M_CONTINUE; bool redraw = true;
-    for (;;) {
-        uint32_t d = menuButtons(prev, hs);
-        if (d & ORBIS_PAD_BUTTON_UP) { sel = (sel + n - 1) % n; redraw = true; }
-        if (d & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % n; redraw = true; }
-        if (d & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_TOUCH_PAD)) { result = M_CONTINUE; break; }
-        int id = ids[sel];
-        bool isSet = id == M_SMOOTH || id == M_SCALE || id == M_SCAN || id == M_HUD;
-        if (id == M_MTAP && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
-            int cnt = lume_jog_modos(mtapKind); mtapMode = (mtapMode + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt;
-            mtapUserSet = true; mtapApply(); redraw = true;
-        } else if (id == M_INTRO && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
-            snprintf(introOpt->value, sizeof introOpt->value, "%s", strcmp(introOpt->value, intro->desliga) ? intro->desliga : intro->liga);
-            optsChanged = true; optsSave(); redraw = true;   // vale na próxima vez que o jogo abrir
-        } else if (isSet && (d & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS))) {
-            const char* key = SET_KEY[si(id)]; int cnt = lume_setting_count(key);
-            lume_setting_set(key, (lume_setting(key) + ((d & ORBIS_PAD_BUTTON_LEFT) ? cnt - 1 : 1)) % cnt);
-            lastDw = -1; scaleToFb(); if (snap) memcpy(snap, fb, (size_t)FB_W * FB_H * 4); // mostra o efeito na hora (bordas limpas)
-            redraw = true;
-        } else if (d & ORBIS_PAD_BUTTON_CROSS) {
-            if (id == M_OPTS) { coreOptionsMenu(snap, C->name); prev = ~0u; redraw = true; }
-            else if (id == M_BUTTONS) { buttonsMenu(snap, curConName); prev = ~0u; redraw = true; }
-            else if (id == M_SAVE || id == M_LOAD) { int s = slotsMenu(snap, id == M_SAVE); prev = ~0u; redraw = true; if (s) { stateSlot = s; result = id; break; } }
-            else { result = id; break; }
-        }
-        if (redraw) {
-            for (int i = 0; i < n; i++) {
-                int k = ids[i];
-                switch (k) {
-                    case M_CONTINUE: snprintf(labels[i], sizeof labels[i], "Continuar"); break;
-                    case M_SAVE: snprintf(labels[i], sizeof labels[i], "Salvar estado"); break;
-                    case M_LOAD: snprintf(labels[i], sizeof labels[i], "Carregar estado"); break;
-                    case M_DISK: snprintf(labels[i], sizeof labels[i], "Trocar disco (agora: %u de %u)", diskCb.get_image_index() + 1, diskCb.get_num_images()); break;
-                    case M_OPTS: snprintf(labels[i], sizeof labels[i], "Opções do emulador"); break;
-                    case M_BUTTONS: snprintf(labels[i], sizeof labels[i], "Botões do controle"); break;
-                    case M_MTAP: snprintf(labels[i], sizeof labels[i], i == sel ? "Jogadores:  < %s >" : "Jogadores:  %s", mtapLabel()); break;
-                    case M_INTRO: {
-                        const char* v = !strcmp(introOpt->value, intro->desliga) ? "Desligada" : introBios ? "Ligada" : "Ligada (falta a BIOS)";
-                        snprintf(labels[i], sizeof labels[i], i == sel ? "Abertura do console:  < %s >" : "Abertura do console:  %s", v); break;
-                    }
-                    case M_RESET: snprintf(labels[i], sizeof labels[i], "Reiniciar o jogo"); break;
-                    case M_EXIT: snprintf(labels[i], sizeof labels[i], "Sair do jogo"); break;
-                    default: {
-                        const char* key = SET_KEY[si(k)];
-                        snprintf(labels[i], sizeof labels[i], i == sel ? "%s:  < %s >" : "%s:  %s", SET_NAME[si(k)], lume_setting_choice(key, lume_setting(key)));
-                    }
-                }
-                items[i] = labels[i];
-            }
-            drawMenu(snap, title, items, n, sel, ids[sel] != M_INTRO ? foot : introBios ? "Esquerda/direita muda   \xE2\x80\xA2   Vale na próxima vez que abrir o jogo"
-                : "Para a abertura aparecer, coloque a BIOS original deste console em /data/lume/bios");
-            redraw = false;
-        }
-        SDL_Delay(16);
-    }
-    if (snap) { memcpy(fb, snap, (size_t)FB_W * FB_H * 4); free(snap); }
-    inputBlocked = true;
-    return result;
-}
-
 // ------------------------------------------------------------------ rodar o jogo
 // ------------------------------------------------------------------ jogo da rede: baixa para o cache e abre
 // Cache em /data/lume-retro/netcache/<console>/<hash da pasta no servidor>/<arquivo>. Os arquivos que
@@ -1909,14 +1703,14 @@ static int netDownload(const char* url, const char* path, const char* title, con
     char part[700]; snprintf(part, sizeof part, "%s.part", path);
     DlCtx d; memset(&d, 0, sizeof d); d.timeoutMs = 8000;
     d.f = fopen(part, "wb");
-    if (!d.f) { snprintf(err, errLen, "Não deu para gravar no PS4 (sem espaço?)"); return 2; }
+    if (!d.f) { snprintf(err, errLen, "Não deu para gravar (sem espaço?)"); return 2; }
     d.t0 = d.lastDraw = SDL_GetTicks(); d.title = title; d.what = what; dlDraw(d);
     LumeNet n = netBase; n.user = &d; n.onHeaders = dlHeaders; n.onData = dlData; n.extraHeaders = netAuthHdr;
     char why[200] = ""; int r = lume_https_get(url, &n, why, sizeof why);
     fclose(d.f);
     // O parcial é o checkpoint: cancelamento e erro nunca o removem.
     if (d.cancel) { return 1; }
-    if (d.writeErr) { snprintf(err, errLen, "Sem espaço no PS4 para este jogo"); return 2; }
+    if (d.writeErr) { snprintf(err, errLen, "Sem espaço para este jogo"); return 2; }
     if (r < 200 || r >= 300 || (d.total > 0 && d.got != d.total)) {
         if (r == 401 || r == 403) snprintf(err, errLen, "O servidor recusou o usuário/senha do rede.txt");
         else if (r == 404) snprintf(err, errLen, "O arquivo não está mais no servidor (atualize a biblioteca)");
@@ -1925,7 +1719,7 @@ static int netDownload(const char* url, const char* path, const char* title, con
         return 2;
     }
     remove(path);
-    if (rename(part, path) != 0) { snprintf(err, errLen, "Não deu para gravar no PS4; parcial preservado"); return 2; }
+    if (rename(part, path) != 0) { snprintf(err, errLen, "Não deu para gravar; parcial preservado"); return 2; }
     printf("[retro] baixado da rede: %s (%lld bytes)\n", path, d.got);
     return 0;
 }
@@ -2134,6 +1928,7 @@ static bool presentGpu(int idx) {
     return true;
 }
 #endif
+#include "lume_pausa.h"
 // (thread principal) escala o quadro idx na tela e mostra
 static void presentBuffer(int idx) {
 #ifdef LUME_LINUX
@@ -2379,11 +2174,13 @@ const char* lume_retro_play(int game) {
     if (!C->load_game(noGame ? nullptr : &gi)) {
         free(data); C->deinit();
         lume_msg_falha(err, sizeof err, C->name, coreFaltaBios);
+        if (coreFaltaBios) lume_system_warn(sys, "Falta a BIOS");   // no cartão do console, até um jogo dele abrir
         return err;
     }
     if (jitState == 1 && !strcmp(MODS[S.core].file, "pcsx_rearmed")) { // PS1 com recompilador: marca a sessão
         FILE* s = fopen(JIT_SESSION, "wb"); if (s) { fputs("1\n", s); fclose(s); jitSession = true; }
     }
+    lume_system_warn(sys, "");
     C->get_system_av_info(&av);
     printf("[retro] %ux%u aspecto %.3f, %.2f fps, %.0f Hz\n", av.geometry.base_width, av.geometry.base_height, av.geometry.aspect_ratio, av.timing.fps, av.timing.sample_rate);
     for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, RETRO_DEVICE_JOYPAD);
@@ -2457,12 +2254,12 @@ const char* lume_retro_play(int game) {
 
         // menu de pausa (a thread do emulador está parada esperando)
         audioStop(); emuHaveAudio = false;
-        lastDw = -1; scaleToFb();                      // no menu, o último quadro vai para o framebuffer da interface
         int r = pauseMenu(title);
         lastDw = -1;                                   // de volta à tela do jogo (limpa as bordas)
         if (r == M_EXIT) emuExit = 1;
         if (r == M_SAVE || r == M_LOAD) {
             char t[80]; bool ok = r == M_SAVE ? stateSave() : stateLoad();
+            if (ok && r == M_SAVE) previaGrava(stateSlot);
             if (r == M_SAVE) snprintf(t, sizeof t, ok ? "Estado salvo no espaço %d" : "Não deu para salvar o estado (espaço %d)", stateSlot);
             else snprintf(t, sizeof t, ok ? "Estado do espaço %d carregado" : "Não deu para carregar o espaço %d", stateSlot);
             osd(t);

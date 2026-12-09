@@ -47,25 +47,11 @@ async function waitFor(fn,ms,label){const end=Date.now()+ms;while(Date.now()<end
         transborda:[...document.querySelectorAll('#settingsPage .source-settings')].filter(s=>s.scrollWidth>s.clientWidth+2).map(s=>s.querySelector('h3')?.textContent)}})()`);
     step('"Fontes do catálogo" não aparece (continua no app, escondido)',!cfg.fontes&&cfg.fontesNoDom,{visivel:cfg.fontes});
     step('Continuam: Big Picture, Conta Lume, Atualizações, Downloads no computador, Internet Archive',cfg.bp&&cfg.conta&&cfg.atualizacoes&&cfg.pasta&&cfg.archive,cfg);
-    step('Botão "Sincronizar todas as capas" em Capas e metadados, com a contagem',cfg.capas==='Sincronizar todas as capas'&&cfg.capasVisivel&&/sem capa/.test(cfg.stats),{botao:cfg.capas,contagem:cfg.stats});
     step('Nenhum quadro de Configurações com texto vazando',!cfg.transborda.length,cfg.transborda);
     await waitFor(()=>m.evaluate("document.querySelectorAll('#emuSetExternalRows .emu-set-row').length>0"),20000,'emuladores');
     const emu=await m.evaluate("({pc:document.querySelectorAll('#emuSetExternalRows .emu-set-row').length,nucleos:document.querySelectorAll('#emuSetCoresRows .emu-set-row').length,configurar:document.querySelectorAll('#emuSetExternalRows [data-emuset=\"open-emu\"]').length,bios:document.querySelectorAll('#emuSetExternalRows [data-emuset=\"bios\"]').length,jogarCom:document.querySelectorAll('#emuSetControls [data-emuset-ctl]').length,pastaRoms:document.getElementById('emuSetRoot').textContent})");
     step('Configurações › Emuladores: emuladores de PC, núcleos, jogar com e pasta das ROMs',emu.pc>=9&&emu.nucleos>=40&&emu.configurar>=8&&emu.bios===2&&emu.jogarCom===3&&emu.pastaRoms.length>3,emu);
     await m.shot(path.join(out,'230-configuracoes.png'));
-    // ---------- Sincronizar todas as capas (consulta falsa: nada vai para a internet)
-    const covers=await m.evaluate(`(async()=>{
-      const before=window.lumeCovers.stats();
-      const fake={id:'teste-230:capa',title:'Jogo de Teste 230',type:'jogos',serial:'CUSA99999',cover:'',files:[],formats:[],totalSize:0,addedAt:Date.now()};
-      const other={id:'teste-230:wiki',title:'Outro Teste 230',type:'jogos',serial:'',cover:'',files:[],formats:[],totalSize:0,addedAt:Date.now()};
-      state.items.push(fake,other);
-      const seen=[];const original=lookup;
-      lookup=async(item)=>{seen.push(item.id);if(item.id==='teste-230:capa')return [{id:'sony:CUSA99999',title:'Jogo de Teste 230™ (nome diferente)',cover:'https://image.api.playstation.com/teste.png',sourceUrl:'https://store.playstation.com/x'}];return []};
-      const t=performance.now();
-      try{await window.lumeCovers.sync()}finally{lookup=original}
-      const r={antes:before,depois:window.lumeCovers.stats(),consultados:seen.length,capaNova:fake.cover,fonte:fake.providerSource,status:document.getElementById('settingsStatus').textContent,ms:Math.round(performance.now()-t)};
-      state.items=state.items.filter(i=>i!==fake&&i!==other);return r})()`);
-    step('Sincronizar todas as capas: consulta só as que faltam e aceita a capa da PlayStation Store pelo CUSA (mesmo com nome diferente)',covers.capaNova==='https://image.api.playstation.com/teste.png'&&covers.consultados>=covers.antes.missing-5&&/Pronto/.test(covers.status),covers);
     // ---------- Loja: estrela e selo
     await m.evaluate("window.lumeNav.show('loja'),true");await sleep(1500);
     const card=await m.evaluate(`(()=>{const c=document.querySelector('#grid .media-card');const st=c.querySelector('.favorite-toggle');const svg=st.querySelector('svg');const a=st.getBoundingClientRect(),b=svg.getBoundingClientRect();

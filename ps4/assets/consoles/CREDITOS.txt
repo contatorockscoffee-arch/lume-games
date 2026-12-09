@@ -4,6 +4,7 @@ Fotos do Wikimedia Commons, com fundo removido e tamanho reduzido para o app.
 As fotos com licença CC BY-SA continuam sob a mesma licença (CC BY-SA) nesta versão recortada.
 Nomes e aparelhos são marcas dos respectivos fabricantes; o Lume Games não tem ligação com eles.
 
+amiga: "Amiga500_system.jpg" - Bill Bertram - CC BY-SA 2.5 - https://commons.wikimedia.org/wiki/File:Amiga500_system.jpg
 amstradcpc: "Amstrad_CPC464.jpg" - Bill Bertram - CC BY-SA 2.5 - https://commons.wikimedia.org/wiki/File:Amstrad_CPC464.jpg
 arcade: "Donkey Kong arcade at the QuakeCon 2005.png" - Joshua Driggs (original photo) - CC BY-SA 2.0 - https://commons.wikimedia.org/wiki/File:Donkey_Kong_arcade_at_the_QuakeCon_2005.png
 atari2600: "Atari-2600-Wood-4Sw-Set.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Atari-2600-Wood-4Sw-Set.png
@@ -11,6 +12,7 @@ atari5200: "Atari-5200-4-Port-wController-L.jpg" - Evan-Amos - Public domain - h
 atari7800: "Atari-7800-Console-Set.jpg" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Atari-7800-Console-Set.jpg
 atari800: "Atari-800-Computer-FL.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Atari-800-Computer-FL.jpg
 atarilynx: "Atari-Lynx-I-Handheld.jpg" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Atari-Lynx-I-Handheld.jpg
+c64: "Commodore-64-Computer-FL.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Commodore-64-Computer-FL.jpg
 colecovision: "ColecoVision-wController-L.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:ColecoVision-wController-L.jpg
 fbneo: "Borne arcade Pacman.png" - Fan de Rétro - CC BY 4.0 - https://commons.wikimedia.org/wiki/File:Borne_arcade_Pacman.png
 gameandwatch: "Game-and-watch-ball.png" - masatsu - CC BY-SA 2.0 - https://commons.wikimedia.org/wiki/File:Game-and-watch-ball.png
@@ -19,12 +21,15 @@ gb: "Game-Boy-FL.png" - Transfrom JPEG version and remove white background. Orig
 gba: "Nintendo-Game-Boy-Advance-Purple-FL.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Nintendo-Game-Boy-Advance-Purple-FL.png
 gbc: "Nintendo-Game-Boy-Color-FL.png" - Evan-Amos, modified by Gunnar.offel - Public domain - https://commons.wikimedia.org/wiki/File:Nintendo-Game-Boy-Color-FL.png
 intellivision: "Intellivision-Console-Set.png" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Intellivision-Console-Set.png
+jaguar: "Atari-Jaguar-Console-Set.png" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Atari-Jaguar-Console-Set.png
 mastersystem: "Sega-Master-System-Set.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Sega-Master-System-Set.png
 megadrive: "Sega-Mega-Drive-JP-Mk1-Console-Set.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Sega-Mega-Drive-JP-Mk1-Console-Set.jpg
 msx: "Sony_HitBit_HB-10P_(White_Background).jpg" - Sony_hitbit_10p.jpg: Doppelgangland
 derivative work: User:Ubcule - Public domain - https://commons.wikimedia.org/wiki/File:Sony_HitBit_HB-10P_(White_Background).jpg
 msx2: "Sony_HitBit_HB-10P_(White_Background).jpg" - Sony_hitbit_10p.jpg: Doppelgangland
 derivative work: User:Ubcule - Public domain - https://commons.wikimedia.org/wiki/File:Sony_HitBit_HB-10P_(White_Background).jpg
+n64: "Nintendo-64-wController-L.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Nintendo-64-wController-L.jpg
+nds: "Nintendo-DS-Fat-Blue.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Nintendo-DS-Fat-Blue.png
 neocd: "Neo-Geo-CD-TopLoader-wController-FL.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Neo-Geo-CD-TopLoader-wController-FL.png
 nes: "NES-Console-Set.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:NES-Console-Set.png
 ngp: "Neo-Geo-Pocket-Anthra-Left.png" - Evan-Amos - CC0 - https://commons.wikimedia.org/wiki/File:Neo-Geo-Pocket-Anthra-Left.png
@@ -32,8 +37,12 @@ ngpc: "Neo-Geo-Pocket-Color-Blue-Left.png" - Evan-Amos - CC0 - https://commons.w
 o2em: "Magnavox-Odyssey-2-Console-Set.jpg" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Magnavox-Odyssey-2-Console-Set.jpg
 pcengine: "PC-Engine-Console-Set.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:PC-Engine-Console-Set.png
 pcenginecd: "NEC-TurboGrafx-16-CD-FL.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:NEC-TurboGrafx-16-CD-FL.png
+pcfx: "PC-FX-Console-Set.jpg" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:PC-FX-Console-Set.jpg
 pokemini: "Pokemon_mini.png" - Sesu Prime - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Pokemon_mini.png
 ps1: "PSX-Console-wController.png" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:PSX-Console-wController.png
+ps2: "Sony_PlayStation_2.png" - Perchybits - CC0 - https://commons.wikimedia.org/wiki/File:Sony_PlayStation_2.png
+saturn: "Sega-Saturn-Console-Set-Mk2.png" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:Sega-Saturn-Console-Set-Mk2.png
+sega32x: "Sega-Genesis-Model2-32X.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Sega-Genesis-Model2-32X.jpg
 segacd: "Sega-CD-Model1-Set.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Sega-CD-Model1-Set.jpg
 sg1000: "Sega-SG-1000-Console-Set.jpg" - Evan-Amos - Public domain - https://commons.wikimedia.org/wiki/File:Sega-SG-1000-Console-Set.jpg
 snes: "SNES-Mod1-Console-Set.png" - Evan-Amos - CC BY-SA 3.0 - https://commons.wikimedia.org/wiki/File:SNES-Mod1-Console-Set.png

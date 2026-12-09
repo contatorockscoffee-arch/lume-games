@@ -22,7 +22,7 @@ const skipName=name=>/\.(bak|tmp|part)$/i.test(name);
 const sha256=data=>crypto.createHash('sha256').update(data).digest('hex');
 const cleanCode=code=>String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
-function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>false,onAccount=()=>{},fetchImpl=(...a)=>fetch(...a),now=()=>Date.now()}){
+function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>false,onAccount=()=>{},onLogin=()=>{},imagem=async()=>null,fetchImpl=(...a)=>fetch(...a),now=()=>Date.now()}){
   const cloudDir=()=>path.join(app.getPath('userData'),'cloud');
   const retroDir=()=>path.join(app.getPath('userData'),'retro');
   const accountFile=()=>path.join(cloudDir(),'conta.json');
@@ -55,6 +55,8 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     await fsp.rename(accountFile()+'.tmp',accountFile());
   }
   const connected=()=>Boolean(getToken());
+  // id da conta, escrito no próprio token (o catálogo da conta confere de quem é a cópia guardada neste PC)
+  const contaId=()=>{try{return String(JSON.parse(Buffer.from(getToken().split('.')[0],'base64url')).sub||'')}catch{return ''}};
   function status(){
     const a=loadAccount();
     return {connected:connected(),email:a.email||'',apiUrl:apiUrl(),syncing:Boolean(running),last};
@@ -90,7 +92,7 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     const data=await call('POST','/auth/'+route,{body:{email:String(email||'').trim(),password:String(password||'')},auth:false});
     await saveAccount({token:data.token,email:data.user.email});
     publish();
-    syncSoon(0);
+    syncSoon(0);try{onLogin()}catch{}
     return status();
   }
   async function logout(){
@@ -113,10 +115,25 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
     try{const data=await call('GET','/devices');return {devices:Array.isArray(data.devices)?data.devices:[]}}
     catch(error){if(error.status===401)await sessionLost();throw error}
   }
+  // Catálogo geral com cópia neste PC: sem mudança o servidor responde 304 e nada é baixado; sem internet vale a cópia.
+  const geralFile=()=>path.join(cloudDir(),'catalogo-geral.json');
+  async function lerGeral(){
+    let copia=null;try{copia=JSON.parse(await fsp.readFile(geralFile(),'utf8'));if(!Array.isArray(copia?.dados?.itens)||copia.api!==apiUrl())copia=null}catch{}
+    let r;
+    try{
+      r=await call('GET','/catalog',{auth:false,timeout:60000,raw:true,headers:copia?{'if-none-match':copia.etag}:{}});
+      if(r.status===304&&copia)return copia.dados;
+      const dados=await r.json().catch(()=>null);
+      if(!r.ok||!Array.isArray(dados?.itens)){const e=new Error(dados?.error||'O serviço Lume respondeu HTTP '+r.status+'.');e.status=r.status;throw e}
+      const etag=r.headers?.get?.('etag')||'';
+      if(etag)try{await fsp.mkdir(cloudDir(),{recursive:true});await fsp.writeFile(geralFile()+'.tmp',JSON.stringify({api:apiUrl(),etag,dados}));await fsp.rename(geralFile()+'.tmp',geralFile())}catch{}
+      return dados;
+    }catch(e){if(copia)return {...copia.dados,semInternet:true};throw e}
+  }
   // 2.9.6: catálogo oficial. Ler é público; o resto o servidor só aceita da conta dona (LUME_ADMIN_IDS).
   async function catalog(action,args={}){
     switch(action){
-      case 'ler':return await call('GET','/catalog',{auth:false,timeout:60000});
+      case 'ler':return await lerGeral();
       case 'historico':return await call('GET','/admin/catalog/historico');
       case 'publicar':{
         // Sem limite de links: vai em gzip (dezenas de milhares de links cabem em poucos MB).
@@ -125,6 +142,10 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
       }
       case 'desfazer':return await call('POST','/admin/catalog/desfazer',{body:{versao:Number(args.versao)||0}});
       case 'capa':{
+        if(args.url){                                         // capa achada na internet: vai a imagem que já está guardada neste PC
+          const b=await imagem(String(args.url));if(!b)throw new Error('Não consegui abrir essa imagem.');
+          args={tipo:b.subarray(0,4).toString('hex')==='89504e47'?'png':'jpg',dados:b};
+        }
         const tipo=String(args.tipo||'').toLowerCase().replace('jpeg','jpg');
         if(!['jpg','png','webp'].includes(tipo))throw new Error('Capa precisa ser jpg, png ou webp.');
         return await call('PUT','/admin/catalog/capa?tipo='+tipo,{body:Buffer.from(args.dados||[]),headers:{'content-type':'application/octet-stream'},timeout:60000});
@@ -324,7 +345,7 @@ function createCloudSync({app,ipcMain,safeStorage,send=()=>{},isPlaying=()=>fals
       return archiveSync(cookies);
     });
   }
-  return {register,catalog,status,sync,syncSoon,login:(e,p)=>authenticate('login',e,p),registerAccount:(e,p)=>authenticate('register',e,p),logout,approve,devices,revoke,archiveSync,connected,_internals:{localTarget,localFiles,apiUrl}};
+  return {register,call,contaId,sessionLost,catalog,status,sync,syncSoon,login:(e,p)=>authenticate('login',e,p),registerAccount:(e,p)=>authenticate('register',e,p),logout,approve,devices,revoke,archiveSync,connected,_internals:{localTarget,localFiles,apiUrl}};
 }
 
 module.exports={createCloudSync,DEFAULT_API,CONSOLE_IDS};

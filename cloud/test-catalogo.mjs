@@ -1,6 +1,7 @@
 // Teste do catálogo oficial (cloud/catalogo.js): servidor de verdade em porta aleatória, dados em pasta temporária,
 // itens inventados (Jogo Teste, CUSA9xxxx, example.com, magnet 000…).
 // Uso: node cloud/test-catalogo.mjs
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-api-catalogo-'));
-const PORT=20000+Math.floor(Math.random()*20000);
+const PORT=await portaLivre();
 const base='http://127.0.0.1:'+PORT;
 let failures=0;
 const step=(name,ok,detail)=>{if(!ok)failures++;console.log(ok?'OK   ':'FALHA',name,!ok&&detail!==undefined?JSON.stringify(detail).slice(0,400):'')};
@@ -114,6 +115,7 @@ try{
     item(5,{loja:'roms',console:'snes',codigo:'',arquivo:'Rom Teste.sfc',link:'https://example.com/Rom%20Teste.sfc',fonte:'link',capa:'https://example.com/c.webp'}),
     item(6,{loja:'compactados',formato:'7z',arquivo:'Jogo Teste 6.7z'}),
     item(7,{tipo:'emulador',nome:'Emulador Teste'}),
+    item(9,{loja:'roms',console:'Super Nintendo Entertainment System',codigo:'',arquivo:'Rom Teste 9.sfc',link:'https://example.com/9.sfc',fonte:'link'}),
     item(8,{loja:'compactados',formato:'rar',arquivo:'Jogo Teste 8.rar'}),
   ]}});
   step('dono publica a lista com todos os tipos',r.status===200&&r.data.versao===5,r.data);
@@ -126,6 +128,7 @@ try{
   step('PS4 atualizações e DLC em listas separadas',Object.keys(upd.DATA).length===1&&um(upd).version==='1.05'&&Object.keys(dlc.DATA).length===1,{upd,dlc});
   step('PS4 PS2 em PKG na lista ps2',Object.keys(ps2.DATA).length===1&&um(ps2).title_id==='SLUS99999',ps2);
   step('PS4 ROMs com console e nome do arquivo (capa webp fica de fora: o PS4 não abre)',Object.keys(roms.DATA)[0]==='https://example.com/Rom%20Teste.sfc'&&um(roms).console==='snes'&&um(roms).file==='Rom Teste.sfc'&&!('cover_url' in um(roms)),roms);
+  step('console escrito por extenso chega inteiro ao PS4',um(roms,1).console==='super nintendo entertainment system',um(roms,1));
   const comp=await lista('compactados');
   step('PS4 emuladores separados; compactado só na lista compactados',Object.keys(emu.DATA).length===1&&!JSON.stringify([jogos,upd,dlc,ps2,roms,emu]).includes('Jogo Teste 6'),emu);
   step('PS4 compactados: .7z com nome do arquivo e código; .rar fica de fora (o PS4 não abre)',Object.keys(comp.DATA).length===1&&um(comp).name==='Jogo Teste 6'&&um(comp).file==='Jogo Teste 6.7z'&&um(comp).title_id==='CUSA99996',comp);

@@ -1,17 +1,12 @@
-const STORAGE_KEY='meu-acervo-items-v1';
-const state={items:loadItems(),filter:'loja',query:'',selected:null};
+const state={items:lumeAcervo.itens(),filter:'loja',query:'',selected:null};
 const CARD_SIZE_KEY='lume-card-size-v1';
 const $=(s,r=document)=>r.querySelector(s);const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const el={grid:$('#grid'),empty:$('#emptyState'),count:$('#itemCount'),importDialog:$('#importDialog'),detailsDialog:$('#detailsDialog'),details:$('#detailsContent'),form:$('#importForm'),input:$('#archiveInput'),status:$('#importStatus'),importButton:$('#importButton'),search:$('#searchInput'),searchBox:$('#searchBox'),toast:$('#toast')};
 // 2.2.0: "Conectar PS4" abre a aba Remote Play dentro do Lume (nav.js + rp-page.js); não abre mais o chiaki-ng por fora.
 function setupCardDensity(){const input=$('#cardSize');if(!input)return;const saved=Number(localStorage.getItem(CARD_SIZE_KEY));const value=Number.isFinite(saved)?Math.max(160,Math.min(300,saved)):205;const apply=()=>{document.documentElement.style.setProperty('--card-min',`${input.value}px`);const output=$('#cardSizeValue');if(output){output.value=`${input.value}px`;output.textContent=`${input.value}px`}localStorage.setItem(CARD_SIZE_KEY,input.value)};input.value=String(value);apply();input.addEventListener('input',apply)}
 
-function loadItems(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY))||[]}catch{return[]}}
-// 2.3.0: junta gravações seguidas (a busca de capas gravava o catálogo inteiro a cada capa, ~100 ms cada).
-let saveItemsTimer=0;
-function flushItems(){if(!saveItemsTimer)return;clearTimeout(saveItemsTimer);saveItemsTimer=0;localStorage.setItem(STORAGE_KEY,JSON.stringify(state.items))}
-function saveItems(){if(!saveItemsTimer)saveItemsTimer=setTimeout(()=>{saveItemsTimer=0;localStorage.setItem(STORAGE_KEY,JSON.stringify(state.items))},1500)}
-window.addEventListener('beforeunload',flushItems);window.addEventListener('pagehide',flushItems);
+// grava em arquivo, juntando gravações seguidas (acervo-tela.js)
+function saveItems(){lumeAcervo.mudou()}
 function escapeHtml(v=''){return String(v).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function stripHtml(v=''){const d=document.createElement('div');d.innerHTML=v;return d.textContent||''}
 function asArray(v){return Array.isArray(v)?v:v?[v]:[]}
@@ -34,7 +29,15 @@ function relevantFiles(files=[]){return files.filter(f=>f.name&&!f.name.startsWi
 
 function hashText(value){let h=2166136261;for(const c of value){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return Math.abs(h)}
 // 2.9.10: capa da internet passa pelo cofre do PC (capas-guardadas.js): baixa uma vez e fica
-function capaLocal(u){return /^https:\/\//i.test(u||'')?'lume-capa://c/?u='+encodeURIComponent(u).replace(/'/g,'%27'):u||''}
+// (a escolhida pela pessoa, /conta/capa/…, também)
+function capaLocal(u){return /^(?:https:\/\/|\/(?:conta|catalog)\/capa\/)/i.test(u||'')?'lume-capa://c/?u='+encodeURIComponent(u).replace(/'/g,'%27'):u||''}
+// Capa de um card: leva também a chave do jogo, para usar a do pacote ou a já guardada antes de pedir à internet. A escolhida vale por ela mesma.
+const capaPropria=item=>Boolean(item.capaEscolhida)||/\/catalog\/capa\//.test(item.cover||'');
+function capaDoItem(item){
+  const u=capaLocal(item.cover);if(!u.startsWith('lume-capa:')||capaPropria(item))return u;
+  if(!window.lumeLoja)return '';                                            // a página ainda está abrindo: sem a chave, pediria à toa
+  const k=window.lumeLoja.describe(item).specKey;return k?u+'&k='+encodeURIComponent(k):u;
+}
 // Capa desenhada pelo Lume para quem não tem foto (cores em tema.js).
 const retroCover=(title,serial)=>window.lumeTema.capa(title,serial||'');
 function splitPs4Bundle(identifier,metadata,files){
@@ -78,7 +81,7 @@ function render(){
   el.empty.hidden=state.items.length>0;
   el.grid.hidden=state.items.length===0;
   el.count.textContent=items.length+(items.length===1?' item':' itens');
-  el.grid.innerHTML=visible.map(i=>`<button class="media-card focusable" data-id="${escapeHtml(i.id)}" aria-label="Abrir ${escapeHtml(i.title)}"><img class="card-cover" src="${escapeHtml(capaLocal(i.cover))}" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">${typeLabel(i.type)}</span><span class="card-info"><h3>${escapeHtml(i.title)}</h3><p>${escapeHtml([i.creator,i.date].filter(Boolean).join(' · '))}</p></span></button>`).join('');
+  el.grid.innerHTML=visible.map(i=>`<button class="media-card focusable" data-id="${escapeHtml(i.id)}" aria-label="Abrir ${escapeHtml(i.title)}"><img class="card-cover" src="${escapeHtml(capaDoItem(i))}" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">${typeLabel(i.type)}</span><span class="card-info"><h3>${escapeHtml(i.title)}</h3><p>${escapeHtml([i.creator,i.date].filter(Boolean).join(' · '))}</p></span></button>`).join('');
   $('#catalogPages').hidden=pages<=1;
   $('#catalogPageLabel').textContent=(offset+1)+'–'+(offset+visible.length)+' de '+items.length;
   $('#catalogPrevious').disabled=catalogPage===0;
@@ -98,7 +101,7 @@ for(const [id,step] of [['catalogPrevious',-1],['catalogNext',1]]){
 
 // Modo emulação: a grade da Loja sai da tela; pedidos de desenhar esperam a volta.
 window.lumeEmulacao.peca({solta(){el.grid.replaceChildren()},volta(){window.render()}});
-function openImport(){el.status.textContent='';el.importDialog.showModal();setTimeout(()=>el.input.focus(),50)}
+function openImport(){if(!lumeAcervo.podeMudar())return;el.status.textContent='';el.importDialog.showModal();setTimeout(()=>el.input.focus(),50)}
 function closeDialog(dialog){dialog.close()}
 // Aviso curto. Com erro=true fica vermelho, dura mais e toca o som de erro. Aparece por cima até de janela aberta.
 function showToast(message,erro=false){
@@ -185,14 +188,14 @@ openDetails=function(id){
   const item=state.items.find(function(i){return i.id===itemId});if(!item)return;
   state.selected=itemId;const files=item.files||[];const primary=Number.isInteger(selectedFile)&&files[selectedFile]?files[selectedFile]:(files.find(function(f){return f.source==='original'&&f.size})||files[0]);
   const fileRows=files.length?files.slice(0,60).map(function(f,index){return '<div class="file-row"><span class="file-name" title="'+escapeHtml(f.name)+'">'+escapeHtml(f.name)+'</span><span class="file-size">'+formatBytes(f.size)+'</span><span class="file-actions"><button class="download-mini focusable" data-file="'+index+'">PC</button><button class="send-mini focusable" data-send="'+index+'">PS4</button></span></div>'}).join(''):'<p class="item-count">Nenhum arquivo público encontrado.</p>';
-  el.details.innerHTML='<div class="details-backdrop" style="background-image:url(&quot;'+escapeHtml(capaLocal(item.cover))+'&quot;)"></div><button class="dialog-close focusable" data-close-details aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+escapeHtml(capaLocal(item.cover))+'" alt="Capa de '+escapeHtml(item.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+typeLabel(item.type)+'</span><h2>'+escapeHtml(item.title)+'</h2><div class="details-meta"><span>'+escapeHtml(item.creator)+'</span>'+(item.date?'<span>·</span><span>'+escapeHtml(item.date)+'</span>':'')+'<span>·</span><span>'+files.length+' arquivos</span><span>·</span><span>'+formatBytes(item.totalSize)+'</span></div><p class="details-description">'+escapeHtml(localizedSummary(item))+'</p><div class="details-actions">'+(primary?'<button class="pc-button focusable" data-primary-download>Baixar no PC · '+formatBytes(primary.size)+'</button><button class="ps4-button focusable" data-primary-send>Enviar ao PS4</button>':'')+'<button class="ghost-button focusable" data-original'+(item.detailsUrl?'':' hidden')+'>Visualizar original</button><button class="danger-button focusable" data-remove>Remover</button></div><div class="files-title"><h3>Arquivos disponíveis</h3><span class="item-count">'+item.formats.slice(0,3).map(escapeHtml).join(' · ')+'</span></div><div class="files-list">'+fileRows+'</div></div></div>';
+  el.details.innerHTML='<div class="details-backdrop" style="background-image:url(&quot;'+escapeHtml(capaDoItem(item))+'&quot;)"></div><button class="dialog-close focusable" data-close-details aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+escapeHtml(capaDoItem(item))+'" alt="Capa de '+escapeHtml(item.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+typeLabel(item.type)+'</span><h2>'+escapeHtml(item.title)+'</h2><div class="details-meta"><span>'+escapeHtml(item.creator)+'</span>'+(item.date?'<span>·</span><span>'+escapeHtml(item.date)+'</span>':'')+'<span>·</span><span>'+files.length+' arquivos</span><span>·</span><span>'+formatBytes(item.totalSize)+'</span></div><p class="details-description">'+escapeHtml(localizedSummary(item))+'</p><div class="details-actions">'+(primary?'<button class="pc-button focusable" data-primary-download>Baixar no PC · '+formatBytes(primary.size)+'</button><button class="ps4-button focusable" data-primary-send>Enviar ao PS4</button>':'')+'<button class="ghost-button focusable" data-original'+(item.detailsUrl?'':' hidden')+'>Visualizar original</button><button class="danger-button focusable" data-remove>Remover</button></div><div class="files-title"><h3>Arquivos disponíveis</h3><span class="item-count">'+item.formats.slice(0,3).map(escapeHtml).join(' · ')+'</span></div><div class="files-list">'+fileRows+'</div></div></div>';
   el.detailsDialog.showModal();
   $('[data-close-details]',el.details).onclick=function(){closeDialog(el.detailsDialog)};
   $('[data-original]',el.details).onclick=function(){window.desktop.openExternal(item.detailsUrl)};
   if(primary){$('[data-primary-download]',el.details).onclick=function(){closeDialog(el.detailsDialog);downloadDesktop(item,primary)};$('[data-primary-send]',el.details).onclick=function(){closeDialog(el.detailsDialog);sendDesktop(item,primary)}}
   $$('[data-file]',el.details).forEach(function(button){button.onclick=function(){closeDialog(el.detailsDialog);downloadDesktop(item,files[Number(button.dataset.file)])}});
   $$('[data-send]',el.details).forEach(function(button){button.onclick=function(){closeDialog(el.detailsDialog);sendDesktop(item,files[Number(button.dataset.send)])}});
-  $('[data-remove]',el.details).onclick=async function(){if(await window.lumeDialogo.confirmar('Remover “'+item.title+'” do catálogo?',{ok:'Remover',perigo:true})){state.items=state.items.filter(function(i){return i.id!==id});saveItems();render();closeDialog(el.detailsDialog);showToast('Item removido do catálogo.')}};
+  $('[data-remove]',el.details).onclick=async function(){if(await window.lumeDialogo.confirmar('Remover “'+item.title+'” da sua lista?\nEle sai de todos os aparelhos desta conta. Para trazer de volta: Ajustes › Catálogo e capas.',{ok:'Remover',perigo:true})){lumeAcervo.remover([item]);render();closeDialog(el.detailsDialog);showToast('Removido da sua lista.')}};
 };
 
 $('#exportCatalog').addEventListener('click',async function(){const result=await window.desktop.exportCatalog({version:1,exportedAt:new Date().toISOString(),items:state.items});if(result&&result.ok)showToast('Catálogo exportado.')});

@@ -8,6 +8,18 @@
   const esc=v=>typeof escapeHtml==='function'?escapeHtml(v):String(v??'');
   function load(){try{return new Map(Object.entries(JSON.parse(localStorage.getItem(KEY))||{}))}catch{return new Map()}}
   function save(){localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(records)))}
+  // vão para a conta os favoritos da Loja e das ROMs; o de homebrew baixado é um caminho deste PC
+  const vai=key=>/^(?:catalog|retro):/.test(key);
+  const naConta=(key,record)=>vai(key)?{k:'f:'+key,v:record||null}:null;
+  const NA_CONTA='lume-favoritos-na-conta';
+  if(window.desktop?.contaCatalogo&&localStorage.getItem(NA_CONTA)!=='1'){
+    const lista=[...records].map(([k,v])=>naConta(k,v)).filter(Boolean);
+    window.desktop.contaCatalogo('mudar',{lista}).then(r=>{if(r!==null)localStorage.setItem(NA_CONTA,'1')}).catch(()=>{});
+  }
+  function receber(mudancas){                                // [[chave, registro ou null]]
+    for(const [k,v] of mudancas)if(v)records.set(k,v);else records.delete(k);
+    save();updateCount();for(const [k] of mudancas)updateMarks(k);if(!q('#favoritesPage')?.hidden)render();
+  }
   function labels(keys){return (keys||[]).map(key=>catalogPlatforms?.labels?.[key]||key).filter(Boolean)}
   function catalogRecord(item){
     const info=catalogPlatforms.classify(item);
@@ -40,7 +52,8 @@
   }
   function toggle(record){
     if(records.has(record.key))records.delete(record.key);else records.set(record.key,record);
-    save();updateCount();updateMarks(record.key);window.lumeJogos?.pintaFavoritos();document.dispatchEvent(new CustomEvent('lume-favoritos'));
+    save();const m=naConta(record.key,records.get(record.key));if(m)lumeAcervo.mudar([m]);
+    updateCount();updateMarks(record.key);window.lumeJogos?.pintaFavoritos();document.dispatchEvent(new CustomEvent('lume-favoritos'));
     if(!q('#favoritesPage')?.hidden)render();
   }
   function addMark(card,record){
@@ -78,8 +91,8 @@
     const desenhada=window.lumeTema.capa(record.title,record.kind==='retro'?record.group.replace(/^ROMs · /,''):'');
     if(record.kind==='retro'){const g=romById(record.id);return g?window.lumeRetroUi.capaDe(g):desenhada}
     if(record.kind==='homebrew'){const d=baixadoPorId(record.id);return d?window.lumeRetroUi.capaBaixado(d):desenhada}
-    const capa=itemById(record.id)?.cover||record.cover;
-    return !capa||capa.startsWith('data:')?desenhada:capaLocal(capa);
+    const item=itemById(record.id),capa=item?.cover||record.cover;
+    return !capa||capa.startsWith('data:')?desenhada:item?.cover?capaDoItem(item):capaLocal(capa);
   }
   function favoriteCard(record){
     const card=document.createElement('button');card.type='button';card.className='media-card favorite-card focusable';card.dataset.favorito=record.key;card.setAttribute('aria-label','Abrir '+record.title);
@@ -116,6 +129,6 @@
     const node=q(selector);if(node)new MutationObserver(scheduleDecorate).observe(node,{childList:true});
   }
   window.lumeEmulacao.peca({solta(){q('#favoritesGroups')?.replaceChildren()}});       // nav.js desenha de novo ao abrir Favoritos
-  window.lumeFavorites={render,decorate,isFavorite,toggle,records,recordOf,retroRecord,homebrewRecord,abrir};
+  window.lumeFavorites={receber,render,decorate,isFavorite,toggle,records,recordOf,retroRecord,homebrewRecord,abrir};
   updateCount();queueMicrotask(decorate);
 })();

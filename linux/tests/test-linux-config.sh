@@ -38,7 +38,7 @@ tem() { grep -qxF "$1" "$OUT"; }
 nao_tem() { ! grep -qE "$1" "$OUT"; }
 
 tem 'BR2_TARGET_GENERIC_GETTY_PORT="tty3"' && ok "login de emergencia na tela 3" || falha "getty deveria ser tty3"
-tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="1G"' && ok "raiz de 1G (Lume, cores e /data)" || falha "tamanho da raiz deveria ser 1G"
+tem 'BR2_TARGET_ROOTFS_EXT2_SIZE="2304M"' && ok "raiz de 2,25G (Lume, cores, capas e /data)" || falha "tamanho da raiz deveria ser 2304M"
 tem 'BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y' && ok "speaker-test ligado (teste de som)" || falha "speaker-test deveria estar ligado"
 tem 'BR2_PACKAGE_DROPBEAR=y' && ok "dropbear ligado (trocou o 'is not set')" || falha "dropbear deveria estar ligado"
 nao_tem '^# BR2_PACKAGE_DROPBEAR is not set' && ok "sem linha 'is not set' do dropbear" || falha "sobrou 'is not set' do dropbear"
@@ -112,11 +112,11 @@ grep -q 'nds|zip", K_DESMUME' "$REPO/ps4/SDL2/lume_retro.cpp" && ! grep -q '|md|
 
 grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a libm (cores como o PUAE precisam)" || falha "linux/app/Makefile sem -lm"
 # --- loja do Bartop: só a lista de ROMs do desktop (sempre a do main) e sem as abas de PS4 ---
-awk '/^#if defined\(LUME_LINUX\)/,/^#elif/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
+awk '/^#if defined\(LUME_LINUX\)/,/^#else/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
 grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
     && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
-grep -q 'static const int NAV_TABS\[\] = {TAB_ROMS, TAB_DOWNLOADS, TAB_LIB, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "abas do Bartop: Loja (ROMs), Downloads, Emuladores, Comunidade, Configurações" || falha "NAV_TABS do Linux com abas de PS4"
+grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
 
 # --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
 if command -v cc >/dev/null 2>&1; then
@@ -152,7 +152,7 @@ if command -v cc >/dev/null 2>&1; then
 else
     echo "aviso: sem compilador C, teste da ordem dos consoles pulado"
 fi
-grep -q "lume_ordem_consoles(tot, nomes, tem, nSys, ordem)" "$REPO/ps4/SDL2/lume_core.cpp" && ok "loja de ROMs usa a ordem do desktop" || falha "lume_core.cpp não usa lume_ordem_consoles"
+grep -q "lume_ordem_consoles(quantos, nomes, tem, nSys, ordem)" "$REPO/ps4/SDL2/lume_core.cpp" && ok "loja de ROMs usa a ordem do desktop" || falha "lume_core.cpp não usa lume_ordem_consoles"
 
 # --- Jogo que não abre por falta de BIOS: mensagem em português, com a pasta (linhas de log inventadas) ---
 if command -v cc >/dev/null 2>&1; then
@@ -165,7 +165,7 @@ if command -v cc >/dev/null 2>&1; then
 else
     echo "aviso: sem compilador C, teste da BIOS pulado"
 fi
-grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS" || falha "lume_retro.cpp não usa lume_msg_falha"
+grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF 'if (coreFaltaBios) lume_system_warn(sys, "Falta a BIOS");' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS, também no cartão do console" || falha "lume_retro.cpp não usa lume_msg_falha"
 
 # --- ROM com link de torrent: vai para o torrent (antes o cliente de links comuns tentava para sempre) e para a pasta do console ---
 if command -v c++ >/dev/null 2>&1; then
@@ -225,8 +225,8 @@ grep -qE '^[0-9]+\.[0-9]+\.[0-9]+.?$' "$REPO/linux/VERSAO" && ok "versão do Bar
 if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1 && command -v xz >/dev/null 2>&1; then
     sh "$REPO/linux/tests/atualizacao.sh" || falha "atualização do Bartop"
 fi
-grep -qF 'g.rom || (g.romDl && q >= 0 && queue[q].state == LUME_DL_DONE) ? "Jogar"' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "Loja: o painel do jogo baixado diz Jogar" || falha "Loja: \"Pronto para jogar\" passa da borda do painel"
+grep -qF 'case LUME_ACT_PLAY: return "Jogar"' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "Loja: o botão do jogo baixado diz Jogar" || falha "Loja: o botão do jogo baixado não diz Jogar"
 
 # --- Comunidade: salas, mensagens (acento, aspas, emoji, horário de Brasília) e envio, com API inventada ---
 if command -v c++ >/dev/null 2>&1 && pkg-config --exists sdl2 2>/dev/null; then
@@ -267,7 +267,8 @@ grep -q 'linux/tools/sem-avx.sh' "$REPO/.github/workflows/linux.yml" && ok "imag
 for f in "$LX/prepare-defconfig.sh" "$LX/post-build.sh" "$LX/overlay/etc/init.d/S99lume-diag" "$LX/overlay/usr/bin/lume-diag-report" \
          "$LX/overlay/etc/init.d/S30lume-audio" "$LX/overlay/usr/bin/lume-audio" \
          "$LX/overlay/etc/init.d/S95lume" "$LX/overlay/usr/bin/lume-instalar-ssd" \
-         "$LX/overlay/etc/init.d/S41lume-bluetooth" "$LX/overlay/usr/bin/lume-parear-controle" "$REPO/linux/tools/sem-avx.sh"; do
+         "$LX/overlay/etc/init.d/S41lume-bluetooth" "$LX/overlay/usr/bin/lume-parear-controle" "$REPO/linux/tools/sem-avx.sh" \
+         "$LX/overlay/etc/init.d/S11lume-logo" "$LX/overlay/usr/bin/lume-logo"; do
     sh -n "$f" && ok "sintaxe: ${f#$REPO/}" || falha "sintaxe: ${f#$REPO/}"
 done
 
@@ -338,8 +339,8 @@ saida=0" ] && ! grep -q 'SDL_Quit(); exit(0)' "$REPO/ps4/SDL2/main.cpp" && ok "o
     cc -I "$REPO/linux/app/compat" -o "$T/foto" "$REPO/linux/tests/foto/teste-foto.c" $(pkg-config --cflags --libs sdl2) || falha "teste-foto não compilou"
     O=$("$T/foto" | tr '\n' ' ')
     [ "$O" = "sem pedido=0 com pedido=1 foto=1 depois=0 " ] && ok "foto da tela sai mesmo com a tela parada" || falha "foto da tela: $O"
-    grep -q 'lume_tick(dt) || lume_linux_foto_pedida()' "$REPO/ps4/SDL2/main.cpp" && ok "laço principal desenha quando pedem a foto" || falha "main.cpp não atende o pedido de foto"
-    grep -A3 'static uint32_t menuButtons(' "$REPO/ps4/SDL2/lume_retro.cpp" | grep -q 'fotoMenu()' && ok "foto da tela sai no menu de pausa" || falha "menu de pausa não atende o pedido de foto"
+    grep -q 'lume_tick(dt) || lume_linux_foto_pedida()' "$REPO/ps4/SDL2/main.cpp" && grep -A6 'static void mostraQuadro()' "$REPO/ps4/SDL2/lume_app_tela.h" | grep -q 'lume_linux_foto(frame);' && ok "laço principal desenha quando pedem a foto" || falha "main.cpp não atende o pedido de foto"
+    grep -A3 'static uint32_t menuButtons(' "$REPO/ps4/SDL2/lume_pausa.h" | grep -q 'fotoMenu()' && ok "foto da tela sai no menu de pausa" || falha "menu de pausa não atende o pedido de foto"
     grep -q 'lume_linux_pedido_fechar(&e)' "$REPO/ps4/SDL2/main.cpp" && grep -q 'lume_linux_fechar_pendente()' "$REPO/ps4/SDL2/lume_retro.cpp" \
         && ok "menu e emulador atendem o SIGTERM" || falha "main.cpp/lume_retro.cpp não atendem o SIGTERM"
 else
@@ -382,7 +383,7 @@ if command -v c++ >/dev/null 2>&1; then
     mkdir -p "$T/abertura/bios"
     c++ -I "$REPO/ps4/SDL2" -o "$T/abertura/teste" "$REPO/linux/tests/abertura/teste-abertura.cpp" || falha "teste-abertura não compilou"
     (cd "$T/abertura" && ./teste > saida.txt)
-    if diff "$REPO/linux/tests/abertura/esperado.txt" "$T/abertura/saida.txt" && grep -q 'lume_abertura_forca(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF "if (!introFixo[0])" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'case M_INTRO' "$REPO/ps4/SDL2/lume_retro.cpp"; then
+    if diff "$REPO/linux/tests/abertura/esperado.txt" "$T/abertura/saida.txt" && grep -q 'lume_abertura_forca(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF "if (!introFixo[0])" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'case M_INTRO' "$REPO/ps4/SDL2/lume_pausa.h"; then
         ok "abertura do console"; else falha "abertura do console"; fi
 fi
 
@@ -421,6 +422,14 @@ if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
     [ "$O" = "rapido=1" ] && ok "PS1 continua rápido depois de desligar no botão" || falha "PS1 ficou no modo lento: $O"
 fi
 
+# --- sons do menu: saída de som de mentira, posse entre menu e jogo, falhas e atraso ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    sh "$REPO/linux/tests/som/teste-som.sh" "$T/som" > "$T/som.txt" 2>&1         && ok "sons do menu: até 50 ms, sem travar e sem disputar a saída com o jogo" || { falha "sons do menu:"; tail -n 40 "$T/som.txt"; }
+fi
+for s in mover aba confirmar voltar limite erro abertura; do
+    cmp -s "$REPO/docs/visual/sons/$s.wav" "$REPO/ps4/assets/audio/menu-$s.wav" || falha "menu-$s.wav diferente de docs/visual/sons/$s.wav"
+done
+
 # --- jogo em silêncio não é jogo atrasado (frameskip) ---
 if command -v cc >/dev/null 2>&1; then
     cc -I "$REPO/ps4/SDL2" -o "$T/pulo" "$REPO/linux/tests/pulo/teste-pulo.c" || falha "teste-pulo não compilou"
@@ -429,22 +438,22 @@ if command -v cc >/dev/null 2>&1; then
         && ok "jogo em silêncio não perde quadros" || falha "frameskip: $O"
 fi
 
-# --- capas no Bartop: pacote baixado inteiro, capa que falha não repete sem parar, item sem capa procura pelo nome; ROM em .7z extrai ---
+# --- capas no Bartop: pacote que vem no app, capa que falha não repete sem parar, item sem capa procura pelo nome; ROM em .7z extrai ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -I "$REPO/ps4/SDL2" -o "$T/capas" "$REPO/linux/tests/capas/teste-capas.cpp" "$REPO"/ps4/SDL2/lume_capas.c* || falha "teste-capas não compilou"
-    O=$("$T/capas" | tr '\n' ';')
-    [ "$O" = "digest=sha256:aaaabbbbcccc;outro=0;vazio=0;inteiro=1;cortado=0;lixo=0;espera=1;outra=0;depois=0;pacotes=0:100 0:100 1:300 1:200 -1;destinos=0122313003;" ] \
-        && grep -qF '{CAPAS_DONO, nullptr, 0}' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'capasOk = capasBaixar()' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_retro_capa(lume_game_sys(g)' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_capa_falhou(&capaFalhas' "$REPO/ps4/SDL2/main.cpp"         && grep -qF 'n = lume_7z_all(path, dir, &op' "$REPO/ps4/SDL2/main.cpp" && ok "capas da Loja e ROM em .7z" || falha "capas/7z: $O"
+    O=$("$T/capas" "$T" | tr '\n' ';')
+    [ "$O" = "espera=1010;semrede=10;cresce=10;chegou=0;cortado=12;pacotes=0:100 0:100 1:300 1:200 -1;destinos=0122313003;" ] \
+        && grep -qF '{CAPAS_DONO, nullptr, 0}' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_retro_capa(lume_game_sys(g)' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'lume_capa_falhou(&capaFalhas' "$REPO/ps4/SDL2/main.cpp" && grep -qF 'n = lume_7z_all(path, dir, &op' "$REPO/ps4/SDL2/main.cpp" && ok "capas da Loja e ROM em .7z" || falha "capas/7z: $O"
 else
     echo "aviso: sem compilador C++, teste das capas pulado"
 fi
 
-# --- lista do dono aparece sozinha; jogo de 50 Hz em silêncio na velocidade certa ---
+# --- lista nova aparece sozinha, sem reabrir o app; jogo de 50 Hz em silêncio na velocidade certa ---
 if command -v cc >/dev/null 2>&1; then
-    cc -I "$REPO/ps4/SDL2" -o "$T/lista" "$REPO/linux/tests/lista/teste-lista.c" || falha "teste-lista não compilou"
+    c++ -x c++ -I "$REPO/ps4/SDL2" -o "$T/lista" "$REPO/linux/tests/lista/teste-lista.c" || falha "teste-lista não compilou"
     O=$("$T/lista")
-    [ "$O" = "nova=1 igual=0 nada=0 mexendo=0 ocupado=0 desfeita=1 primeira=1" ] && grep -q 'lume_oficial_reabrir(oficialNaTela' "$REPO/ps4/SDL2/main.cpp" \
-        && grep -q 'SDL_CreateThread(oficialVigia' "$REPO/ps4/SDL2/main.cpp" && ok "lista publicada pelo dono aparece sozinha" || falha "lista do dono: $O"
+    [ "$O" = "abrindo=1 mexendo=0 nada=0 ocupado=0 menu=1 navegando=0" ] && grep -q 'lume_lista_trocar_agora(listaPronta' "$REPO/ps4/SDL2/main.cpp" \
+        && grep -q 'SDL_CreateThread(listaVigia' "$REPO/ps4/SDL2/main.cpp" && ok "lista nova aparece sozinha" || falha "lista do dono: $O"
     cc -I "$REPO/ps4/SDL2" -o "$T/ritmo" "$REPO/linux/tests/ritmo/teste-ritmo.c" || falha "teste-ritmo não compilou"
     O=$("$T/ritmo")
     [ "$O" = "mudo=1 travou=1 amiga=0" ] && grep -q 'lume_ritmo_espera(&next' "$REPO/ps4/SDL2/lume_retro.cpp" \
@@ -559,7 +568,7 @@ fi
 # a ajuda das Configurações tem uma linha só na TV: acima de 115 letras ela aparece cortada
 L=$(LC_ALL=C.UTF-8 awk -F'", "' '/{"(som|tela_res|tela_formato|remoto)", "/ { split($3, p, "\""); n++; if (length(p[1]) > 115) ruim = ruim " " $1 } END { print n ruim }' "$REPO/ps4/SDL2/lume_core.cpp")
 [ "$L" = 4 ] && ok "Configurações do Bartop: ajuda cabe na linha" || falha "ajuda comprida demais nas Configurações: $L"
-grep -q 'lume_linux_foto_pedida() || lume_remoto_pede_quadro()' "$REPO/ps4/SDL2/main.cpp" && grep -A6 'static void fotoMenu()' "$REPO/ps4/SDL2/lume_retro.cpp" | grep -q 'lume_remoto_pede_quadro()'     && ok "acesso remoto: a imagem aparece ao conectar, mesmo com a tela parada" || falha "acesso remoto: tela parada não é enviada ao conectar"
+grep -q 'lume_linux_foto_pedida() || lume_remoto_pede_quadro()' "$REPO/ps4/SDL2/main.cpp" && grep -A6 'static void fotoMenu()' "$REPO/ps4/SDL2/lume_pausa.h" | grep -q 'lume_remoto_pede_quadro()'     && ok "acesso remoto: a imagem aparece ao conectar, mesmo com a tela parada" || falha "acesso remoto: tela parada não é enviada ao conectar"
 tem "BR2_PACKAGE_JPEG_TURBO=y" && ok "libjpeg-turbo na imagem" || falha "defconfig sem libjpeg-turbo"
 
 # --- placa de vídeo (OpenGL ES) para os emuladores que desenham com ela (N64) ---

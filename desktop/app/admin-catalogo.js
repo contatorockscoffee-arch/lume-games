@@ -87,8 +87,8 @@
     ['gba',/^(?:gba|game boy advance)$/],['gbc',/^(?:gbc|game boy color)$/],['gb',/^(?:gb|game boy)$/],['nds',/^(?:nds|ds|nintendo ds)$/],
     ['megadrive',/^(?:md|mega drive|megadrive|genesis|sega genesis)$/],['mastersystem',/^(?:sms|master system)$/],['gamegear',/^(?:gg|game gear)$/],
     ['dreamcast',/^(?:dc|dreamcast)$/],['saturn',/^(?:saturn|sega saturn)$/],['segacd',/^(?:sega ?cd|mega ?cd)$/],['sega32x',/^(?:32x|sega ?32x)$/],
-    ['gamecube',/^(?:gc|ngc|gamecube|game cube)$/],['wii',/^wii$/],['3ds',/^(?:3ds|nintendo 3ds)$/],['pcengine',/^(?:pce|pc engine|turbografx(?: 16)?|tg16)$/],
-    ['atari2600',/^(?:atari ?2600|2600)$/],['ngpc',/^(?:ngpc|neo ?geo pocket(?: color)?)$/],['wonderswan',/^(?:ws|wonderswan)$/],
+    ['gamecube',/^(?:gc|ngc|gamecube|game cube)$/],['wii',/^wii$/],['3ds',/^(?:n?3ds|nintendo 3ds)$/],['pcengine',/^(?:pce|pc engine|turbografx(?: 16)?|tg16)$/],
+    ['atari2600',/^(?:atari ?2600|a?2600)$/],['atari5200',/^(?:atari ?5200|a?5200)$/],['atari7800',/^(?:atari ?7800|a?7800)$/],['ngpc',/^(?:ngpc|neo ?geo pocket(?: color)?)$/],['wonderswan',/^(?:ws|wonderswan)$/],
     ['arcade',/^(?:arcade|mame|fbneo|neo ?geo)$/],['dos',/^(?:dos|ms ?dos)$/],
   ];
   function consoleDe(texto){

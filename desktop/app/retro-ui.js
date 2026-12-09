@@ -155,7 +155,7 @@
     if(!q('#contentPage').hidden)renderContent();
     window.lumeJogos?.atualiza();
   }
-  function hbCover(d){return (d.item?.cover&&(typeof capaLocal==='function'?capaLocal(d.item.cover):d.item.cover))||window.lumeTema.capa(d.entry.title,d.entry.serial||'')}
+  function hbCover(d){return (d.item?.cover&&(typeof capaDoItem==='function'?capaDoItem(d.item):d.item.cover))||window.lumeTema.capa(d.entry.title,d.entry.serial||'')}
   // A mesma página serve três telas de Jogos:
   //   Todos = tudo; Games = o que você baixou da Loja; ROMs = seus backups de todos os consoles (filtro por console).
   let contentMode='games';

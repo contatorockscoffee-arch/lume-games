@@ -2,7 +2,7 @@
 // Conta, Comunidade e catálogo do dono usam o cloud/server.js de verdade, local, com pessoas inventadas. O resto responde com dados.js.
 // Nunca entrega arquivo de catálogo. Uso: node test/tela/servidor.js   e abrir /index.html?cenario=dono
 const http=require('http'),fs=require('fs'),path=require('path'),os=require('os'),{spawn}=require('child_process');
-const dados=require('./dados'),{createCloudSync}=require('../../cloud-sync');
+const dados=require('./dados'),{createCloudSync}=require('../../cloud-sync'),{createAcervo}=require('../../acervo'),{createContaCatalogo}=require('../../conta-catalogo');
 const desktop=path.join(__dirname,'..','..'),app=path.join(desktop,'app');
 const TIPOS={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',webp:'image/webp',woff2:'font/woff2',ttf:'font/ttf',wav:'audio/wav',json:'application/json',wasm:'application/wasm'};
 // só estes tipos e nunca as pastas de catálogo, capas ou banco
@@ -19,7 +19,7 @@ const SENHA='senha-de-teste-123',dorme=ms=>new Promise(r=>setTimeout(r,ms));
 async function cria({porta=0}={}){
   const pasta=fs.mkdtempSync(path.join(os.tmpdir(),'lume-tela-'));
   // ---------- servidor da conta
-  const portaApi=41000+Math.floor(Math.random()*9000),API='http://127.0.0.1:'+portaApi;let filho;
+  const portaApi=await(await import('../../../cloud/test-porta.mjs')).portaLivre(),API='http://127.0.0.1:'+portaApi;let filho;
   const sobe=async(admin='')=>{
     if(filho){const fim=new Promise(r=>filho.once('exit',r));filho.kill();await fim}
     filho=spawn(process.execPath,[path.join(desktop,'..','cloud','server.js')],{stdio:'ignore',env:{...process.env,PORT:String(portaApi),LUME_DB:path.join(pasta,'db.json'),LUME_SAVES_DIR:path.join(pasta,'saves'),LUME_CATALOG_DIR:path.join(pasta,'cat'),LUME_MESSAGES_DIR:path.join(pasta,'msg'),LUME_ARCHIVE_DIR:path.join(pasta,'arq'),
@@ -52,7 +52,8 @@ async function cria({porta=0}={}){
     const manda=m.manda=(canal,valor)=>{for(const r of ouvintes)r.write('data: '+JSON.stringify([canal,valor])+'\n\n')};
     const trata=(canal,f)=>tratadores.set(canal,(...a)=>f(...a)),falha=t=>{throw new Error(t)};
     process.env.LUME_API_URL=API;
-    createCloudSync({app:{getPath:()=>pastaDele},ipcMain:{handle:(canal,f)=>tratadores.set(canal,(...a)=>f({},...a))},send:manda}).register();
+    const cloud=createCloudSync({app:{getPath:()=>pastaDele},ipcMain:{handle:(canal,f)=>tratadores.set(canal,(...a)=>f({},...a))},send:manda});cloud.register();
+    const acervo=createAcervo({pasta:()=>path.join(pastaDele,'acervo')}),lista=createContaCatalogo({pasta:()=>path.join(pastaDele,'acervo'),cloud,lista:acervo.dados,guarda:acervo,avisar:manda,nomePc:()=>'PC Teste'});
     if(c.conta)await tratadores.get('cloud-login')({email:c.conta,password:SENHA});
     const torrents=c.guardado?[{id:'torrent:1',name:'Torre Sem Fim',progress:.42,downloaded:1.3e9,total:3.1e9,speed:8.4e6,peers:12,paused:false,done:false,error:'',extract:true,extractState:'',extractPath:'',extractError:''},{id:'torrent:2',name:dados.LONGO,progress:0,downloaded:0,total:0,speed:0,peers:0,paused:false,done:false,error:'Não foi possível obter os metadados: nenhum peer respondeu.',extract:false,extractState:'',extractPath:'',extractError:''}]:[];
     const pronto=id=>['ps3'].includes(id)?{ok:false,need:'firmware'}:['segacd','pcfx','pcenginecd','ps2','xbox'].includes(id)?{ok:false,need:'bios'}:{ok:true};
@@ -77,12 +78,14 @@ async function cria({porta=0}={}){
       'ftpm-queue':()=>[],'ftp-test':()=>c.erros?falha('O PS4 não respondeu.'):{ok:true,message:'PS4 conectado com sucesso.'},
       'rp-consoles':()=>c.guardado?[{id:'AA',name:'PS4 Teste',nickname:'PS4 da Sala',host:'192.0.2.4',state:'ligado',registered:true,canWake:true,type:'PS4'},{id:'BB',name:'PS4 Teste 2',nickname:'',host:'192.0.2.5',state:'repouso',registered:false,canWake:false,type:'PS4'}]:[],'rp-session':()=>({active:false}),
       'bt-procurar':()=>c.erros?{ok:false,erro:'Nenhum Bartop respondeu.'}:{ok:true,lista:c.guardado?[{id:'cc',host:'192.0.2.6',porta:1,versao:'1.1.0',autorizado:true},{id:'dd',host:'192.0.2.7',porta:1,versao:'1.1.0',autorizado:false}]:[]},'bt-fechar':()=>({ok:true}),
-      'loja-covers-known':()=>({}),'loja-covers-fill':()=>({total:0}),'loja-info-read':()=>({}),'loja-info-fill':()=>({total:0}),'loja-info-stats':()=>({prontas:12,traduzir:3,semFonte:4,retomaEm:0}),
+      'loja-info-read':()=>({}),'loja-info-fill':()=>({total:0}),'loja-info-stats':()=>({prontas:12,traduzir:3,semFonte:4,retomaEm:0}),
       'catalog-validation-state':()=>({report:null,running:false,progress:null}),'capas-pacote-estado':()=>({ativo:false,dono:Boolean(c.dono),total:0}),'capas-lookup':()=>({}),
       'owner-status':()=>({owner:Boolean(c.dono),origem:c.dono?'conta':'',pasta:'C:\\Lume Teste\\capas',contagem:c.dono?{total:40,auto:30,manual:4,gerada:6,imagens:34}:null}),'owner-state':()=>({}),'owner-auto':()=>({total:0}),'owner-capas-catalogo':()=>({total:0}),
       'owner-candidates':()=>({store:[],libretro:[],wiki:[]}),'big-picture':on=>({on:Boolean(on)}),'download-file':()=>c.erros?falha('O servidor respondeu 404.'):new Promise(()=>{}),'download-extract':()=>({ok:true}),
       'cancel-download':()=>({ok:true}),'pause-download':()=>({ok:true}),'discard-partial':()=>({ok:true}),'open-external':()=>true,'admin-varrer':()=>({itens:[]}),'export-catalog':()=>({ok:true}),'export-ps4-catalog':()=>({ok:true})
     };
+    Object.assign(simples,{'acervo-ler':()=>{const conta=lista.inicio();return {...acervo.ler(),conta}},'acervo-gravar':t=>acervo.gravar(t),'acervo-gravar-ja':t=>acervo.gravar(t),'conta-catalogo':(acao,a)=>acao==='responder'?lista.responder(a.escolha):lista.pedido(acao,a||{}),
+      'capas-diagnostico':()=>({})});
     for(const [canal,f] of Object.entries(simples))trata(canal,f);
     return m;
   }

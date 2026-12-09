@@ -17,13 +17,15 @@ const {registerTorrentEngine}=require('./torrent-engine');
 const {createDownloader,archiveLogado}=require('./downloader');
 const {registerRetroScheme,createRetro}=require('./retro');
 const {createCloudSync}=require('./cloud-sync');
-const {createLojaCovers}=require('./loja-covers');
 const {registerAdminCatalogo}=require('./admin-catalogo-main');
 const {createLojaInfo}=require('./loja-info');
 const {createOwnerCovers}=require('./owner-covers');
 const {createCapasPacote}=require('./capas-pacote');
 const {createCapasGuardadas,tipoDe,ESQUEMA:ESQUEMA_CAPA}=require('./capas-guardadas');
 const {createCatalogValidator}=require('./catalog-validator');
+const {createAcervo}=require('./acervo');
+const {createContaCatalogo}=require('./conta-catalogo');
+const {createCapasFalhas}=require('./capas-falhas');
 let ownerRef=null,packRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
 // Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
@@ -107,6 +109,41 @@ async function converterImagem(buf){
   return b64?Buffer.from(b64,'base64'):null;
 }
 
+// Capa escolhida vira JPG ou PNG de até 3 MB: é o que o PS4 e o Bartop abrem. Vem da tela (dados), de um endereço ou do banco do dono.
+async function imagemEscolhida({dados,url,chave},capas,owner){
+  let b=dados?Buffer.from(dados):url?await capas.pega(String(url)):chave?await owner.imagem(String(chave)):null;
+  if(b&&!/png|jpeg/.test(tipoDe(b)))b=await converterImagem(b);
+  if(!b)return null;
+  const img=nativeImage.createFromBuffer(b);if(img.isEmpty())return null;
+  const s=img.getSize(),e=Math.min(1,480/s.width,640/s.height);
+  if(e===1&&b.length<=600*1024)return b;
+  return img.resize({width:Math.max(1,Math.round(s.width*e)),height:Math.max(1,Math.round(s.height*e)),quality:'best'}).toJPEG(88);
+}
+
+// A lista deste PC (acervo.js) e o catálogo da conta (conta-catalogo.js): a tela pede por aqui.
+function registrarCatalogoDaConta({cloud,capas,owner}){
+  const pasta=()=>path.join(app.getPath('userData'),'acervo'),acervo=createAcervo({pasta});
+  const conta=createContaCatalogo({pasta,cloud,lista:acervo.dados,guarda:acervo,avisar:send,imagem:a=>imagemEscolhida(a,capas,owner)});
+  const teste=Boolean(process.env.LUME_CATALOGO_TESTE)||process.argv.includes('--gerar-capas-ci');   // lista inventada ou workflow das capas: nada vai para a conta
+  let observa=null;
+  const gravou=r=>{if(!teste&&!r.igual){clearTimeout(observa);observa=setTimeout(()=>{try{conta.observar()}catch(e){console.log('[catalogo] '+e.code)}},800)}return r};
+  const pronto=(event,fn)=>{try{event.returnValue=fn()}catch(e){event.returnValue={erro:e.message}}};
+  ipcMain.on('acervo-ler',event=>pronto(event,()=>{const c=teste?{}:conta.inicio();return {...acervo.ler(),conta:c}}));
+  ipcMain.on('acervo-gravar-ja',(event,texto)=>pronto(event,()=>gravou(acervo.gravar(texto))));
+  ipcMain.handle('acervo-gravar',(_e,texto)=>gravou(acervo.gravar(texto)));
+  ipcMain.handle('conta-catalogo',async(_e,acao,args)=>{
+    if(teste)return null;
+    if(acao!=='responder')return conta.pedido(String(acao||''),args&&typeof args==='object'?args:{});
+    return conta.responder(String(args?.escolha||''));
+  });
+  ipcMain.handle('capas-diagnostico',()=>capas.diagnostico());
+  if(teste)return;
+  const ligar=ms=>setTimeout(()=>conta.sincronizar().catch(()=>{}),ms);
+  mainWindowPronta.then(()=>{ligar(4000);setInterval(()=>conta.sincronizar().catch(()=>{}),5*60e3)});
+  contaRef=conta;
+}
+let contaRef=null,abriuJanela;const mainWindowPronta=new Promise(ok=>{abriuJanela=ok});
+
 async function runCapasCi(owner){
   const saida=process.env.LUME_CAPAS_SAIDA||path.join(app.getPath('userData'),'capas-ci');
   const log=m=>console.log('[capas-ci] '+m);
@@ -116,7 +153,7 @@ async function runCapasCi(owner){
     await new Promise(r=>mainWindow.webContents.once('did-finish-load',r));
     // a parte do app (renderer) espera as fontes, junta os itens com as mesmas chaves da Loja e busca as capas
     // limite de tempo: para a busca e exporta o que já achou (o banco é salvo; a próxima rodada continua)
-    const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0;
+    const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0,ate=limite>0?Date.now()+limite*60000:Infinity;
     if(limite>0)setTimeout(()=>{log('limite de tempo: parando a busca e exportando');owner.cancelar()},limite*60000).unref?.();
     // erros da parte do app vão para o log (só a mensagem; sem nomes do catálogo)
     mainWindow.webContents.on('console-message',(_e,level,message,line,source)=>{if(level>=3)log('renderer: '+String(message).slice(0,300)+' ('+path.basename(String(source||''))+':'+line+')')});
@@ -124,10 +161,13 @@ async function runCapasCi(owner){
     const r=await mainWindow.webContents.executeJavaScript(chamada,true);
     log('busca terminou: '+(r&&r.ok?'ok':'falhou'));
     if(!r||!r.ok)throw new Error(r?.erro||'busca não terminou');
+    const grandes=await owner.melhorar({ate});      // com o tempo que sobrou
     const d=await owner.exportar({alvo:'desktop',saida:path.join(saida,'desktop','capas')});
     const p=await owner.exportar({alvo:'ps4',saida:path.join(saida,'ps4','capas.pak')});
     log('pacotes gerados (resumo.json, só no Artifacts)');
-    fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
+    fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,grandes,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
+    // capas que o dono trocou: só estas podem mudar num pacote já publicado (tools/capas-pacote.mjs)
+    fs.writeFileSync(path.join(saida,'trocadas.json'),JSON.stringify(Object.entries((await owner.load()).itens||{}).filter(([,e])=>e&&e.id&&(e.dono||e.manual)).map(([k])=>k)));
     // relatório para o dono (vai só para o Artifacts do workflow): itens que ficaram com capa gerada
     const db=await owner.load();
     const sem=Object.entries(db.itens||{}).filter(([,e])=>e&&e.estado==='gerada'&&!e.manual)
@@ -140,25 +180,27 @@ async function runCapasCi(owner){
 
 app.whenReady().then(()=>{
   // 2.8.0: modo dono (owner.json em userData) e pacote de capas (extraResources\capas).
-  const owner=ownerRef=createOwnerCovers({converter:converterImagem,app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
+  const falhas=createCapasFalhas({arquivo:()=>path.join(app.getPath('userData'),'cache','capas-falhas.json')});   // uma lista só de capas que não baixaram
+  const owner=ownerRef=createOwnerCovers({falhas,converter:converterImagem,app,ipcMain,dialog,shell,nativeImage,getWindow:()=>mainWindow,libraryRoot,appRoot:__dirname});
   // electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]  (sem abrir janela)
   if(process.argv.includes('--exportar-capas')){owner.exportCli(process.argv).then(code=>app.exit(code));return}
   const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
-  const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup});
+  const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup,falhas,daConta:caminho=>contaRef?contaRef.capa(caminho):null,geral:()=>cloud?._internals.apiUrl()||''});
   session.defaultSession.protocol.handle(ESQUEMA_CAPA,capas.responde);
   // Saves na nuvem (conta Lume): sincroniza ao abrir o app, ao fechar um jogo e no botão "Sincronizar agora".
   let cloud=null;
   const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,
     libraryRoot:()=>path.join(libraryRoot(),'roms'),onGameClosed:()=>cloud?.syncSoon(800,'jogo fechado'),
     som:aparencia.som,packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
-  cloud=createCloudSync({app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account)});
-  retro.register();cloud.register();
+  cloud=createCloudSync({imagem:url=>imagemEscolhida({url},capas,owner),app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account),onLogin:()=>contaRef?.logo(500)});
+  retro.register();cloud.register();registrarCatalogoDaConta({cloud,capas,owner});
   // 2.9.4: electron . --gerar-capas-ci  (workflow "Capas - atualizar pacote"; precisa de LUME_CAPAS_CI=1).
   // Abre o app escondido, espera as fontes padrão sincronizarem, busca as capas que faltam (mesma busca do
   // modo dono) e exporta os dois pacotes em LUME_CAPAS_SAIDA (desktop/capas e ps4/capas.pak).
   if(process.argv.includes('--gerar-capas-ci')&&process.env.LUME_CAPAS_CI==='1'){runCapasCi(owner);return}
   createWindow();
-  mainWindow.webContents.once('did-finish-load',()=>cloud.syncSoon(1500,'abertura'));
+  mainWindow.webContents.once('did-finish-load',()=>{cloud.syncSoon(1500,'abertura');abriuJanela()});
+  app.on('before-quit',()=>falhas.gravar());
   app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})});
 // 1.9.0: modo Big Picture (tela cheia com tudo maior, para usar no sofá com controle).
 // O zoom acompanha a tela: ~1,1x em 1080p, mais em telas maiores (até 2x).
@@ -412,12 +454,8 @@ registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
 registerBartop({ipcMain,app,safeStorage,send});   // 2.9.10: a tela do Bartop dentro do Lume
 // 2.9.7: torrent de compactado pode extrair ao terminar (mesmo 7-Zip do download direto).
 registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder)});
-// 2.7.0: capas que faltam na Loja (cache no PC + relatório) e descrições curtas lidas do tools/descrever-jogos.
-// Com perfil de teste (LUME_HOMEBREW_USER_DATA) o relatório fica dentro do perfil, não em Documentos\Lume.
 // 2.9.6: Administração do catálogo oficial (só modo dono): planilha, varredura de links e capas.
 registerAdminCatalogo({ipcMain,dialog,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true});
-createLojaCovers({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,
-  documentsDir:process.env.LUME_HOMEBREW_USER_DATA?()=>path.join(app.getPath('userData'),'relatorios'):undefined});
 // 2.7.0: descrição curta em português buscada na Wikipédia (pt; se só houver em inglês, fica para o Claude Code traduzir).
 createLojaInfo({app,ipcMain,shell,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true,packageDescriptions:()=>packRef?.descricoes()||{}});
 createCatalogValidator({app,ipcMain,shell,getWindow:()=>mainWindow});

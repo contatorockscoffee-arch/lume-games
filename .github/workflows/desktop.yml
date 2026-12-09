@@ -59,11 +59,10 @@ jobs:
       - name: Pacote de capas (release capas, gerada pelo workflow "Capas - atualizar pacote")
         run: |
           T=$(cygpath -u "$RUNNER_TEMP")
-          if gh release download capas -p capas-desktop.tar -D "$T" 2>/dev/null; then
-            rm -rf capas && tar -xf "$T/capas-desktop.tar" && test -f capas/indice.json && echo "Capas incluídas."
-          else
-            echo "::warning::Release capas não encontrada; o instalador sai sem pacote de capas."
-          fi
+          # sem o pacote inteiro não sai instalador: cada PC baixaria tudo de novo
+          gh release download capas -p capas-desktop.tar -D "$T" --clobber
+          rm -rf capas && tar -xf "$T/capas-desktop.tar"
+          node tools/capas-pacote.mjs confere --desktop capas
 
       - name: Testes
         run: |
@@ -89,6 +88,10 @@ jobs:
           node test/test-admin-catalogo.js
           node test/test-consoles-loja-298.js
           node test/test-baixar-2913.js
+          node test/test-capas-pacote.js
+          node test/test-acervo.js
+          node test/test-conta-catalogo.js
+          node test/test-minha-lista.js
           node test/test-defeitos-tela.js
           node test/test-jogo-controle.js
 

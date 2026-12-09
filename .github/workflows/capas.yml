@@ -1,11 +1,15 @@
 # Pacote de capas (desktop e PS4). Roda a mesma busca em camadas do modo dono, dentro do app desktop escondido:
 # PlayStation Store pelo CUSA → libretro-thumbnails → Wikipédia → (sem nada) capa gerada.
-# Resultado fica na release "capas" (sempre a mesma tag, os arquivos são substituídos):
+# Resultado fica na release "capas" (sempre a mesma tag):
 #   capas-desktop.tar  → desktop/capas   (entra no instalador do desktop)
-#   capas.pak          → ps4/assets/misc (entra no PKG do PS4)
+#   capas.pak          → ps4/assets/misc (entra no PKG do PS4 e na imagem do Bartop)
+#   capas-grandes.pak  → as mesmas, até 360x480, para a estante (o capas.pak continua 120x160: Bartops já instalados baixam ele)
 #   banco-capas.tar    → banco do dono; a próxima rodada só busca o que ainda falta
+#   *.anterior         → os mesmos da rodada passada
+# O pacote só cresce: capa já publicada nunca some nem muda, a não ser a que o dono trocou na Administração. O resultado é juntado com
+# o publicado e conferido antes de trocar os arquivos da release (desktop/tools/capas-pacote.mjs e .github/scripts/trocar-capas.sh).
 # O relatório dos itens que ficaram com capa gerada (sem-capa.txt) fica no Artifacts desta execução.
-# Os workflows "Desktop/PS4 - gerar e publicar" baixam esta release antes de compilar.
+# Os workflows "Desktop/PS4 - gerar e publicar" e "Linux - gerar imagem" baixam esta release antes de compilar.
 name: Capas - atualizar pacote
 on:
   workflow_dispatch:
@@ -37,14 +41,29 @@ jobs:
       - name: Dependências
         run: npm ci
 
-      - name: Banco anterior (se houver)
+      - name: Banco e pacotes publicados
         run: |
           T=$(cygpath -u "$RUNNER_TEMP")
           mkdir -p "$T/banco" "$T/saida"
-          if gh release download capas -p banco-capas.tar -D "$T" 2>/dev/null; then
-            (cd "$T/banco" && tar -xf ../banco-capas.tar) && echo "Banco anterior restaurado."
-          else
+          # só começa do zero se a release não existir mesmo; internet ruim não pode virar pacote novo e pequeno
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/capas" >/dev/null 2>"$T/erro.txt"; then
+            mkdir -p "$T/antes/desktop" "$T/antes/ps4"
+            bash ../.github/scripts/trocar-capas.sh consertar
+            gh release download capas -p banco-capas.tar -p capas-desktop.tar -D "$T/antes" --clobber
+            gh release download capas -p capas.pak -D "$T/antes/ps4" --clobber
+            # só falta na primeira rodada com as grandes; se existe, tem que baixar
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/capas" --jq '.assets[].name' > "$T/nomes.txt"
+            if tr -d '\r' < "$T/nomes.txt" | grep -qx capas-grandes.pak; then
+              gh release download capas -p capas-grandes.pak -D "$T/antes/ps4" --clobber
+              node tools/capas-pacote.mjs confere --pak "$RUNNER_TEMP/antes/ps4/capas-grandes.pak"
+            fi
+            tar -xf "$T/antes/banco-capas.tar" -C "$T/banco"
+            tar -xf "$T/antes/capas-desktop.tar" -C "$T/antes/desktop"
+            node tools/capas-pacote.mjs confere --pak "$RUNNER_TEMP/antes/ps4/capas.pak" --desktop "$RUNNER_TEMP/antes/desktop/capas"
+          elif grep -q 'HTTP 404' "$T/erro.txt"; then
             echo "Primeira rodada: banco novo."
+          else
+            cat "$T/erro.txt"; exit 1
           fi
 
       - name: Buscar capas e gerar os pacotes
@@ -60,20 +79,29 @@ jobs:
           npx electron . --gerar-capas-ci
           T=$(cygpath -u "$RUNNER_TEMP")
           test -f "$T/saida/desktop/capas/indice.json" || { echo "Pacote do desktop não foi gerado"; exit 1; }
-          test -s "$T/saida/ps4/capas.pak" || { echo "Pacote do PS4 não foi gerado"; exit 1; }
+          test -s "$T/saida/ps4/capas.pak" && test -s "$T/saida/ps4/capas-grandes.pak" || { echo "Pacote do PS4 não foi gerado"; exit 1; }
+
+      - name: Juntar com o que já está publicado e conferir
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          if [ -d "$T/antes" ]; then
+            node tools/capas-pacote.mjs juntar --antes "$RUNNER_TEMP/antes" --novo "$RUNNER_TEMP/saida" --trocadas "$RUNNER_TEMP/saida/trocadas.json"
+          fi
+          node tools/capas-pacote.mjs confere --pak "$RUNNER_TEMP/saida/ps4/capas.pak" --desktop "$RUNNER_TEMP/saida/desktop/capas"
+          node tools/capas-pacote.mjs confere --pak "$RUNNER_TEMP/saida/ps4/capas-grandes.pak"
 
       - name: Publicar na release "capas"
         run: |
           T=$(cygpath -u "$RUNNER_TEMP")
           (cd "$T/saida/desktop" && tar -cf "$T/capas-desktop.tar" capas)
-          cp "$T/saida/ps4/capas.pak" "$T/capas.pak"
-          # o banco vai sem orig/ (originais grandes); img/ e banco.json bastam para exportar de novo
+          cp "$T/saida/ps4/capas.pak" "$T/saida/ps4/capas-grandes.pak" "$T/"
+          # o banco vai sem orig/ (originais grandes); img/, grande/ e banco.json bastam para exportar de novo
           (cd "$T/banco" && tar -cf "$T/banco-capas.tar" --exclude=./orig .)
           if ! gh release view capas >/dev/null 2>&1; then
             gh release create capas --title "Capas (pacote desktop e PS4)" --latest=false \
-              --notes "Gerada pelo workflow Capas - atualizar pacote. Não apagar: os builds do desktop e do PS4 baixam daqui."
+              --notes "Gerada pelo workflow Capas - atualizar pacote. Não apagar: os builds do desktop, do PS4 e do Bartop baixam daqui."
           fi
-          gh release upload capas "$T/capas-desktop.tar" "$T/capas.pak" "$T/banco-capas.tar" --clobber
+          bash ../.github/scripts/trocar-capas.sh trocar "$T/capas-desktop.tar" "$T/capas.pak" "$T/capas-grandes.pak" "$T/banco-capas.tar"
 
       - name: Relatório (itens sem capa encontrada)
         if: always()

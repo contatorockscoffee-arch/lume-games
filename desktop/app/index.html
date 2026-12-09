@@ -8,6 +8,7 @@
   <link rel="icon" href="lume.png">
   <link rel="stylesheet" href="retro/tema.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="conta-catalogo.css">
   <!-- antes de pintar a tela: o tema escolhido -->
   <script src="tema.js"></script>
 </head>
@@ -383,8 +384,7 @@
         <p class="dialog-intro" id="coversIntro"></p>
         <label class="compact-field owner-only"><span>Chave do TheGamesDB (opcional)</span><input id="gamesKey" class="focusable" type="password" autocomplete="off"></label>
         <p id="coverStats" class="cover-stats owner-only" aria-live="polite"></p>
-        <div class="progress-track cover-track owner-only" id="coverTrack" hidden><div id="coverBar"></div></div>
-        <div class="dialog-button-row"><button type="button" id="bulkMetadata" class="primary-button focusable owner-only">Abrir Capas</button><button type="button" id="stopCovers" class="ghost-button focusable owner-only" hidden>Parar</button><button type="button" id="exportCatalog" class="ghost-button focusable">Exportar catálogo</button></div>
+        <div class="dialog-button-row"><button type="button" id="bulkMetadata" class="primary-button focusable owner-only">Abrir Capas</button><button type="button" id="exportCatalog" class="ghost-button focusable">Exportar catálogo</button></div>
         <p id="settingsStatus" class="item-count owner-only" role="status"></p>
       </section>
       <section class="source-settings" id="emuSettings" data-ajuste="emuladores" aria-label="Emuladores">
@@ -615,6 +615,7 @@
   <script src="archive-volumes.js"></script>
   <script src="compactados.js"></script>
   <script src="agrupamento-codigo.js"></script>
+  <script src="acervo-tela.js"></script>
   <script src="app.js"></script>
   <script src="lista-downloads.js"></script>
   <script src="downloads.js"></script>
@@ -649,5 +650,6 @@
   <script src="owner-capas.js"></script>
   <script src="admin-ui.js"></script>
   <script src="compactados-ui.js"></script>
+  <script src="conta-catalogo-ui.js"></script>
 </body>
 </html>

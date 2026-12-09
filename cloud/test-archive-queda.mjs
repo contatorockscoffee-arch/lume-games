@@ -2,6 +2,7 @@
 // relay /archive/proxy encerrava o processo inteiro). Servidor de verdade, com dados inventados e sem internet:
 // um arquivo carregado antes do servidor troca o fetch por um que sempre falha.
 // Uso: node cloud/test-archive-queda.mjs
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -11,7 +12,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-api-archive-'));
-const PORT=20000+Math.floor(Math.random()*20000),base='http://127.0.0.1:'+PORT,KEY='chave-de-teste';
+const PORT=await portaLivre(),base='http://127.0.0.1:'+PORT,KEY='chave-de-teste';
 let failures=0;
 const step=(name,ok,detail)=>{if(!ok)failures++;console.log(ok?'OK   ':'FALHA',name,detail!==undefined?JSON.stringify(detail):'')};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

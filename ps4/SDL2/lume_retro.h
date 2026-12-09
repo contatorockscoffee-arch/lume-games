@@ -25,12 +25,13 @@ int      lume_retro_scan_system(int sys);
 // Fila de ROMs (listas de ROMs): registra os consoles cedo (antes de ler as listas) e descobre o console de
 // cada item. sys_for: console = pasta, outro nome aceito, nome ou sigla; sem ele, pela extensão do arquivo.
 void        lume_retro_register(void);
-int         lume_retro_sys_for(const char* console, const char* file);   // -1 = não reconhecido
+int         lume_retro_sys_for(const char* console, const char* file);   // -1 = não reconhecido, -2 = sem o emulador aqui
 const char* lume_retro_sys_folder(int sys);                              // "snes" -> /data/lume/roms/snes
 int         lume_retro_sys_accepts(int sys, const char* file);           // 1 = o emulador abre o arquivo como está
 void        lume_retro_capa(int sys, const char* file, const char* title, char* url, int n);   // capa de um item da Loja ("" = não há)
 int         lume_retro_sys_is_arcade(int sys);                           // 1 = .zip é romset (não extrair)
 // Roda o jogo até o usuário sair pelo menu. Bloqueia. Retorna 0 se abriu; senão uma mensagem de erro.
 const char* lume_retro_play(int game);
+void     lume_retro_set_cover(const uint32_t* px, int w, int h);          // capa para o menu do jogo (copiada; nulo = sem capa)
 // Botões do controle na saída do jogo (para o app não ver "apertos" que foram do jogo).
 uint32_t lume_retro_last_buttons(void);

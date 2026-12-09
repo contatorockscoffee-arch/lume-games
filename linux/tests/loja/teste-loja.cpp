@@ -23,6 +23,7 @@ int main(void) {
         "https://example.com/b1.tsb":{"name":"Teste B1","console":"testb"},"https://example.com/b2.tsb":{"name":"Teste B2","console":"testb"},"https://example.com/b3.tsb":{"name":"Teste B3","console":"testb"}}})";
     lume_begin_catalog(); lume_add_feed(lista, (int)strlen(lista), LUME_FEED_ROMS); lume_end_catalog();
     lume_set_system_count(0, 0); lume_set_system_count(1, 0);   // nada baixado
+    aperta(LB_R1);   // de Jogos para a Loja
     mostra("abre", LB_TRIANGLE);
     aperta(LB_UP); aperta(LB_RIGHT); aperta(LB_CROSS); aperta(LB_RIGHT);   // segundo botão de console, segundo jogo
     mostra("outro console", LB_TRIANGLE);
@@ -31,8 +32,8 @@ int main(void) {
     int g = lume_add_rom(0, "Baixado A", "/x/a.tsa", 1, "", "", "", 0, "", "");
     lume_console_loaded(0); lume_library_updated();
     mostra("depois do download", LB_TRIANGLE);
-    // Emuladores: abre o console e os detalhes (X) do jogo baixado
-    aperta(LB_R1); aperta(LB_R1); aperta(LB_CROSS); lume_console_loaded(0);
-    aperta(LB_CROSS); mostra("detalhes", LB_CROSS);
+    // Emuladores: abre o console e, nas opções do jogo baixado (Triângulo), os detalhes
+    aperta(LB_R1); aperta(LB_CROSS); lume_console_loaded(0);
+    aperta(LB_TRIANGLE); aperta(LB_DOWN); aperta(LB_CROSS); mostra("detalhes", LB_CROSS);
     return g < 0;
 }

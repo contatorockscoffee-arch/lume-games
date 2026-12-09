@@ -86,6 +86,13 @@ depois     : blobs JPEG baseline 120x160, qualidade ~85 (~7 KB cada)
 - Itens gerados não entram no `.pak` (o PS4 desenha a capa quando a chave não existe).
 - Busca: busca binária por `keyHash`. Colisão de hash entre chaves diferentes é checada no exportador (avisa e mantém a primeira).
 
+### `capas-grandes.pak` (estante do PS4 e do Bartop)
+Mesmo formato e mesmas chaves do `capas.pak`, com JPEG de até 360x480: o tamanho da própria imagem se ela for menor, nunca ampliada. Sem a cópia grande, vai a de 240x320.
+- O `capas.pak` continua em 120x160: os Bartops já instalados baixam esse arquivo da release.
+- O app usa as grandes só na estante, numa thread à parte, e só se forem a mesma imagem do `capas.pak`.
+- Ao juntar, a mesma imagem (mesmo `<id>`) pode ser trocada por uma maior; outra imagem não entra. Limite de 600 MB: o que passar fica só com a de 120x160.
+- Enquanto a release não tem esse arquivo, `.github/scripts/baixar-capas.sh` o monta com as de 240x320 do desktop.
+
 ## 4. Exportar
 
 Com o Lume instalado/dev, no modo dono (arquivo `owner.json` no `userData`, ex.: `%APPDATA%\Lume Homebrew\owner.json`; nunca vai no instalador): tela **Capas → Gerar pacote**, ou pela linha de comando:

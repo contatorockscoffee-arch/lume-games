@@ -44,7 +44,7 @@ case "${1:-}" in
         [ ! -e "$D/conferir" ] && [ ! -e "$D/trocando" ] && [ ! -e "$D/voltando" ] || erro "outra atualização ainda não terminou"
         mkdir -p "$D"; rm -rf "$D/pronto" "$D/novo" "$D/novo.plano" "$D/voltou" "$D/voltou.visto"
         livre=$(df -Pk "$D" | awk 'NR == 2 { print $4 }')
-        [ "$livre" -ge 1500000 ] || erro "falta espaço no disco (precisa de 1,5 GB livres)"
+        [ "$livre" -ge 2200000 ] || erro "falta espaço no disco (precisa de 2,2 GB livres)"
         mkdir "$D/novo"
         # shellcheck disable=SC3040
         (set -o pipefail) 2>/dev/null && set -o pipefail

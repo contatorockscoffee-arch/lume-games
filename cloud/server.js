@@ -7,6 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {criarCatalogo,rotasCatalogo} from './catalogo.js';
+import {criarContaCatalogo,rotasConta} from './conta-catalogo.js';
+import {criarLigacoes} from './ligacoes.js';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dbFile=process.env.LUME_DB||path.join(root,'data.json');
@@ -14,7 +16,12 @@ const secret=process.env.LUME_SESSION_SECRET||'change-this-secret-before-deployi
 const donationUrl=process.env.LUME_DONATION_URL||'';
 // Saves na nuvem: arquivos no volume (Railway: /data), um índice por usuário.
 // Catálogo oficial (2.9.6): todo mundo lê, só LUME_ADMIN_IDS altera. Volume: /data/catalogo.
-const catalogo=criarCatalogo({pasta:process.env.LUME_CATALOG_DIR||path.join(path.dirname(dbFile),'catalogo')});
+const catalogoDir=process.env.LUME_CATALOG_DIR||path.join(path.dirname(dbFile),'catalogo');
+const catalogo=criarCatalogo({pasta:catalogoDir});
+// Catálogo de cada conta: particular, só com a sessão da própria pessoa. Volume: /data/catalogo/contas.
+const contaCatalogo=criarContaCatalogo({pasta:catalogoDir,catalogo});
+// "Minhas contas": contas da mesma pessoa que recebem a lista da principal.
+const ligacoes=criarLigacoes({pasta:catalogoDir,segredo:secret,...(Number(process.env.LUME_LIGACAO_VALIDADE_MS)?{validade:Number(process.env.LUME_LIGACAO_VALIDADE_MS)}:{})});
 const savesRoot=process.env.LUME_SAVES_DIR||path.join(path.dirname(dbFile),'saves');
 // Sessões do Internet Archive: armazenamos apenas cookies criptografados, nunca a senha.
 // O recurso permanece desabilitado até que LUME_ARCHIVE_SESSION_KEY seja configurada no Railway.
@@ -390,6 +397,7 @@ const server=http.createServer(async(req,res)=>{try{
   }
   if(req.method==='GET'&&url.pathname==='/release/bartop')return json(res,200,await latestRelease('bartop'));
   if(await rotasCatalogo({req,res,url,catalogo,auth:r=>auth(r,db),isAdmin,json,rawBody,cors:CORS,base:publicUrl}))return;
+  if(await rotasConta({req,res,url,conta:contaCatalogo,ligacoes,usuario:id=>id?db.users.find(u=>u.id===id):undefined,limite:b=>limited(req,b,60),auth:r=>{const v=auth(r,db);if(v?.touched)writeDb(db);return v},json,rawBody,cors:CORS,base:publicUrl}))return;
   if(req.method==='GET'&&url.pathname==='/donations/config')return json(res,200,{url:donationUrl,message:'Apoie o projeto se desejar. A doação é opcional.'});
   if(req.method==='POST'&&url.pathname==='/auth/register'){if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const input=await body(req),email=String(input.email||'').trim().toLowerCase(),password=String(input.password||'');if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8)return json(res,400,{error:'E-mail ou senha inválidos (a senha precisa de 8 caracteres ou mais).'});if(db.users.some(u=>u.email===email))return json(res,409,{error:'Conta já cadastrada.'});const credentials=await hash(password);const user={id:crypto.randomUUID(),email,createdAt:new Date().toISOString(),...credentials};db.users.push(user);writeDb(db);return json(res,201,{token:token(user.id),user:{id:user.id,email}})}
   if(req.method==='POST'&&url.pathname==='/auth/login'){if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const input=await body(req),user=db.users.find(u=>u.email===String(input.email||'').trim().toLowerCase());if(!user)return json(res,401,{error:'Credenciais inválidas.'});const credentials=await hash(String(input.password||''),user.salt);if(!crypto.timingSafeEqual(Buffer.from(credentials.hash,'hex'),Buffer.from(user.hash,'hex')))return json(res,401,{error:'Credenciais inválidas.'});return json(res,200,{token:token(user.id),user:{id:user.id,email:user.email}})}

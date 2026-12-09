@@ -12,15 +12,14 @@ const pacote={[K.rom('snes','Zeta Inventado')]:'file:///pacote/zeta.jpg',[K.rom(
 const pedidos=[];let falha=false;
 const no=()=>({addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],append(){},after(){},classList:{add(){},toggle(){}},dataset:{},open:false});
 const desktop=new Proxy({
-  lojaCoversKnown:async()=>({}),
   capasPacoteEstado:async()=>({ativo:true,dono:true,total:2}),
   // o pacote demora: a busca tem que esperar por ele
   capasLookup:async keys=>{if(falha)throw new Error('teste');await new Promise(r=>setTimeout(r,120));return Object.fromEntries(keys.filter(k=>pacote[k]).map(k=>[k,pacote[k]]))},
-  lojaCoversFill:async(lista,o)=>{pedidos.push({nomes:lista.map(x=>x.label).sort(),force:Boolean(o.force)});return {total:lista.length}},
+  ownerAuto:async(lista,o)=>{pedidos.push({nomes:lista.map(x=>x.nome).sort(),force:Boolean(o.force)});return {total:lista.length}},
   lojaInfoRead:async()=>({}),lojaInfoStats:async()=>({}),lojaInfoFill:async()=>({total:0}),catalogValidationState:async()=>({}),
 },{get:(o,k)=>k in o?o[k]:/^on[A-Z]/.test(String(k))?()=>{}:async()=>null});
 const ctx={console,setTimeout,clearTimeout,setInterval:()=>0,requestIdleCallback:f=>f(),
-  state:{items:itens},platformOf:()=>({kind:'rom',platforms:['snes']}),render(){},openDetails(){},ensureCover(){},formatBytes:String,
+  state:{items:itens},platformOf:()=>({kind:'rom',platforms:['snes']}),render(){},openDetails(){},ensureCover(){},capaLocal:String,formatBytes:String,
   document:{getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],createElement:no,addEventListener(){},body:no()}};
 ctx.window=ctx;ctx.desktop=desktop;ctx.capasChave=K;ctx.lumeOwner={enabled:true};
 vm.createContext(ctx);

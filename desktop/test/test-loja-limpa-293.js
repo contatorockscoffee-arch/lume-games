@@ -69,11 +69,12 @@ const jogo=campos=>({id:'teste:'+(++seq),type:'jogos',title:'Jogo Teste',files:[
   console.log('\ncatalog-sources.js carregado de verdade');
   const app=carregarApp();
   await caso('abre sem erro (registra as fontes padrão)',()=>app.abrir());
-  await caso('ao abrir, some da lista o item sem link e o da fonte removida (Acervo legado)',()=>{
+  await caso('ao abrir, some da lista o item sem link e o da fonte removida (Acervo legado)',async()=>{
     const ids=app.ctx.state.items.map(i=>i.id);
     assert.strictEqual(JSON.stringify(ids.sort()),JSON.stringify(['bom-1','lume-v2:torrent-verificado:0']));
     assert.ok(!app.ctx.sources.has('lume-v2-legacy'),'a fonte Acervo legado continua registrada');
-    assert.strictEqual(JSON.parse(app.storage.get('meu-acervo-items-v1')).length,2,'a lista limpa não foi gravada');
+    await app.ctx.lumeAcervo.gravar();assert.strictEqual(JSON.parse(app.gravado.texto).itens.length,2,'a lista limpa não foi gravada');
+    assert.strictEqual(JSON.parse(app.storage.get('meu-acervo-items-v1')).length,4,'a cópia do lugar antigo continua inteira');
   });
   await caso('regra nova força uma nova consulta das fontes padrão (uma vez)',()=>{
     assert.strictEqual(app.storage.get('meu-acervo-catalog-sync-version'),'2.9.3');
@@ -133,7 +134,7 @@ const jogo=campos=>({id:'teste:'+(++seq),type:'jogos',title:'Jogo Teste',files:[
 
 // ---------------------------------------------------------------- ambiente simulado do app (sem Electron)
 function carregarApp(){
-  const storage=new Map();
+  const storage=new Map(),gravado={};
   const itens=[
     {id:'bom-1',sourceId:'https://raw.githubusercontent.com/x/y/main/z.json',type:'jogos',title:'Jogo Teste A',files:[{name:'a.pkg',url:'https://example.com/a.pkg'}]},
     {id:'sem-link-1',sourceId:'https://raw.githubusercontent.com/x/y/main/z.json',type:'jogos',title:'Jogo Teste B',cover:'https://example.com/b.jpg',files:[]},
@@ -149,25 +150,25 @@ function carregarApp(){
     localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},
     document:stub(),Option:function(){},
     $:()=>stub(),$$:()=>[],el:stub(),settingsDialog:stub(),
-    STORAGE_KEY:'meu-acervo-items-v1',
-    render(){},openDetails(){},saveItems(){},refreshMetadata(){},showToast(){},syncTransferCards(){},
+    render(){},openDetails(){},saveItems(){ctx.lumeAcervo.mudou()},showToast(){},syncTransferCards(){},
     escapeHtml:v=>String(v),metadataError:e=>String(e),parseIdentifier:v=>v,fetchArchiveItem:async()=>{throw new Error('rede')},
     downloadDesktop(){},sendDesktop(){},
-    window:{desktop:{readTestCatalog:async()=>null,readLumeV2Catalog:async()=>({items:catalogo})}}
+    window:{desktop:{acervoLer:()=>({texto:'',existe:false}),acervoGravar:async t=>{gravado.texto=t},contaCatalogo:async()=>0,readTestCatalog:async()=>null,readLumeV2Catalog:async()=>({items:catalogo})}}
   };
   ctx.globalThis=ctx;
   vm.createContext(ctx);
   const rodar=arquivo=>vm.runInContext(fs.readFileSync(path.join(__dirname,'..','app',arquivo),'utf8'),ctx,{filename:arquivo});
   // mesmos módulos e na mesma ordem do index.html (os que a Loja usa)
   vm.runInContext('var module=undefined;',ctx);
+  rodar('acervo-tela.js');ctx.lumeAcervo=ctx.window.lumeAcervo;
   for(const arquivo of ['agrupamento-codigo.js','catalog-json.js','catalog-platforms.js','default-sources.js','consoles-loja.js'])rodar(arquivo);
   vm.runInContext(`
-    var state={items:JSON.parse(localStorage.getItem(STORAGE_KEY))||[],filter:'loja',query:'',selected:null};
+    var state={items:lumeAcervo.itens(),filter:'loja',query:'',selected:null};
     function matchTitle(v){return String(v||'').normalize('NFD').replace(/\\p{M}/gu,'').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()}
     function filteredItems(){return state.items.filter(i=>i.type!=='filmes')}
   `,ctx);
   delete ctx.window.desktop.readGithubCatalog;   // não consulta a internet
-  return {ctx,storage,catalogo,async abrir(){
+  return {ctx,storage,gravado,catalogo,async abrir(){
     let erro=null;
     const onRej=e=>{erro=e};process.on('unhandledRejection',onRej);
     rodar('catalog-sources.js');

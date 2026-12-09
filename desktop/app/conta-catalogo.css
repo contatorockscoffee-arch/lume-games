@@ -1,0 +1,14 @@
+/* Minha lista (conta-catalogo-ui.js) e o aviso de lista não gravada (acervo-tela.js) */
+.acervo-erro,.minha-lista-faixa{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9000;display:flex;gap:12px;align-items:center;max-width:min(760px,94vw);padding:12px 16px;border-radius:var(--r-linha);background:var(--chapa);color:var(--texto);border:1px solid var(--erro);box-shadow:var(--sombra)}
+.minha-lista-faixa{border-color:var(--brasa);bottom:90px}
+.minha-lista-pergunta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.minha-lista-pergunta p{flex:1 1 100%;margin:0}
+.minha-lista ul{list-style:none;margin:8px 0;padding:0;max-height:320px;overflow:auto}
+.minha-lista li{padding:6px 0}
+.minha-lista-aparelhos li{display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+.minha-lista-aparelhos small{grid-column:1/-1;opacity:.75}
+.minha-lista-aparelhos .em-dia span{color:var(--ok)}
+.minha-lista-mais>summary{cursor:pointer;padding:6px 0}
+.minha-lista-conta{font-weight:600;opacity:.85}
+.minhas-contas-codigo{font-size:1.6rem;letter-spacing:.12em;font-weight:700;margin:6px 0}
+.minhas-contas-codigo:empty{display:none}

@@ -28,6 +28,8 @@ jobs:
         run: sh ps4/tests/test_roms_grupos.sh
       - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
         run: sh ps4/tests/test_pastas_roms.sh
+      - name: Interface do PS4 - telas, letras, navegação e tempo dos quadros (dados inventados)
+        run: LUME_SO="ps4:1920:" sh ps4/tests/test_interface.sh
 
   ps4:
     needs: torrent
@@ -88,11 +90,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p ps4/assets/misc
-          if gh release download capas -p capas.pak -D ps4/assets/misc --clobber 2>/dev/null; then
-            echo "Capas incluídas."
-          else
-            echo "::warning::Release capas não encontrada; o PKG sai sem pacote de capas."
-          fi
+          # sem o pacote inteiro não sai PKG: cada PS4 baixaria tudo de novo
+          bash .github/scripts/baixar-capas.sh ps4/assets/misc
 
       - name: Testes da fila de PKG (no PC, dados inventados)
         shell: pwsh

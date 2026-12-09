@@ -5,8 +5,8 @@ on:
   pull_request:
     paths: ['cloud/**', 'ps4/tools/release/**', '.github/workflows/testes-cloud.yml']
   push:
-    branches: [main]
-    paths: ['cloud/**']
+    branches: [main, reforma-catalogo]
+    paths: ['cloud/**', '.github/workflows/testes-cloud.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,15 @@ jobs:
         with: { node-version: 22 }
       - name: Catálogo oficial
         run: node test-catalogo.mjs
+      - name: Catálogo da conta (particular, PS4 e Bartop)
+        run: node test-conta-catalogo.mjs
+      - name: Minhas contas (contas ligadas pela própria pessoa)
+        run: node test-ligacoes.mjs
+      - name: Apps já publicados continuam funcionando (servidor que estava no ar com eles x este)
+        run: |
+          git fetch -q --depth=1 origin 0da997d94b2fdb6ff8800ffae4b44089b2a458bd
+          mkdir "$RUNNER_TEMP/antes" && git -C .. archive 0da997d94b2fdb6ff8800ffae4b44089b2a458bd cloud | tar -x -C "$RUNNER_TEMP/antes"
+          node test-apps-publicados.mjs "$RUNNER_TEMP/antes/cloud"
       - name: Perfil, Comunidade e Mensagens
         run: node test-comunidade.mjs
       - name: Internet Archive fora do ar não derruba o servidor
