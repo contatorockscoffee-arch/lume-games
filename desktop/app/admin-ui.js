@@ -404,12 +404,13 @@
 
   // ---------------------------------------------------------------- capa
   let capaDlg=null,capaItem=null;
+  const nomeBusca=n=>window.capasChave?.nomeDoJogo(n||'')||n||'';     // 3.1.1: procura pelo nome do jogo, sem o resto do nome do arquivo
   function grade(achados){
     const g=$('#admCapaGrade',capaDlg);g._achados=achados;
     g.innerHTML=achados.length?achados.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" src="'+esc(capaLocal(c.url))+'" alt=""><span>'+esc(c.rotulo)+'</span></button>').join(''):'<p class="item-count">Nada encontrado. Tente outro nome, uma fonte de capa ou a imagem do PC.</p>';
   }
   async function procurarCapa(){
-    const it=capaItem,q=$('#admCapaBusca',capaDlg).value.trim()||it.nome;
+    const it=capaItem,q=$('#admCapaBusca',capaDlg).value.trim()||nomeBusca(it.nome);
     $('#admCapaMsg',capaDlg).textContent='Procurando…';
     const achados=[];
     for(const modelo of fontesCapa()){
@@ -466,7 +467,7 @@
       };
     }
     $('#admCapaTitulo',capaDlg).textContent='Capa: '+(it.grupo?'card "'+(it.grupoNome||it.nome)+'" (vale para os '+doCard(it).length+' links)':it.nome);
-    $('#admCapaBusca',capaDlg).value=it.grupo?it.grupoNome||it.nome:it.nome;$('#admCapaLink',capaDlg).value='';$('#admCapaMsg',capaDlg).textContent='';
+    $('#admCapaBusca',capaDlg).value=nomeBusca(it.grupo?it.grupoNome||it.nome:it.nome);$('#admCapaLink',capaDlg).value='';$('#admCapaMsg',capaDlg).textContent='';
     const atual=capaDe(it);if(atual)$('#admCapaAtual',capaDlg).src=capaLocal(atual);else $('#admCapaAtual',capaDlg).removeAttribute('src');
     grade([]);capaDlg.showModal();procurarCapa();
   }

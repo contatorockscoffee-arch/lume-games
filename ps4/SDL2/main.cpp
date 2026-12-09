@@ -3040,6 +3040,7 @@ static SDL_Window* window = nullptr;
 static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
 static void presentRaw();
+static void marco(const char* etapa);   // abertura.txt (perto do main)
 #include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
 static void entrega() {
 #ifdef LUME_LINUX
@@ -3262,9 +3263,17 @@ static void launchApp(int game) {
     if (r < 0) { char m[120]; snprintf(m, sizeof m, "Não deu para abrir %s (0x%08X)", id, (unsigned)r); lume_toast(m); }
 }
 
+// 2.6.1: cada etapa da abertura vai para abertura.txt (só tempos e nomes de etapa). Se o app travar antes de desenhar,
+// o arquivo diz onde parou (lido pelo FTP). Recomeça a cada abertura.
+static void marco(const char* etapa) {
+    static bool zerou = false; FILE* f = fopen(DATA_DIR "/abertura.txt", zerou ? "ab" : "wb"); zerou = true;
+    if (f) { fprintf(f, "%u ms %s\n", (unsigned)SDL_GetTicks(), etapa); fclose(f); }
+}
+
 int main(int, char**) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("[lume] Lume " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
+    marco("iniciando " VERSION);
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
 #ifdef LUME_LINUX
     // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
@@ -3278,6 +3287,7 @@ int main(int, char**) {
 #endif
     if (!window) { printf("[lume] SDL_CreateWindow: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
     mtx = SDL_CreateMutex();
+    marco("janela aberta");
 
     int larg = FRAME_WIDTH;
 #ifdef LUME_LINUX
@@ -3301,6 +3311,7 @@ int main(int, char**) {
     // 2.4.0: avatares do perfil (os mesmos desenhos do Lume desktop, em assets/images/avatar-*.png)
     for (int i = 0; i < LUME_AVATAR_MAX; i++) { char f[160]; snprintf(f, sizeof f, ASSETS "images/avatar-%s.png", LUME_AVATAR_IDS[i]); int w = 0, h = 0; uint8_t* p = loadImageFile(f, &w, &h); if (p) { lume_set_avatar_art(i, p, w, h); lume_png_free(p); } }
 
+    marco("fontes e imagens");
     // Controle, ajustes e sons antes da abertura: ela já sai no tema escolhido, com som, e pode ser pulada.
     if (!padInit()) {
         printf("[lume] usando o controle pelo SDL\n");
@@ -3309,7 +3320,8 @@ int main(int, char**) {
         if (SDL_NumJoysticks() > 0) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
     }
     { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
-    somAjusta(); lume_som_iniciar("/app0/assets/audio"); grupoInicia();
+    marco("controle e ajustes");
+    somAjusta(); lume_som_iniciar("/app0/assets/audio"); marco("som do menu"); grupoInicia(); marco("ajudantes da tela");
     printf("[lume] %u ms: abertura na tela\n", (unsigned)SDL_GetTicks());
     bool firstRun = false; LumeNet nb; memset(&nb, 0, sizeof nb);
     abertura([&]() {      // roda em outra thread, com a abertura na tela: aqui nada desenha
@@ -3342,7 +3354,7 @@ int main(int, char**) {
     lume_begin_catalog();
     listaCarregar();
     if (listaFonte.m.rodada) lume_lista_limpar(listaFonte.pasta, listaFonte.m.rodada, listaFonte.m.rodada);   // rodadas que sobraram
-    printf("[lume] %u ms: catalogo lido\n", (unsigned)SDL_GetTicks());
+    printf("[lume] %u ms: catalogo lido\n", (unsigned)SDL_GetTicks()); marco("lista lida");
     // seus backups em /data/lume/roms/<console> (e pendrive): só a contagem por console. Os jogos de cada
     // console entram quando ele é aberto no modo emulador (loadConsoleRoms).
     int roms = recountLibrary();

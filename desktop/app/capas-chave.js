@@ -48,5 +48,27 @@
   }
   const hashHex=key=>fnv1a64(key).toString(16).padStart(16,'0');
   const url=u=>{const s=String(u||''),i=s.indexOf('/catalog/capa/');return i>=0?'url/'+hashHex(s.slice(i)):/^https?:\/\//.test(s)?'url/'+hashHex(s):''};
-  return {url,normName,stripExt,alnum,slug,rom,ps4,serial,hb,PLATFORM_TO_CONSOLE,consoleOf,keyFor,fnv1a64,hashHex};
+  // 3.1.1 — listas montadas a partir de arquivos trazem o NOME DO ARQUIVO como título ("Jogo.Teste.CUSA90001.v1.02.Update.pkg").
+  // Para achar a capa vale só o nome do jogo; o código (CUSA, SLUS…) que estiver no nome também serve.
+  const SERIAL_RE=/(?<![A-Za-z0-9])(CUSA|PPSA|PCAS|PCSA|PCSB|PCSE|PCSF|PCSG|PCSH|SLUS|SCUS|SLES|SCES|SLPS|SLPM|SCPS|SCAJ|SLKA|SCKA|BLUS|BLES|BLJM|BCUS|BCES|BCAS|NPUB|NPEB|NPJB|ULUS|ULES|ULJM|UCUS|UCES|NPJH)[-_ .]?(\d{5})(?!\d)/i;
+  function serialDoTexto(...textos){
+    for(const t of textos.flat()){const m=SERIAL_RE.exec(String(t||''));if(m)return (m[1]+m[2]).toUpperCase()}
+    return '';
+  }
+  const EXTENSOES='pkg|iso|bin|cue|chd|cso|pbp|ecm|img|mdf|mds|nrg|ccd|zip|7z|rar|tar|gz|nes|fds|unf|sfc|smc|fig|swc|z64|n64|v64|gb|gbc|gba|nds|3ds|cia|cci|cxi|sms|gg|md|gen|smd|32x|pce|sgx|a26|a52|a78|lnx|ws|wsc|ngp|ngc|gdi|cdi|wbfs|wad|rvz|gcm|gcz|ciso|wia|xci|nsp|wud|wux|rpx|xiso|elf|self';
+  const FIM=new RegExp('(?:\\.part\\d+\\.rar|\\.(?:zip|7z|rar)\\.\\d{3}|\\.r\\d{2}|\\.(?:'+EXTENSOES+'))$','i');
+  // palavras que vêm do arquivo e não do nome do jogo (versão, região, formato, console)
+  const SOBRA=/(?<![A-Za-z0-9])(?:v\s?\d+(?:[.,]\d+)+[a-z]?|v\d{4}|a\d{4}|\d{2}\.\d{2}|fw\s?\d+(?:\.\d+)?|update|patch|backport(?:ed)?|fake|fpkg|pkg|ps[1-5]|psx|usa|eur|jpn|pal|ntsc(?:-[uj])?|multi\d*|repack|fixed|full|dlc|unlocked?)(?![A-Za-z0-9])/gi;
+  function nomeDoJogo(raw){
+    const original=String(raw==null?'':raw).trim();
+    let s=original;
+    for(let i=0;i<3&&FIM.test(s);i++)s=s.replace(FIM,'');
+    const semEspaco=!/\s/.test(s);                               // "Jogo.Teste" e "Jogo_Teste": o ponto separa as palavras
+    s=s.replace(/\s*[([{][^)\]}]*[)\]}]/g,' ').replace(new RegExp(SERIAL_RE.source,'gi'),' ').replace(SOBRA,' ');
+    if(semEspaco)s=s.replace(/[._-]+/g,' ');
+    s=s.replace(/_/g,' ').replace(SOBRA,' ');
+    s=s.replace(/\s{2,}/g,' ').replace(/^[\s\-–:,.+]+|[\s\-–:,+]+$/g,'').trim();
+    return s||original;
+  }
+  return {url,normName,stripExt,alnum,slug,rom,ps4,serial,hb,PLATFORM_TO_CONSOLE,consoleOf,keyFor,fnv1a64,hashHex,serialDoTexto,nomeDoJogo};
 });

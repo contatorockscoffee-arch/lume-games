@@ -22,7 +22,9 @@ static int grupoRoda(void (*fn)(int, void*), int n, void* dado) {
     lume_grupo_abre(&grupo, fn, n, dado);
     for (int d = __atomic_exchange_n(&grupoDormindo, 0, __ATOMIC_ACQ_REL); d > 0; d--) SDL_SemPost(grupoSem);
     while (lume_grupo_passo(&grupo)) {}
-    while (!lume_grupo_pronto(&grupo, n)) __builtin_ia32_pause();
+    // 2.6.1: esperar o último pedaço girando sem parar travava o PS4 antes da primeira imagem (2.6.0): lá um ajudante de
+    // prioridade menor no mesmo núcleo não volta a rodar enquanto esta thread gira. Gira pouco e depois dorme, para ele terminar.
+    for (int k = 0; !lume_grupo_pronto(&grupo, n); k++) { if (k < 64) __builtin_ia32_pause(); else sceKernelUsleep(50); }
     return 1;
 }
 static void grupoInicia() {
@@ -172,14 +174,15 @@ static void aberturaQuadro(int ms, int sai) { lume_opening(ms, sai); int x, y, w
 template <class F> static int carregaMain(void* p) { F& f = *(F*)((void**)p)[0]; f(); __atomic_store_n((int*)((void**)p)[1], 1, __ATOMIC_RELEASE); return 0; }
 template <class F> static void abertura(F carrega) {
     int pronto = 0; void* arg[2] = {&carrega, &pronto}; bool toda = aberturaInteira(), pulou = !toda; if (toda) lume_som_tocar(LSM_ABERTURA);
-    uint32_t t0 = SDL_GetTicks(); aberturaQuadro(toda ? 0 : 2000, -1); SDL_Thread* th = SDL_CreateThreadWithStackSize(carregaMain<F>, "lume-abre", 4 << 20, arg);
+    uint32_t t0 = SDL_GetTicks(); aberturaQuadro(toda ? 0 : 2000, -1); marco("primeira imagem"); SDL_Thread* th = SDL_CreateThreadWithStackSize(carregaMain<F>, "lume-abre", 4 << 20, arg);
     if (!th) { printf("[lume] abertura sem thread: %s\n", SDL_GetError()); aberturaQuadro(2000, -1); carrega(); pronto = 1; pulou = true; }
     for (;;) {
         int ms = (int)(SDL_GetTicks() - t0) + (toda ? 0 : 2000); if (botaoNovo() && !pulou) { pulou = true; lume_som_parar(LSM_ABERTURA); }
         if (__atomic_load_n(&pronto, __ATOMIC_ACQUIRE) && (pulou || ms >= 1400)) break;
         aberturaQuadro(pulou && ms < 2000 ? 2000 : ms, -1);
     }
+    marco("biblioteca pronta");
     if (th) SDL_WaitThread(th, nullptr);
     if (!pulou) for (uint32_t a = SDL_GetTicks(), t; (t = SDL_GetTicks() - a) < 240;) aberturaQuadro(2000, (int)t);
-    lume_opening_end();
+    lume_opening_end(); marco("abertura terminou");
 }
