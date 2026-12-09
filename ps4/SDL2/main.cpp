@@ -3661,6 +3661,7 @@ int main(int, char**) {
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
             else if (act == LUME_ACT_APAGAR_ROM) {   // só dentro de ROMS_ROOT: a pasta da ROM extraída, ou o arquivo e os irmãos de mesmo nome
                 char alvo[400], nome[200]; snprintf(nome, sizeof nome, "%s", lume_game_title(game)); int tipo = lume_game_is_rom(game) ? lume_rom_alvo_apagar(ROMS_ROOT, lume_game_path(game), alvo, sizeof alvo) : LUME_APAGAR_NAO;
+                if (tipo == LUME_APAGAR_ESCONDER && !lume_retro_esconde_embutido(alvo)) tipo = LUME_APAGAR_NAO;   // Cave Story: sai da biblioteca
                 if (tipo == LUME_APAGAR_PASTA) removeTree(alvo);
                 else if (tipo == LUME_APAGAR_ARQUIVO) {
                     char dir[400]; snprintf(dir, sizeof dir, "%s", alvo); char* s = strrchr(dir, '/'); const char* base = s + 1; *s = 0; char so[200]; snprintf(so, sizeof so, "%s", base);
@@ -3668,7 +3669,8 @@ int main(int, char**) {
                     remove(alvo);
                 }
                 printf("[lume] apagar do disco: %s\n", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
-                if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
+                if (tipo == LUME_APAGAR_ESCONDER) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "%s vem junto com o Lume: saiu da biblioteca.", nome); lume_toast(t); }
+                else if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
                 played = true;
             }
             else if (act == LUME_ACT_EMU_MODO) {   // entrar: solta a Loja e o catálogo; sair: carrega a lista de novo

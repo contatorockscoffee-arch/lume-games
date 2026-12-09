@@ -16,6 +16,7 @@ int      lume_retro_net_count(void);                   // jogos encontrados no s
 // Cria as pastas e adiciona os jogos encontrados ao catálogo (chamar entre lume_begin_catalog e
 // lume_end_catalog). Retorna quantos jogos achou.
 int      lume_retro_scan_library(void);
+int      lume_retro_esconde_embutido(const char* folder);   // 2.6.8: tira da biblioteca um jogo que vem com o Lume (1 = ok)
 // Biblioteca sob demanda (modo emulador). count_library: cria as pastas e só CONTA os jogos de cada console
 // (lê as pastas, sem base de dados e sem lume_add_rom); counts[LUME_SYS_MAX] recebe a quantidade por console.
 // Retorna o total. scan_system: adiciona ao catálogo (lume_add_rom) só os jogos de um console, com a base

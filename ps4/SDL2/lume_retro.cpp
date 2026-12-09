@@ -27,6 +27,7 @@
 #endif
 
 #include "libretro.h"
+#include "lume_apagar.h"     // 2.6.8: lista dos jogos que vêm com o Lume e foram tirados da biblioteca
 #include "lume_core.h"
 #include "lume_retro.h"
 #include "lume_nomes_consoles.h"
@@ -70,6 +71,12 @@ extern "C" char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, i
 #define SAVE_DIR  DATA "/saves"
 #define STATE_DIR DATA "/states"
 #define TMP_DIR   DATA "/tmp"
+// 2.6.8: jogos que vêm com o Lume e o usuário tirou da biblioteca ("Apagar do disco"), uma pasta de console por linha
+#define ESCONDIDOS DATA "/escondidos.txt"
+static bool builtinEscondido(const char* folder) {
+    FILE* f = fopen(ESCONDIDOS, "rb"); if (!f) return false;
+    char b[1024]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0; return lume_lista_tem(b, folder) != 0;
+}
 #define PREVIA_DIR "/data/lume-retro/previas"     // imagem de cada espaço de estado (lume_pausa.h)
 #define DB_DIR    "/app0/assets/retrodb"
 
@@ -848,7 +855,7 @@ int lume_retro_scan_library(void) {
         }
     }
     // jogo gratuito que vem no PKG (Cave Story), quando o usuário não tem o seu
-    for (int s = 0; s < NSYS; s++) if (sysOn[s] && (SYSTEMS[s].flags & SF_BUNDLED) && !foundBy[s]) {
+    for (int s = 0; s < NSYS; s++) if (sysOn[s] && (SYSTEMS[s].flags & SF_BUNDLED) && !foundBy[s] && !builtinEscondido(SYSTEMS[s].folder)) {
         char pak[160]; snprintf(pak, sizeof pak, "/app0/assets/misc/%s.pak", SYSTEMS[s].folder); struct stat st;
         if (stat(pak, &st) != 0) continue;
         char path[80]; snprintf(path, sizeof path, "builtin:%s", SYSTEMS[s].folder);
@@ -856,7 +863,7 @@ int lume_retro_scan_library(void) {
                          "Clássico independente de exploração e plataforma, gratuito (freeware) e em inglês. Vem junto com o Lume.") >= 0) total++;
     }
     // jogos que já vêm dentro do core
-    for (int s = 0; s < NSYS; s++) if (sysOn[s] && (SYSTEMS[s].flags & SF_NOGAME)) {
+    for (int s = 0; s < NSYS; s++) if (sysOn[s] && (SYSTEMS[s].flags & SF_NOGAME) && !builtinEscondido(SYSTEMS[s].folder)) {
         char path[80]; snprintf(path, sizeof path, "builtin:%s", SYSTEMS[s].folder);
         if (lume_add_rom(s, SYSTEMS[s].name, path, 0, "", "Ação", "", 0, "1 a 8 jogadores",
                          "Jogo de bombas em arena que já vem pronto dentro do Lume. Junte a família: cada controle é um jogador.") >= 0) total++;
@@ -905,10 +912,17 @@ template <typename F> static void forConsoleDirs(int onlySys, F fn) {
         }
     }
 }
+// 2.6.8: "Apagar do disco" num jogo que vem com o Lume o tira da biblioteca (lume_apagar.h, LUME_APAGAR_ESCONDER).
+// A escolha fica em /data/lume/escondidos.txt, uma pasta de console por linha. Os saves não são apagados.
+int lume_retro_esconde_embutido(const char* folder) {
+    bool conhece = false; for (int s = 0; s < NSYS; s++) if (!strcmp(SYSTEMS[s].folder, folder)) conhece = true;
+    if (!conhece) return 0; if (builtinEscondido(folder)) return 1;
+    FILE* f = fopen(ESCONDIDOS, "ab"); if (!f) return 0; fprintf(f, "%s\n", folder); fclose(f); return 1;
+}
 // Jogos que não vêm de pasta: o gratuito do PKG (Cave Story, só se o usuário não tem o seu) e o que vem
 // dentro do core (Mr.Boom). add = false: só conta.
 static int builtinGames(int s, int foundLocal, bool add) {
-    if (s < 0 || s >= NSYS || !sysOn[s]) return 0;
+    if (s < 0 || s >= NSYS || !sysOn[s] || builtinEscondido(SYSTEMS[s].folder)) return 0;
     char path[80]; snprintf(path, sizeof path, "builtin:%s", SYSTEMS[s].folder);
     if ((SYSTEMS[s].flags & SF_BUNDLED) && !foundLocal) {
         char pak[160]; snprintf(pak, sizeof pak, "/app0/assets/misc/%s.pak", SYSTEMS[s].folder); struct stat st;

@@ -97,6 +97,9 @@ static const int TAB_LOJA = LOJA_ROMS ? TAB_ROMS : TAB_HOME;
 static const bool MODO_EMU = !LOJA_ROMS;
 static bool apgOn = false; static int apgBtn = 1, apgGame = -1;   // 2.6.4: janela "Apagar do disco?" (foco começa em Cancelar)
 static bool emuModo = false, emuPergunta = false, emuSaindo = false; static int emuBtn = 0, emuDir = 1;
+// 2.6.8: a aba Emulador abre normal; entrar no modo emulador é pelo banner do fim da tela (seta para baixo e X).
+// Antes, passar pela aba com L1/R1 sempre abria a pergunta "Entrar ou Pular".
+static bool emuBanner = false;   // foco no banner
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }
 static int navTabPos(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return i; return 0; }
