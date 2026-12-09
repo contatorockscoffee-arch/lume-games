@@ -165,7 +165,7 @@ if command -v cc >/dev/null 2>&1; then
 else
     echo "aviso: sem compilador C, teste da BIOS pulado"
 fi
-grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS" || falha "lume_retro.cpp não usa lume_msg_falha"
+grep -q 'lume_msg_falha(err, sizeof err, C->name, coreFaltaBios)' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF 'if (coreFaltaBios) lume_system_warn(sys, "Falta a BIOS");' "$REPO/ps4/SDL2/lume_retro.cpp" && ok "emulador avisa a falta de BIOS, também no cartão do console" || falha "lume_retro.cpp não usa lume_msg_falha"
 
 # --- ROM com link de torrent: vai para o torrent (antes o cliente de links comuns tentava para sempre) e para a pasta do console ---
 if command -v c++ >/dev/null 2>&1; then
@@ -383,7 +383,7 @@ if command -v c++ >/dev/null 2>&1; then
     mkdir -p "$T/abertura/bios"
     c++ -I "$REPO/ps4/SDL2" -o "$T/abertura/teste" "$REPO/linux/tests/abertura/teste-abertura.cpp" || falha "teste-abertura não compilou"
     (cd "$T/abertura" && ./teste > saida.txt)
-    if diff "$REPO/linux/tests/abertura/esperado.txt" "$T/abertura/saida.txt" && grep -q 'lume_abertura_forca(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF "if (!introFixo[0])" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'case M_INTRO' "$REPO/ps4/SDL2/lume_retro.cpp"; then
+    if diff "$REPO/linux/tests/abertura/esperado.txt" "$T/abertura/saida.txt" && grep -q 'lume_abertura_forca(SYSTEMS' "$REPO/ps4/SDL2/lume_retro.cpp" && grep -qF "if (!introFixo[0])" "$REPO/ps4/SDL2/lume_retro.cpp" && grep -q 'case M_INTRO' "$REPO/ps4/SDL2/lume_pausa.h"; then
         ok "abertura do console"; else falha "abertura do console"; fi
 fi
 

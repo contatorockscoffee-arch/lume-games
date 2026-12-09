@@ -192,6 +192,12 @@ static void telasDoJogo() {
     telaNome = "jogo-contador-aviso"; nTelas++; memcpy(FB, v.data(), v.size() * 4); lume_draw_hud("60 FPS  •  TV 60  •  0 pulados", "CPU 50 °C  •  APU 48 °C"); if (modo == CONFERE) confere(); lume_draw_osd("Estado salvo no espaço 1"); if (modo == CONFERE) confere(); guarda();
     telaNome = "carregando"; nTelas++; lume_draw_loading("Aventura na Ilha", "Super Teste"); if (modo == CONFERE) confere(); guarda(); lume_draw_loading(TIT[12], "Abrindo pela rede. Pode demorar um pouco na primeira vez."); if (modo == CONFERE) confere();
     const int q[6] = {150, 450, 700, 900, 1300, 1400}; for (int i = 0; i < 6; i++) { telaNome = "abertura-" + std::to_string(i); lume_opening(q[i], i == 5 ? 120 : -1); guarda(); }
+    for (int t = 0; t < 2; t++) {      // o nome aparece nos dois temas (era branco no tema claro)
+        telaNome = "abertura"; lume_setting_set("tema", t); lume_opening(1300, -1); auto luz = [](u32 p) { return (int)((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) / 3; }; int f = luz(FB[(SH / 2 - 105) * SW + SW / 2 + 100]), n = 0;
+        for (int y = SH / 2 - 60; y < SH / 2 + 110; y++) for (int x = SW / 2; x < SW / 2 + 330; x++) n += iabs(luz(FB[y * SW + x]) - f) > 120;
+        if (n < 3000) falha("o nome não se destaca do fundo no tema %d (%d pontos)", t, n);
+    }
+    lume_setting_set("tema", 0);
     tudoSujo = true;
 }
 static void baixando() {   // um download em cada estado

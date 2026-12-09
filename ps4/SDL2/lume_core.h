@@ -217,7 +217,7 @@ void        lume_cloud_info(const char* account, const char* sync);
 void        lume_pair_show(const char* code, const char* url, const uint8_t* qr, int qrSize, const char* status);
 void        lume_pair_hide(void);
 // Convite "Salve suas coisas na nuvem: entre ou crie sua conta Lume". Cruz pede LUME_ACT_CLOUD game 0 (login
-// por código), Círculo fecha, Quadrado pede LUME_ACT_CLOUD game 4 (não perguntar de novo).
+// por código). A conta é obrigatória: não há botão para fechar. No Bartop, Triângulo abre o Wi-Fi.
 void        lume_account_prompt(int show);
 int         lume_account_prompt_open(void);
 

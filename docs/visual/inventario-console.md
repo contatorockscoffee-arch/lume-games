@@ -1,6 +1,7 @@
 # Inventário funcional da interface do Lume (PS4 e Bartop)
 
 Lista de conferência para a reforma visual: nada daqui pode sumir sem decisão explícita.
+**As partes 1 a 7 descrevem a interface antiga. A parte 8 diz onde cada função ficou e como foi conferida.**
 Código lido: worktree `lume-reforma`. Abreviações: **core** = `ps4/SDL2/lume_core.cpp`, **retro** = `ps4/SDL2/lume_retro.cpp`, **main** = `ps4/SDL2/main.cpp`. O número depois dos dois-pontos é a linha.
 Nenhum catálogo foi aberto; as fotos usam só dados inventados. Nenhum arquivo do repositório foi alterado.
 
@@ -423,3 +424,84 @@ Limite: só `lume_core.cpp` é compilado. Os fluxos de `main.cpp` e `lume_retro.
 - Memória livre no PS4 para camadas extras ou capas maiores.
 - Comportamento com catálogo e capas reais (não olhado, por privacidade).
 - Quanto as TVs do dono cortam nas bordas. Pelo GUIA.md, a 2.5.x não foi testada num PS4 real.
+
+## 8. Onde fica agora (reforma visual)
+
+Como foi conferido:
+**D** = desenhado e conferido nos pontos da imagem (`ps4/tests/telas`, nos dois temas; PS4, Bartop 16:9 e 4:3).
+**T** = executado num teste (navegação em `telas.cpp`, `linux/tests`, `ps4/tests`).
+**L** = só lido no código (compila no GitHub). **A** = precisa ser visto no aparelho.
+
+### 8.1 Contrato (parte 0)
+
+| Função | Onde fica agora | Conferido |
+|---|---|---|
+| [x] Ordem das abas | Jogos, Loja, Emuladores, Downloads, (Bartop: Comunidade,) Ajustes; abre em Jogos (aprovado pelo dono) | D T |
+| [x] Só L1/R1 trocam de aba; foco nunca preso | igual; Bola não sai mais da aba em Emuladores | T |
+| [x] Régua A–Z com L2/R2 | Jogos, Loja e jogos de um console; na estante, só a letra grande | D T |
+| [x] Loja do PS4 abre em Jogos, com a linha Console | igual, com 4 seções | D T |
+| [x] E-mail escondido | avatar no topo, apelido em Ajustes | D L |
+| [x] Busca com o teclado do Lume | Quadrado, ou o botão Buscar | D T |
+| [x] Margens para TV que corta a borda | margem em todas as telas, textos a partir de 24 px | D A |
+| [x] Contadores reais | ao lado do título, em cada console e na aba Downloads | D T |
+| [x] Capas só da parte visível, soltas antes do jogo | igual; mais as cópias no tamanho da tela, com limite | T A |
+| [x] Mensagens de erro úteis | aviso embaixo e na linha do download | D |
+
+### 8.2 Peças e grades (2.1, 2.2, 2.6)
+
+| Função | Onde fica agora | Conferido |
+|---|---|---|
+| [x] Fila no topo e no painel | número na aba Downloads; atualização de capas não aparece mais no topo, só a tela da primeira abertura | D |
+| [x] Painel "SELECIONADO" | estante (nome, console, ano, tamanho, ação) e Detalhes (gênero, jogadores, descrição) | D |
+| [x] Atalhos "DURANTE O JOGO" | Ajustes, Pastas e ajuda; e aviso ao abrir o jogo | D |
+| [x] Selos do cartão | estado da fila e favorito na capa; tamanho, rede, patch, DLC e número de opções em Detalhes | D |
+| [x] Estados e ações da fila, menu de ações | Downloads e botão principal de cada jogo | D T |
+| [x] Repetição do direcional e proteção da diagonal | iguais (380/85, 160 e 60 ms) | L A |
+| [x] Games e ROMs (PS4) | Jogos: Todos, Favoritos, Da Loja, consoles e plataformas | D T |
+| [x] Loja do Bartop, consoles com quantidade | Loja | D T |
+| [x] Ordenar (5 modos) e tipo | painel Filtros (Options ou o botão) | D T |
+| [x] Agrupamento com opções | Detalhes; com várias opções, a lista ocupa o lugar da descrição | D T |
+| [x] Tamanho dos ícones | Filtros e Ajustes; vale para capas de jogos, não para cartões de console | D |
+| [x] Telas vazias | cada uma diz o que fazer | D |
+| Novo: Favoritos | opções do jogo e Detalhes; `favoritos.txt` | D T |
+
+### 8.3 Emuladores, Downloads, Ajustes e Comunidade (2.3, 2.4, 2.7, 2.8, 2.11)
+
+| Função | Onde fica agora | Conferido |
+|---|---|---|
+| [x] Cartões dos consoles | grade de 4 colunas (3 em 4:3), com foto, jogos e "Falta a BIOS" | D T A |
+| [x] Atualizar a biblioteca | Quadrado ou o botão Procurar jogos, e nas opções do console | D T |
+| [x] Mostrar consoles sem jogos | opções do console e Ajustes | D T |
+| [x] Próximo console e ordenar com L2/R2 dentro de um console | L2/R2 agora pulam letras; outro console pela fileira ou por Filtros | T |
+| [x] Downloads | lista: Em andamento, Baixados e Histórico; o foco segue o item; X faz a ação principal, Triângulo mostra todas | D T |
+| [x] 11 opções de Configurações | Ajustes, em grupos; nenhuma chave mudou | D T |
+| [x] Perfil, conta, sincronizar, pendrive, listas, atualizações | Ajustes | D T A |
+| [x] Controles, Wi-Fi, reiniciar/desligar (Bartop) | Ajustes, grupo Bartop | D T A |
+| [x] Pastas e Sobre | Ajustes, Pastas e ajuda | D |
+| [x] Comunidade (Bartop) | salas, conversa e, em 16:9, sobre a sala | D A |
+| Novo: tema, jeito de ver, som do menu, Mudo, fundo animado, medir a fluidez | Ajustes | D T A |
+
+### 8.4 Janelas e telas de espera (2.5, 2.9, 2.10, 2.12, 2.13, 2.15)
+
+| Função | Onde fica agora | Conferido |
+|---|---|---|
+| [x] Avatar, QR, convite da conta, atualização | janelas iguais entre si; o avatar tem dicas próprias | D A |
+| [x] Acesso remoto (começa em Recusar), energia (começa em Cancelar) | iguais | D T A |
+| [x] Wi-Fi, senha e controles sem fio | iguais, com as mesmas teclas | D T A |
+| [x] Teclados de busca e de mensagem | um desenho só; a mensagem continua sem acentos | D |
+| [x] Primeira abertura (capas) e erro | tela própria; Bola pula | D |
+| [x] "Abrindo a sua biblioteca…" | a abertura animada, que continua na tela até a biblioteca estar pronta | D A |
+| [x] Lendo jogos, sincronizando, lista, capas novas, reabrindo, reiniciando, preparando o emulador | a mesma tela de espera, com nome e detalhe | D L |
+| [x] Teclado do sistema do PS4 (link de lista) | Ajustes, Listas de ROMs | L A |
+| [x] Desvincular com dois toques; baixar sem conta abre o convite; abrir app instalado; avisos da fila | iguais | L A |
+
+### 8.5 Menu durante o jogo (parte 3)
+
+| Função | Onde fica agora | Conferido |
+|---|---|---|
+| [x] L3+R3 ou touchpad, só controle 1 | igual | L A |
+| [x] Os 14 itens e os submenus | painel à esquerda, com o jogo parado atrás | D L A |
+| [x] Salvar e carregar em 9 espaços | com foto do espaço (`/data/lume-retro/previas`, fora da nuvem); estados antigos aparecem sem foto | D T A |
+| [x] Efeito de imagem na hora | o jogo ao lado do painel muda | L A |
+| [x] Reiniciar e Sair | agora perguntam antes | D A |
+| [x] Contador, aviso e download da rede | iguais, com letras maiores | D A |

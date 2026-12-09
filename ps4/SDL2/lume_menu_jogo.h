@@ -3,14 +3,14 @@
 
 // ---------------------------------------------------------------- abertura (acompanha abertura.wav)
 // O ponto cai (0 a 0,30 s), o L cresce a partir dele (até 0,75), o nome aparece (0,80). saiMs >= 0: a marca some e a tela do Lume entra.
-static Img nomeLume = {0, 0, 0, 0, false};
+static Masc nomeLume = {0, 0, 0, 0};      // só a forma: a cor é a do texto do tema
 static void desenhaAbertura(int ms, int saiMs) {
     static Masc l = {0, 0, 0, 0}, p = {0, 0, 0, 0}; const int W = 676, H = 220; int x = (SW - W) / 2, y = (SH - H) / 2; float k = H / 83.f;
     if (!l.m) { l = mascNova(200, 221); p = mascNova(200, 221); } if (!l.m || !p.m) return;
     mzero(l.m, (size_t)l.w * l.h); mzero(p.m, (size_t)p.w * p.h); marcaPinta(l, p, k, curva((ms - 300) / 450.f)); l.id = serieNova(); p.id = serieNova();
     float tom[3] = {(float)T->tom.r, (float)T->tom.g, (float)T->tom.b}; drawFundo(tom, false); float f = saiMs < 0 ? 1 : 1 - curva(saiMs / 260.f), cai = curva(ms / 300.f); gAlfa = (int)(255 * f);
     if (ms > 300) drawMasc(l, x, y, T->brasa); int a0 = gAlfa; gAlfa = (int)(a0 * cai); glowRound(x + 152, y + 173 - (int)((1 - cai) * 220), 34, 34, 17, 46, withA(T->brilho, 180)); drawMasc(p, x, y - (int)((1 - cai) * 220), T->ponto); gAlfa = a0;
-    if (ms > 800 && nomeLume.px) drawImg(nomeLume, x + 265 + (int)((1 - curva((ms - 800) / 320.f)) * 24), y + H - 129, 0, (int)(255 * curva((ms - 800) / 320.f))); gAlfa = 255;
+    if (ms > 800) { float n = curva((ms - 800) / 320.f); gAlfa = (int)(a0 * n); drawMasc(nomeLume, x + 265 + (int)((1 - n) * 24), y + H - 129, T->texto); } gAlfa = 255;
 }
 
 // ---------------------------------------------------------------- menu do jogo: painel à esquerda, com o jogo parado atrás

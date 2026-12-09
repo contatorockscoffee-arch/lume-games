@@ -1987,7 +1987,7 @@ int lume_fav_dirty(void) { int d = favSujo; favSujo = false; return d; }
 void lume_set_parallel(int (*fn)(void (*)(int, void*), int, void*)) { paraleloFn = fn; }
 void lume_set_level(int n) { n = iclamp(n, 0, 3); if (n != nivel) { nivel = n; dirty = true; } }
 int lume_dirty_area(int* x, int* y, int* w, int* h) { if (!sujoPx) return 0; *x = sujoX0; *y = sujoY0; *w = sujoX1 - sujoX0; *h = sujoY1 - sujoY0; return sujoPx; }
-void lume_set_wordmark(const uint8_t* rgba, int w, int h) { imgFree(nomeLume); if (rgba && w > 0 && h > 0) nomeLume = imgFromRGBA(rgba, w, h); }
+void lume_set_wordmark(const uint8_t* rgba, int w, int h) { lume_free(nomeLume.m); nomeLume = Masc{0, 0, 0, 0}; if (!rgba || w <= 0 || h <= 0) return; nomeLume = mascNova(w, h); if (nomeLume.m) for (int i = 0; i < w * h; i++) nomeLume.m[i] = rgba[i * 4 + 3]; }
 uint32_t* lume_opening(int ms, int saiMs) { T = &TEMAS[settingVal("tema") ? 1 : 0]; quadroInicio(); desenhaAbertura(ms, saiMs); quadroFim(); return FB; }
 void lume_opening_end(void) { subidaMs = 0; animPoe(entraA, 1); trocouAba = false; dirty = true; }
 int lume_menu_rows(const LumeMenu* m) { return mjCabe(m); }

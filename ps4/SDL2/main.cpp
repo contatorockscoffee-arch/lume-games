@@ -114,9 +114,6 @@ static const Feed FEEDS[] = {
     {"themes.json",    "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/themes.json",    LUME_FEED_THEMES},
     {"archive-roms.json", "", LUME_FEED_ROMS},
     {"fast-pkgs.json", "", LUME_FEED_FAST},
-#else
-    {"homebrew.json",  "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/homebrew.json",  LUME_FEED_HOMEBREW},
-    {"emulators.json", "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/emulators.json", LUME_FEED_EMULATORS},
 #endif
 };
 static const int NFEEDS = sizeof(FEEDS) / sizeof(FEEDS[0]);

@@ -2166,11 +2166,13 @@ const char* lume_retro_play(int game) {
     if (!C->load_game(noGame ? nullptr : &gi)) {
         free(data); C->deinit();
         lume_msg_falha(err, sizeof err, C->name, coreFaltaBios);
+        if (coreFaltaBios) lume_system_warn(sys, "Falta a BIOS");   // no cartão do console, até um jogo dele abrir
         return err;
     }
     if (jitState == 1 && !strcmp(MODS[S.core].file, "pcsx_rearmed")) { // PS1 com recompilador: marca a sessão
         FILE* s = fopen(JIT_SESSION, "wb"); if (s) { fputs("1\n", s); fclose(s); jitSession = true; }
     }
+    lume_system_warn(sys, "");
     C->get_system_av_info(&av);
     printf("[retro] %ux%u aspecto %.3f, %.2f fps, %.0f Hz\n", av.geometry.base_width, av.geometry.base_height, av.geometry.aspect_ratio, av.timing.fps, av.timing.sample_rate);
     for (int p = 0; p < mtapPorts; p++) C->set_controller_port_device((unsigned)p, RETRO_DEVICE_JOYPAD);
