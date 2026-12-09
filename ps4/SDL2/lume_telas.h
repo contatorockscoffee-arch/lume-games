@@ -358,7 +358,7 @@ static void desenhaBaixa(int qi, int x, int y, int w, bool foco) {
     fillRound(x, y, w, DL_H, 20, foco ? T->chapa2 : T->chapa); if (T->claro) strokeRound(x, y, w, DL_H, 20, 1, T->linha); marcaLinha(x, y, w, DL_H, g.title);
     desenhaCapa(q.game, x + 18, y + 18, 72, 96, 10, 255, 0, true, 72);
     if (foco) {
-        const char* a1 = dlCurto(primaryAction(q.game)); int w2 = botaoW("Opções", LF_M24, 20, B_TRI); dir -= w2; botao(dir, y + 38, 56, "Opções", BT_CHAPA, false, w2, B_TRI, -1, 20);
+        const char* a1 = dlCurto(primaryAction(q.game)); if (primaryAction(q.game) == LUME_ACT_RETRY && soDescompactar(qi)) a1 = "Descompactar"; int w2 = botaoW("Opções", LF_M24, 20, B_TRI); dir -= w2; botao(dir, y + 38, 56, "Opções", BT_CHAPA, false, w2, B_TRI, -1, 20);
         if (a1) { int w1 = botaoW(a1, LF_M24, 20, B_X); dir -= w1 + 12; botao(dir, y + 38, 56, a1, BT_PRINCIPAL, false, w1, B_X, -1, 20); }
         dir -= 28;
     }

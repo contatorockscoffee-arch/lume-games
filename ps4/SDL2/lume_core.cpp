@@ -301,6 +301,10 @@ static int primaryAction(int g) {
         default: return LUME_ACT_NONE;
     }
 }
+// 2.6.8: ROM que baixou, mas não extraiu (o compactado ficou no disco): "Tentar de novo" só descompacta, sem baixar.
+static bool soDescompactar(int q) {
+    return q >= 0 && queue[q].state == LUME_DL_FAILED && queue[q].game >= 0 && queue[q].game < nGames && games[queue[q].game].romDl && strstr(queue[q].note, "não extraiu");
+}
 static const char* actionLabel(int a, int g) {
     int q = queueFind(g);
     switch (a) {
@@ -308,7 +312,7 @@ static const char* actionLabel(int a, int g) {
         case LUME_ACT_DOWNLOAD: return "Baixar"; case LUME_ACT_CANCEL: return "Cancelar download"; case LUME_ACT_PAUSE: return "Pausar download"; case LUME_ACT_RESUME: return "Continuar download"; case LUME_ACT_INSTALL: return "Instalar";
         case LUME_ACT_DELETE_PKG: return (g >= 0 && g < nGames && games[g].romDl) ? "Excluir o arquivo" : "Excluir PKG da pasta";
         case LUME_ACT_FORGET: return "Remover do histórico";
-        case LUME_ACT_RETRY: return q >= 0 && queue[q].state == LUME_DL_DELETED ? "Baixar de novo" : "Tentar de novo";
+        case LUME_ACT_RETRY: return q >= 0 && queue[q].state == LUME_DL_DELETED ? "Baixar de novo" : soDescompactar(q) ? "Descompactar" : "Tentar de novo";
         default: return q >= 0 && queue[q].state == LUME_DL_INSTALLING ? "Instalando\xE2\x80\xA6" : (q >= 0 && queue[q].state == LUME_DL_INSTALLED ? "Instalado" : "Voltar");
     }
 }
@@ -318,7 +322,7 @@ static void requestAction(int a, int g) {
     switch (a) {
         case LUME_ACT_PLAY: modal = false; break;
         case LUME_ACT_LAUNCH: modal = false; toast("Abrindo ", games[g].title); break;
-        case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY: toast(games[g].title, " entrou na fila de download"); break;
+        case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY: toast(games[g].title, soDescompactar(queueFind(g)) ? " vai ser descompactado" : " entrou na fila de download"); break;
         case LUME_ACT_CANCEL: toast("Download cancelado: ", games[g].title); break;
         case LUME_ACT_PAUSE: toast("Download pausado: ", games[g].title); break;
         case LUME_ACT_RESUME: toast("Download retomado: ", games[g].title); break;
