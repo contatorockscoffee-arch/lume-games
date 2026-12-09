@@ -19,6 +19,8 @@ Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao
 **Atenção:** `ps4/SDL2` é usado pelo PS4 **e** pelo Bartop. O que é só do Bartop fica em `#ifdef LUME_LINUX` ou em
 `linux/app/compat`. Mudou `ps4/SDL2`, confira os dois.
 
+**Lista e capas:** como a lista da conta chega a cada aparelho, as contas ligadas e a ordem das capas estão em [docs/catalogo.md](docs/catalogo.md).
+
 ## 2. O caminho de uma mudança
 
 1. Crie uma branch a partir do `main`. Nunca trabalhe direto no `main`.
