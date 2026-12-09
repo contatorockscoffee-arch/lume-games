@@ -1,0 +1,31 @@
+################################################################################
+#
+# lume-adb: so o adb moderno (nmeum/android-tools, CMake). O android-tools do
+# Buildroot 2025.02 e o adb de 2013: sem "adb pair", sem "adb reverse".
+#
+################################################################################
+
+LUME_ADB_VERSION = 37.0.1
+LUME_ADB_SOURCE = android-tools-$(LUME_ADB_VERSION).tar.xz
+LUME_ADB_SITE = https://github.com/nmeum/android-tools/releases/download/$(LUME_ADB_VERSION)
+LUME_ADB_LICENSE = Apache-2.0
+LUME_ADB_DEPENDENCIES = host-pkgconf host-protobuf protobuf libabseil-cpp fmt brotli lz4 pcre2 zstd libusb zlib
+
+# Sem mDNS (o adb com mDNS pede Rust + corrosion): "adb pair IP:PORTA" e "adb connect IP:PORTA" funcionam sem ele.
+# O tarball ja traz as dependencias embutidas (boringssl) com os remendos aplicados.
+LUME_ADB_CONF_OPTS = \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DANDROID_TOOLS_PATCH_VENDOR=OFF \
+	-DANDROID_TOOLS_USE_BUNDLED_FMT=OFF \
+	-DANDROID_TOOLS_USE_BUNDLED_LIBUSB=OFF \
+	-DANDROID_TOOLS_ADB_ENABLE_MDNS=OFF \
+	-DProtobuf_PROTOC_EXECUTABLE=$(HOST_DIR)/bin/protoc
+
+# So o adb (o projeto tambem compila fastboot, mke2fs, f2fs... que o Lume nao usa)
+LUME_ADB_BUILD_OPTS = --target adb
+
+define LUME_ADB_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $$(find $(LUME_ADB_BUILDDIR) -name adb -type f -perm -u+x | head -n 1) $(TARGET_DIR)/usr/bin/adb
+endef
+
+$(eval $(cmake-package))

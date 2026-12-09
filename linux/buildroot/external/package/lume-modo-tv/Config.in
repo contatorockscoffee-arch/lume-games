@@ -1,0 +1,10 @@
+config BR2_PACKAGE_LUME_MODO_TV
+	bool "lume-modo-tv"
+	select BR2_PACKAGE_LIBCURL_CURL
+	help
+	  Modo TV do Bartop: so puxa o que nao pode ficar solto na
+	  defconfig. O programa curl (o script lume-tv baixa o Chrome com
+	  ele) entra por aqui, e nao como chave propria da defconfig,
+	  porque toda chave BR2_PACKAGE_LIBCURL* da defconfig entra na
+	  etiqueta dos emuladores prontos (linux/cores/pecas.sh) e faria
+	  todos eles serem compilados de novo.

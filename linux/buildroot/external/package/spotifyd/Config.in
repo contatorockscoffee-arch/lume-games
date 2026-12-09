@@ -1,0 +1,17 @@
+config BR2_PACKAGE_SPOTIFYD
+	bool "spotifyd"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_DBUS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_OPENSSL
+	help
+	  Receptor de Spotify Connect (o celular manda a musica para o
+	  aparelho). Saida de som pelo ALSA e controle MPRIS pelo D-Bus.
+	  Instala so /usr/bin/spotifyd e a regra do D-Bus
+	  (/etc/dbus-1/system.d/spotifyd.conf); quem liga e desliga e o
+	  script do Lume.
+
+	  https://github.com/Spotifyd/spotifyd

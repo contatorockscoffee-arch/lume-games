@@ -108,3 +108,46 @@ for k in BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88 BR2_PACKAGE_LINUX_FIRMWARE_RTL_88X
     BR2_PACKAGE_BLUEZ5_UTILS BR2_PACKAGE_BLUEZ5_UTILS_CLIENT BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_SIXAXIS; do
     setcfg "$k" y
 done
+# ---- Modo TV (Bartop como TV box) ----------------------------------------------------------------
+# O que sai da defconfig por padrão (BR2_PACKAGE_FFMPEG_FFMPEG vale y se não for dito): "não está ligado".
+unsetcfg() {
+    delcfg "$1"
+    printf '# %s is not set\n' "$1" >> "$OUT"
+}
+# Receptores e espelhamento (pacotes em linux/buildroot/external/package): spotifyd (Spotify Connect), uxplay (AirPlay do
+# iPhone), scrcpy (Android) e o adb moderno do scrcpy. O curl (BR2_PACKAGE_LIBCURL_CURL, o lume-tv baixa o Chrome com ele)
+# entra por BR2_PACKAGE_LUME_MODO_TV: toda chave BR2_PACKAGE_LIBCURL* na defconfig muda a etiqueta dos emuladores prontos
+# (linux/cores/pecas.sh) e todos seriam compilados de novo.
+for k in \
+    BR2_PACKAGE_SPOTIFYD BR2_PACKAGE_UXPLAY BR2_PACKAGE_SCRCPY BR2_PACKAGE_LUME_ADB BR2_PACKAGE_LUME_MODO_TV \
+    BR2_PACKAGE_DBUS BR2_PACKAGE_AVAHI BR2_PACKAGE_AVAHI_DAEMON BR2_PACKAGE_AVAHI_LIBDNSSD_COMPATIBILITY BR2_PACKAGE_LIBPLIST \
+    BR2_PACKAGE_LIBUSB BR2_PACKAGE_FFMPEG BR2_PACKAGE_FFMPEG_SWSCALE \
+    BR2_PACKAGE_GSTREAMER1 BR2_PACKAGE_GST1_PLUGINS_BASE \
+    BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP \
+    BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE \
+    BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND \
+    BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VOLUME \
+    BR2_PACKAGE_GST1_PLUGINS_GOOD BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS \
+    BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUTODETECT BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_LEVEL \
+    BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER \
+    BR2_PACKAGE_GST1_PLUGINS_BAD BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_KMS BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS \
+    BR2_PACKAGE_GST1_LIBAV
+do
+    setcfg "$k" y
+done
+# do ffmpeg só as bibliotecas (o scrcpy e o gst1-libav usam); o programa de linha de comando não vai na imagem
+unsetcfg BR2_PACKAGE_FFMPEG_FFMPEG
+# Navegador (Netflix etc.): o Google Chrome NÃO vai na imagem (não pode ser redistribuído), a pessoa baixa no aparelho.
+# A imagem leva o cage (compositor Wayland de quiosque), o wlroots e as bibliotecas que o .deb oficial pede: nss/nspr,
+# at-spi2, cups, libdrm, gbm, xkbcommon, as bibliotecas X (sem servidor X), pango/cairo/glib, expat, dbus, alsa,
+# fontconfig e fontes. O bsdtar (libarchive) abre o .deb (formato ar) e o xz abre o data.tar.xz de dentro dele.
+for k in \
+    BR2_PACKAGE_CAGE BR2_PACKAGE_WLROOTS BR2_PACKAGE_LIBNSS BR2_PACKAGE_LIBNSPR BR2_PACKAGE_AT_SPI2_CORE BR2_PACKAGE_CUPS \
+    BR2_PACKAGE_LIBXKBCOMMON BR2_PACKAGE_PANGO BR2_PACKAGE_CAIRO BR2_PACKAGE_LIBGLIB2 BR2_PACKAGE_EXPAT \
+    BR2_PACKAGE_FONTCONFIG BR2_PACKAGE_DEJAVU BR2_PACKAGE_LIBERATION \
+    BR2_PACKAGE_XORG7 BR2_PACKAGE_LIBXCB BR2_PACKAGE_XLIB_LIBX11 BR2_PACKAGE_XLIB_LIBXCOMPOSITE BR2_PACKAGE_XLIB_LIBXDAMAGE \
+    BR2_PACKAGE_XLIB_LIBXEXT BR2_PACKAGE_XLIB_LIBXFIXES BR2_PACKAGE_XLIB_LIBXRANDR \
+    BR2_PACKAGE_LIBARCHIVE BR2_PACKAGE_LIBARCHIVE_BSDTAR BR2_PACKAGE_XZ
+do
+    setcfg "$k" y
+done

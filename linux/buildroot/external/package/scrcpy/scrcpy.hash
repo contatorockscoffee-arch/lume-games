@@ -1,0 +1,4 @@
+# Locally computed (o scrcpy-server confere com o sha256 da pagina da versao v3.3.4)
+sha256  03b72d1f71ca7783cff2995ca7cd8c67b9b75038a3cc35e443a1913e951b49dd  scrcpy-3.3.4.tar.gz
+sha256  8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e  scrcpy-server-v3.3.4
+sha256  5e6597827749877cca06765747bf29ed9205ed5021c6aec1ad42373711bcda05  LICENSE
