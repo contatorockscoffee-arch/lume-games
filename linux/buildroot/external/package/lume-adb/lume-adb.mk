@@ -24,6 +24,12 @@ LUME_ADB_CONF_OPTS = \
 # So o adb (o projeto tambem compila fastboot, mke2fs, f2fs... que o Lume nao usa)
 # O CMake do Buildroot compila dentro da pasta do fonte por padrao e o vendor/mkbootimg bate com um nome gerado
 LUME_ADB_SUPPORTS_IN_SOURCE_BUILD = NO
+
+# O lz4.pc do Buildroot aponta para /usr/local/include (nao existe no sysroot) e o CMake recusa. So cria a pasta vazia.
+define LUME_ADB_MKDIR_LOCAL_INCLUDE
+	mkdir -p $(STAGING_DIR)/usr/local/include
+endef
+LUME_ADB_PRE_CONFIGURE_HOOKS += LUME_ADB_MKDIR_LOCAL_INCLUDE
 LUME_ADB_BUILD_OPTS = --target adb
 
 define LUME_ADB_INSTALL_TARGET_CMDS
