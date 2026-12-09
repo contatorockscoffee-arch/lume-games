@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Readable} from 'node:stream';
-import {pipeline} from 'node:stream/promises';
 import {criarCatalogo,rotasCatalogo} from './catalogo.js';
 import {criarContaCatalogo,rotasConta} from './conta-catalogo.js';
 import {criarLigacoes} from './ligacoes.js';
@@ -104,35 +102,17 @@ function archiveTarget(raw){
   const host=u.hostname.toLowerCase(); if(!(host==='archive.org'||host.endsWith('.archive.org')))return null;
   u.username='';u.password='';return u;
 }
-async function archiveProxy(req,res,db,url){
+// 2026-12-09: o relay /archive/proxy repassava cada byte baixado pelo Railway (315 GB de saída paga em
+// poucos dias). O servidor não repassa mais nenhum arquivo: o aparelho pede só os cookies da própria
+// sessão do Archive (/archive/cookie) e baixa direto do archive.org. O proxy responde 410 sem buscar nada.
+function archiveProxy(req,res){return json(res,410,{error:'Atualize o Lume: os downloads do Internet Archive agora vão direto do archive.org.'})}
+async function archiveCookie(req,res,db){
   const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão Lume inválida.'});
-  const target=archiveTarget(url.searchParams.get('u'));if(!target)return json(res,400,{error:'Destino Archive inválido.'});
-  const saved=await archiveRead(value.user.id);if(!saved)return json(res,409,{error:'Faça login no Internet Archive no Desktop antes de baixar no PS4.'});
-  let current=target;
-  // Se o PS4 desconectar (queda, pausa, troca de item), cancela o download no
-  // Archive na hora. Antes o servidor continuava puxando o arquivo inteiro.
-  const abort=new AbortController();
-  res.on('close',()=>{if(!res.writableFinished)abort.abort()});
-  for(let hop=0;hop<6;hop++){
-    // identity: o corpo chega exatamente como o Archive guarda, e o
-    // Content-Length/Content-Range repassados continuam corretos.
-    const headers={cookie:archiveCookieHeader(saved,current),'user-agent':'Lume Games Archive relay','accept':'*/*','accept-encoding':'identity'};
-    const range=req.headers.range;if(range)headers.range=range;
-    let upstream;
-    try{upstream=await fetch(current,{redirect:'manual',headers,signal:abort.signal})}
-    catch(e){if(abort.signal.aborted)return;console.error('[archive-proxy]',e?.cause?.code||e?.name||'erro de conexão');return json(res,502,{error:'O Internet Archive não respondeu. Tente de novo em instantes.'})}
-    if(upstream.status>=300&&upstream.status<400&&upstream.headers.get('location')){const next=new URL(upstream.headers.get('location'),current);if(!archiveTarget(next.href))return json(res,502,{error:'O redirecionamento saiu do Internet Archive.'});current=next;continue}
-    const allowed=['content-type','content-length','content-range','accept-ranges','etag','last-modified'];const out={};for(const h of allowed){const v=upstream.headers.get(h);if(v)out[h]=v}out['cache-control']='no-store';
-    res.writeHead(upstream.status,out);if(!upstream.body)return res.end();
-    // pipeline respeita o ritmo do PS4 (backpressure): só lê do Archive o que
-    // o console já consumiu. O laço anterior (res.write sem esperar 'drain')
-    // acumulava o arquivo na memória, encostava no limite de 24 GB do Railway
-    // e derrubava todos os downloads de uma vez.
-    try{await pipeline(Readable.fromWeb(upstream.body),res)}
-    catch(e){if(!abort.signal.aborted&&!res.destroyed)console.error('[archive-proxy]',e?.code||e?.name||'erro de stream');abort.abort()}
-    return;
-  }
-  return json(res,502,{error:'Redirecionamentos demais no Internet Archive.'});
+  let saved;try{saved=await archiveRead(value.user.id)}catch{return json(res,500,{error:'A sessão do Internet Archive guardada não pôde ser lida. Entre de novo no Desktop.'})}
+  if(!saved)return json(res,409,{error:'Faça login no Internet Archive no Desktop antes de baixar no PS4.'});
+  const cookie=archiveCookieHeader(saved,new URL('https://archive.org/'));
+  if(!cookie)return json(res,409,{error:'A sessão do Internet Archive venceu. Entre de novo no Desktop.'});
+  res.setHeader('cache-control','no-store');return json(res,200,{cookie});
 }
 
 // Limite simples por IP (protege login e pareamento de tentativa e erro).
@@ -426,7 +406,8 @@ const server=http.createServer(async(req,res)=>{try{
     catch(error){return json(res,error.status||502,{error:error.message||'Não foi possível autenticar no Internet Archive.'});}
   }
   // await: sem ele, um erro do relay escapa do catch do servidor e encerra o processo.
-  if(req.method==='GET'&&url.pathname==='/archive/proxy')return await archiveProxy(req,res,db,url);
+  if(req.method==='GET'&&url.pathname==='/archive/proxy')return archiveProxy(req,res);
+  if(req.method==='GET'&&url.pathname==='/archive/cookie')return await archiveCookie(req,res,db);
 
   // ----- aparelhos
   if(req.method==='GET'&&(url.pathname==='/vincular'||url.pathname==='/link'))return text(res,200,linkPage(url.searchParams.get('c')),'text/html; charset=utf-8');
