@@ -29,6 +29,7 @@
 #include "libretro.h"
 #include "lume_core.h"
 #include "lume_retro.h"
+#include "lume_nomes_consoles.h"
 #include "lume_png.h"
 #include "lume_imagem.h"
 #include "lume_ritmo.h"
@@ -313,14 +314,21 @@ static void baseName(const char* path, char* out, int n) { // sem pasta e sem ex
 // ------------------------------------------------------------------ fila de ROMs (listas de ROMs, main.cpp)
 void lume_retro_register(void) { registerSystems(); }
 // Console de um item da lista: pelo campo "console" (pasta, outro nome aceito, nome ou sigla do card) ou,
-// sem ele, pela extensão do arquivo, quando só um console usa essa extensão. -1 = não reconhecido.
+// sem ele, pela extensão do arquivo, quando só um console usa essa extensão. -1 = não reconhecido, -2 = sem o emulador.
 int lume_retro_sys_for(const char* console, const char* file) {
     registerSystems();
     if (console && *console) {
         int s = sysOfFolder(console); if (s >= 0 && !(SYSTEMS[s].flags & SF_NOGAME)) return s;
-        for (int k = 0; k < NSYS; k++) if (sysOn[k] && !(SYSTEMS[k].flags & SF_NOGAME) &&
-            (!strcasecmp(console, SYSTEMS[k].name) || !strcasecmp(console, SYSTEMS[k].label) || !strcasecmp(console, SYSTEMS[k].shortName))) return k;
-        return -1;
+        // nome por extenso, com ou sem o fabricante. -2 = console conhecido, mas este aparelho não tem o emulador
+        char limpo[96]; if (!lume_nome_limpo(console, limpo, sizeof limpo)) return -1;
+        const char* pasta = lume_console_por_extenso(limpo); int desligado = -1;
+        for (int k = 0; k < NSYS; k++) {
+            const SysDef& S = SYSTEMS[k]; if (S.flags & SF_NOGAME) continue;
+            if (!(pasta ? !strcmp(pasta, S.folder) : lume_nome_igual(limpo, S.folder) || lume_nome_na_lista(limpo, S.alias) || lume_nome_igual(limpo, S.name) || lume_nome_igual(limpo, S.label) || lume_nome_igual(limpo, S.shortName))) continue;
+            if (sysOn[k]) return k;
+            desligado = -2;
+        }
+        return desligado;
     }
     const char* e = file ? extOf(file) : "";
     static const char* AMBIG = "zip|7z|bin|rom|iso|img|cue|chd|m3u|dsk|tap|cas|exe|com|tzx|pce";

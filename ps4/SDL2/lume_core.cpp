@@ -374,7 +374,8 @@ static Col plColor(int p) {
     return rgba(255, 210, 70);
 }
 // rom = jogo da biblioteca (já está no PS4); romDl = item de lista de ROMs (vai para a fila de ROMs; file = nome a gravar).
-struct Game { const char *title, *genre, *players, *cover, *desc, *sourceUrl, *coverUrl, *titleId, *path, *file; char key[24]; int plat, sizeMB, sizeKB, year, sys; Img full, thumb, qs, qb; bool hasCover, rom, romDl, comp; };
+struct Game { const char *title, *genre, *players, *cover, *desc, *sourceUrl, *coverUrl, *titleId, *path, *file; char key[24]; int plat, sizeMB, sizeKB, year, sys; Img full, thumb, qs, qb; bool hasCover, rom, romDl, comp;
+    unsigned long long grupo; bool capaPropria, avulso; };   // grupo: juntado pela pessoa no Desktop; avulso: está na fila, mas saiu da lista
 static bool isNetGame(const Game& g) { return g.rom && g.path && g.path[0] == 'h' && g.path[1] == 't' && g.path[2] == 't' && g.path[3] == 'p'; }
 static void fmtGameSize(SB& o, const Game& g) { if ((g.rom || g.romDl) && g.sizeKB > 0 && g.sizeKB < 1024) o.i(g.sizeKB < 1 ? 1 : g.sizeKB).s(" KB"); else fmtSize(o, g.sizeMB); }
 static Game* games = 0; static int nGames = 0;
@@ -540,6 +541,7 @@ static const char* const PROFILE_HELP = "Cruz escolhe o seu avatar (o mesmo do L
 static int cloudGameOf(int row) { return (!LUME_CLEAN_BUILD && row == 4) ? 5 : row; }
 static int (*romResolver)(const char*, const char*) = 0;   // lume_set_rom_resolver (main.cpp -> lume_retro_sys_for)
 static int lastFeedSkipped = 0;                            // itens da última lista de ROMs sem console reconhecido
+static char contaAjuda[600] = "";   // Configurações > Conta: qual conta e como está a lista (lume_conta_ajuda)
 static bool pairOn = false; static char pairCode[16] = "", pairUrl[200] = "", pairStatus[200] = "";
 static u8 pairQr[177 * 177]; static int pairQrN = 0;
 // Convite "entre ou crie sua conta Lume" (lume_account_prompt). acctBtn: 0 entrar/criar, 1 agora não.
@@ -951,7 +953,7 @@ static unsigned long long gameCode(const Game& g) {
 static bool codeGroupEligible(int i) {
     if (i < 0 || i >= nGames) return false;
     const Game& g = games[i];
-    if (g.rom || g.plat == PL_HB || g.plat == PL_EMU || g.plat >= PL_RETRO0) return false;   // backups da biblioteca e homebrew ficam como estão
+    if (g.rom || g.avulso || g.plat == PL_HB || g.plat == PL_EMU || g.plat >= PL_RETRO0) return false;   // backups da biblioteca e homebrew ficam como estão
     return true;
 }
 // Ordem das opções dentro do card: jogo base, tipo não confirmado, patch, DLC, demo.
@@ -1054,7 +1056,12 @@ static void ensureFastGroups() {
     for (int k = 1; k < m; k++) if (groupKeyTmp[groupOrd[k]] == groupKeyTmp[groupOrd[k - 1]]) ufJoin(groupOrd[k], groupOrd[k - 1]);
     // 1b) ROM das listas: mesmo nome + mesmo console
     m = 0;
-    for (int i = 0; i < n; i++) if (games[i].romDl && (groupKeyTmp[i] = romNameKey(games[i])) != 0) groupOrd[m++] = i;
+    for (int i = 0; i < n; i++) if (games[i].romDl && !games[i].avulso && (groupKeyTmp[i] = romNameKey(games[i])) != 0) groupOrd[m++] = i;
+    qsort(groupOrd, m, sizeof(int), cmpCodeIdx);
+    for (int k = 1; k < m; k++) if (groupKeyTmp[groupOrd[k]] == groupKeyTmp[groupOrd[k - 1]]) ufJoin(groupOrd[k], groupOrd[k - 1]);
+    // 1c) juntados pela pessoa no Desktop (campo "group"), mesmo com nomes ou códigos diferentes
+    m = 0;
+    for (int i = 0; i < n; i++) if (!games[i].rom && !games[i].avulso && games[i].grupo) { groupKeyTmp[i] = games[i].grupo ^ (games[i].romDl ? 1ull << 62 : 0) ^ (games[i].comp ? 1ull << 63 : 0); groupOrd[m++] = i; }
     qsort(groupOrd, m, sizeof(int), cmpCodeIdx);
     for (int k = 1; k < m; k++) if (groupKeyTmp[groupOrd[k]] == groupKeyTmp[groupOrd[k - 1]]) ufJoin(groupOrd[k], groupOrd[k - 1]);
     // 2) regra antiga do Fast, só para quem NÃO tem código (variantes regionais pelo nome)
@@ -1127,9 +1134,9 @@ static bool ownedItem(int i) {
 static bool inTab(int i) {
     if (tab == TAB_LIB) return games[i].rom;
     // PS4: ROMs é a biblioteca já baixada; o catálogo de ROMs continua na Loja. Bartop: esta aba é a Loja.
-    if (tab == TAB_ROMS) return LOJA_ROMS ? games[i].romDl : games[i].rom;
+    if (tab == TAB_ROMS) return LOJA_ROMS ? games[i].romDl && !games[i].avulso : games[i].rom;
     if (tab == TAB_CONTENT) return !games[i].rom && ownedItem(i);   // Games: só o que você já baixou (ROMs ficam em ROMs)
-    return !games[i].rom; // Início: catálogo para baixar
+    return !games[i].rom && !games[i].avulso; // Início: catálogo para baixar
 }
 // Loja: seletor de console, separado dos chips de tipo (Todos, ROMs, PKG, Homebrew, Emuladores). Os dois
 // filtros se somam. consF[0] = todos os consoles; os outros são plataformas (PS4, PS1, Super Nintendo...),
@@ -2076,7 +2083,7 @@ static void drawSettings() {
         y += passo;
     }
     if (zone == Z_LIST) {
-        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : setSel - NSET - 1 == NCLOUD ? "Cruz procura e conecta um controle de PS4, PS5 ou outro Bluetooth. Depois, basta apertar PS para ele conectar." : setSel - NSET - 1 > NCLOUD + 1 ? "Cruz pergunta se é para reiniciar ou desligar o Bartop. Use antes de tirar da tomada, para não perder nada." : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
+        const char* aj = setSel < NSET ? SETTINGS[setSel].help : setSel == NSET ? PROFILE_HELP : setSel == NSET + 1 && contaAjuda[0] ? contaAjuda : setSel - NSET - 1 < NCLOUD ? CLOUD_HELP[setSel - NSET - 1] : setSel - NSET - 1 == NCLOUD ? "Cruz procura e conecta um controle de PS4, PS5 ou outro Bluetooth. Depois, basta apertar PS para ele conectar." : setSel - NSET - 1 > NCLOUD + 1 ? "Cruz pergunta se é para reiniciar ou desligar o Bartop. Use antes de tirar da tomada, para não perder nada." : "Cruz mostra as redes Wi-Fi em volta. Escolha a sua e digite a senha: o Bartop conecta sozinho nas próximas vezes.";
         if (estreita()) wrapText(LF_R15, M + 4, y + 2, aj, C_SOFT, w, 21, 2, true); else drawTextFit(LF_R15, M + 4, y + 2, aj, C_SOFT, w);
     }
     y += estreita() ? 52 : 28;
@@ -3088,9 +3095,9 @@ static long long jnum(JP& j) { // número ou string numérica
 }
 
 // console/file: listas de ROMs ("console" no item ou no topo do arquivo; "system"/"platform" também valem).
-struct FeedItem { char *url, *name, *titleId, *region, *version, *release, *minFw, *cover, *console, *file, *contentType; long long size; };
+struct FeedItem { char *url, *name, *titleId, *region, *version, *release, *minFw, *cover, *console, *file, *contentType, *grupo, *capaPropria; long long size; };
 typedef void (*FeedVisitor)(FeedItem& it, void* ctx);
-static void feedFree(FeedItem& it) { char* f[11] = {it.url, it.name, it.titleId, it.region, it.version, it.release, it.minFw, it.cover, it.console, it.file, it.contentType}; for (int i = 0; i < 11; i++) if (f[i]) lume_free(f[i]); }
+static void feedFree(FeedItem& it) { char* f[13] = {it.grupo, it.capaPropria, it.url, it.name, it.titleId, it.region, it.version, it.release, it.minFw, it.cover, it.console, it.file, it.contentType}; for (int i = 0; i < 13; i++) if (f[i]) lume_free(f[i]); }
 struct JP;
 static void parseFeedData(JP& j, FeedVisitor visit, void* ctx, const char* listConsole);
 static char* sdupN(const char* s) { if (!s) return 0; int n = 0; while (s[n]) n++; char* d = (char*)lume_alloc(n + 1); mcpy(d, s, n + 1); return d; }
@@ -3199,6 +3206,7 @@ static void parseFeedData(JP& j, FeedVisitor visit, void* ctx, const char* listC
                             if (streq(f, "name")) dst = &it.name; else if (streq(f, "title_id")) dst = &it.titleId; else if (streq(f, "region")) dst = &it.region;
                             else if (streq(f, "version")) dst = &it.version; else if (streq(f, "release")) dst = &it.release; else if (streq(f, "min_fw")) dst = &it.minFw;
                             else if (streq(f, "cover_url")) dst = &it.cover;
+                            else if (streq(f, "group")) dst = &it.grupo; else if (streq(f, "cover_own")) dst = &it.capaPropria;
                             else if (streq(f, "console") || streq(f, "system") || streq(f, "platform")) dst = &it.console;
                             else if (streq(f, "file")) dst = &it.file;
                             else if (streq(f, "contentType") || streq(f, "content_type") || streq(f, "package_type")) dst = &it.contentType;
@@ -3253,6 +3261,28 @@ static int yearOf(const char* s) { // "08-01-2025" ou "2025-01-08"
 }
 
 struct FeedAdd { int kind, added, skipped; };
+// Textos do catálogo em blocos: trocar a lista solta tudo de uma vez. Os da lista anterior duram até a troca seguinte, porque
+// uma thread de download pode estar usando um nome.
+struct TextoBloco { TextoBloco* prox; int usado, cap; };
+static TextoBloco *textos = 0, *textosAntes = 0;
+static char* catDup(const char* s) {
+    if (!s) s = "";
+    int n = slen(s) + 1;
+    if (!textos || textos->cap - textos->usado < n) {
+        int cap = n > 262144 ? n : 262144;
+        TextoBloco* b = (TextoBloco*)lume_alloc(sizeof(TextoBloco) + (size_t)cap); if (!b) return (char*)"";
+        b->prox = textos; b->usado = 0; b->cap = cap; textos = b;
+    }
+    char* d = (char*)(textos + 1) + textos->usado; textos->usado += n; mcpy(d, s, n); return d;
+}
+static int pulados[LUME_PULADO_N];   // itens da lista que este aparelho não mostra, por motivo (desde lume_begin_catalog)
+static void pula(FeedAdd& ctx, int motivo) { ctx.skipped++; pulados[motivo]++; }
+static void extras(Game& g, const FeedItem& it) {
+    g.avulso = false; g.capaPropria = it.capaPropria && it.capaPropria[0] == '1'; g.grupo = 0;
+    if (!it.grupo || !*it.grupo) return;
+    unsigned long long h = 14695981039346656037ull; for (const char* p = it.grupo; *p; p++) { h ^= (u8)*p; h *= 1099511628211ull; }
+    g.grupo = (h >> 2) | 1;
+}
 // Nome do arquivo a gravar: campo "file" ou o fim da URL (sem ?query, com %XX decodificado). Só caracteres
 // seguros (nada de / \ : * ? " < > |), no máximo 150 bytes. "" = não deu.
 static void romFileName(const char* url, const char* file, char* out, int n) {
@@ -3278,19 +3308,21 @@ static int sysByName(const char* c) {
 static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
     char fn[160]; romFileName(it.url, it.file, fn, sizeof fn);
     int sys = !fn[0] ? -1 : (romResolver ? romResolver(it.console ? it.console : "", fn) : sysByName(it.console));
-    if (sys < 0 || sys >= nSys || !SYS_CORE[sys]) { ctx.skipped++; return; }
+    if (!fn[0]) { pula(ctx, LUME_PULADO_ARQUIVO); return; }
+    if (sys == -1 || sys >= nSys) { pula(ctx, LUME_PULADO_CONSOLE); return; }
+    if (sys < 0 || !SYS_CORE[sys]) { pula(ctx, LUME_PULADO_EMULADOR); return; }   // conhecido, mas este aparelho não tem o emulador
     Game& g = games[nGames];
-    g.title = sdup(it.name); g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = sdup(fn); g.comp = false;
+    g.title = catDup(it.name); g.plat = SYS_PL[sys]; g.sys = sys; g.rom = false; g.romDl = true; g.file = catDup(fn); g.comp = false;
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; g.sizeKB = it.size > 0 ? (int)((it.size + 1023) / 1024) : 0;
     g.year = yearOf(it.release); g.genre = "ROM";
     SB t; t.clear(); const char* d = 0; for (const char* p = fn; *p; p++) if (*p == '.') d = p;
-    t.s("Arquivo ").s(d ? d : "sem extensão"); g.players = sdup(t.b);
+    t.s("Arquivo ").s(d ? d : "sem extensão"); g.players = catDup(t.b);
     t.clear(); t.s("ROM de ").s(PL_NAME[g.plat]).s("  \xE2\x80\xA2  vai para /data/lume/roms/").s(SYS_FOLDER[sys]).s("  \xE2\x80\xA2  ").s(fn);
     if (it.region && *it.region) t.s("  \xE2\x80\xA2  ").s(it.region);
-    g.desc = sdup(t.b);
-    g.sourceUrl = sdup(it.url); g.titleId = ""; g.path = "";
+    g.desc = catDup(t.b);
+    g.sourceUrl = catDup(it.url); g.titleId = ""; g.path = "";
     gameSource[nGames] = (unsigned char)sourceOfUrl(it.url);
-    g.coverUrl = sdup(it.cover ? it.cover : "");
+    g.coverUrl = catDup(it.cover ? it.cover : "");
     if (it.cover && *it.cover) coverKey(it.cover, g.key); else g.key[0] = 0;
 #ifdef LUME_LINUX
     // Sem capa na lista: ganha uma chave pelo console e arquivo, e a capa vem do pacote ou do libretro-thumbnails (main.cpp)
@@ -3298,34 +3330,35 @@ static void feedAddRom(FeedItem& it, FeedAdd& ctx) {
 #endif
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false;
+    extras(g, it);
     nGames++; ctx.added++;
 }
 static void feedAddVisitor(FeedItem& it, void* c) {
-    FeedAdd& ctx = *(FeedAdd*)c; if (nGames >= GAME_CAP - LIB_RESERVE) { ctx.skipped++; return; }
+    FeedAdd& ctx = *(FeedAdd*)c; if (nGames >= GAME_CAP - LIB_RESERVE) { pula(ctx, LUME_PULADO_LIMITE); return; }
     if (ctx.kind == LUME_FEED_ROMS) { feedAddRom(it, ctx); return; }
     Game& g = games[nGames];
     g.romDl = false; g.file = ""; g.comp = ctx.kind == LUME_FEED_COMP;
-    g.title = sdup(it.name);
+    g.title = catDup(it.name);
     if (ctx.kind == LUME_FEED_PS1) g.plat = PL_PS1;
     else if (ctx.kind == LUME_FEED_PS2) g.plat = PL_PS2;
     else if (ctx.kind == LUME_FEED_PSP) g.plat = PL_PSP;
     else if (ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH || ctx.kind == LUME_FEED_COMP) g.plat = PL_PS4;
     else if (ctx.kind == LUME_FEED_THEMES) g.plat = PL_HB;
     else g.plat = (ctx.kind == LUME_FEED_EMULATORS || looksLikeEmulator(it.name)) ? PL_EMU : PL_HB;
-    if (g.comp && it.file && *it.file) g.file = sdup(it.file);   // nome do .zip/.7z a gravar
+    if (g.comp && it.file && *it.file) g.file = catDup(it.file);   // nome do .zip/.7z a gravar
     g.genre = ctx.kind == LUME_FEED_COMP ? "Compactado" : ctx.kind == LUME_FEED_THEMES ? "Tema" : ((ctx.kind == LUME_FEED_GAMES || ctx.kind == LUME_FEED_PS4 || ctx.kind == LUME_FEED_FAST || ctx.kind == LUME_FEED_DLC || ctx.kind == LUME_FEED_PATCH) ? packageLabel(ctx.kind, it) : (g.plat == PL_EMU ? "Emulador" : (g.plat == PL_HB ? "Homebrew" : "Jogo")));
     g.sizeMB = it.size > 0 ? (int)((it.size + 524288) / 1048576) : 0; if (it.size > 0 && g.sizeMB < 1) g.sizeMB = 1;
     g.year = yearOf(it.release);
     SB t; t.clear(); if (it.version && *it.version) t.s("Versão ").s(it.version); else t.s("Versão única");
-    g.players = sdup(t.b);
+    g.players = catDup(t.b);
     t.clear(); t.s(g.plat == PL_EMU ? "Emulador" : (g.plat == PL_HB ? "Homebrew" : PL_NAME[g.plat]));
     if (it.titleId && *it.titleId) t.s("  \xE2\x80\xA2  ").s(it.titleId);
     if (it.region && *it.region) t.s("  \xE2\x80\xA2  ").s(it.region);
     if (it.minFw && *it.minFw) t.s("  \xE2\x80\xA2  firmware ").s(it.minFw);
-    g.desc = sdup(t.b);
-    g.sourceUrl = sdup(it.url);
+    g.desc = catDup(t.b);
+    g.sourceUrl = catDup(it.url);
     gameSource[nGames] = ctx.kind == LUME_FEED_FAST ? 2 : (unsigned char)sourceOfUrl(it.url);
-    g.titleId = sdup(it.titleId ? it.titleId : "");
+    g.titleId = catDup(it.titleId ? it.titleId : "");
     // A lista Fast/PSN normalmente não traz cover_url. Reaproveite a capa já
     // conhecida do mesmo Title ID na lista Archive/FPKGi, sem baixar outra
     // imagem nem duplicar cache. O feed Archive vem antes do fast-pkgs.
@@ -3339,10 +3372,11 @@ static void feedAddVisitor(FeedItem& it, void* c) {
         }
         if (!inheritedCover || !*inheritedCover) { fastCoverUrl(it.titleId, fastCover, sizeof fastCover); if (fastCover[0]) inheritedCover = fastCover; }
     }
-    g.coverUrl = sdup(inheritedCover ? inheritedCover : "");
+    g.coverUrl = catDup(inheritedCover ? inheritedCover : "");
     if (inheritedCover && *inheritedCover) coverKey(inheritedCover, g.key); else g.key[0] = 0;
     g.cover = g.key;
     g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = false; g.rom = false; g.path = ""; g.sys = -1; g.sizeKB = g.sizeMB * 1024;
+    extras(g, it);
     nGames++; ctx.added++;
 }
 
@@ -3597,6 +3631,10 @@ void lume_key_for_url(const char* url, char out[24]) { coverKey(url, out); }
 
 void lume_begin_catalog(void) {
     if (!games) games = (Game*)lume_alloc(sizeof(Game) * GAME_CAP);
+    if (nGames) { lume_remove_roms(); lume_release_covers(); nVis = 0; }   // troca da lista com o app aberto
+    for (TextoBloco* b = textosAntes; b;) { TextoBloco* p = b->prox; lume_free(b); b = p; }
+    textosAntes = textos; textos = 0;
+    for (int i = 0; i < LUME_PULADO_N; i++) pulados[i] = 0;
     nGames = 0; nQueue = 0; nAct = 0; actMenu = false; filterSel = 0; sel = 0; scrollRow = 0;
     catGen++; romGen++; queueGen++;
     focusFor = sideFor = modalFor = -1; for (int k = 0; k < 8; k++) homeFor[k] = -1;
@@ -3749,6 +3787,20 @@ int lume_add_rom(int sys, const char* title, const char* path, int sizeKB, const
     romGen++;
     // sem isto, os detalhes deste jogo abriam os do primeiro item do catálogo (os grupos só são refeitos com o catálogo)
     groupRep[nGames] = nGames; groupNext[nGames] = -1; groupCount[nGames] = 1;
+    g.grupo = 0; g.capaPropria = g.avulso = false;
+    return nGames++;
+}
+// Item da fila de downloads que não está na lista atual (lista nova, outra conta): continua na fila, sem aparecer na Loja.
+int lume_add_avulso(const char* url, const char* title, const char* titleId, int sys, const char* file) {
+    if (!games) lume_begin_catalog();
+    if (nGames >= GAME_CAP - LIB_RESERVE + 256 || nGames >= GAME_CAP || (nGames && games[nGames - 1].rom)) return -1;
+    Game& g = games[nGames]; bool r = sys >= 0 && sys < nSys;
+    g.title = catDup(title && *title ? title : "Download"); g.genre = r ? "ROM" : "Tipo não confirmado"; g.players = ""; g.desc = "Este item saiu da lista. O que você baixou continua guardado.";
+    g.sourceUrl = catDup(url); g.titleId = catDup(titleId); g.path = ""; g.file = catDup(file); g.coverUrl = ""; g.key[0] = 0; g.cover = g.key;
+    g.plat = r ? SYS_PL[sys] : PL_PS4; g.sys = r ? sys : -1; g.sizeMB = g.sizeKB = g.year = 0;
+    g.full.px = 0; g.thumb.px = 0; g.qs.px = 0; g.qb.px = 0; g.hasCover = g.rom = g.comp = false; g.romDl = r;
+    g.grupo = 0; g.capaPropria = false; g.avulso = true; gameSource[nGames] = 0;
+    groupRep[nGames] = nGames; groupNext[nGames] = -1; groupCount[nGames] = 1; catGen++;
     return nGames++;
 }
 // Atualizar biblioteca: os jogos (ROMs) ficam sempre no fim da lista, depois do catálogo de homebrew;
@@ -3811,9 +3863,27 @@ const char* lume_game_file(int i) { return (i >= 0 && i < nGames && games[i].fil
 int lume_game_is_comp(int i) { return (i >= 0 && i < nGames && games[i].comp) ? 1 : 0; }
 void lume_set_rom_resolver(int (*fn)(const char*, const char*)) { romResolver = fn; }
 int lume_feed_skipped(void) { return lastFeedSkipped; }
+int lume_feed_pulados(int motivo) { return motivo >= 0 && motivo < LUME_PULADO_N ? pulados[motivo] : 0; }
+const char* lume_game_capa_console(int i) { int p = i >= 0 && i < nGames ? games[i].plat : -1; return p == PL_PS1 ? "ps1" : p == PL_PS2 ? "ps2" : p == PL_PSP ? "psp" : ""; }
+int lume_cover_own(int i) { return i >= 0 && i < nGames && games[i].capaPropria ? 1 : 0; }
+// Nenhuma janela, menu ou teclado aberto: trocar a lista agora não atrapalha.
+int lume_pode_recarregar(void) {
+#ifdef LUME_LINUX
+    if (wifiOn || ctlOn || enOn || remOn) return 0;
+#endif
+    return !(kbOn || modal || actMenu || acctOn || updOn || pairOn || avOn);
+}
+int lume_selecionado(void) { return isGridTab(tab) && zone == Z_GRID && sel >= 0 && sel < nVis ? vis[sel] : -1; }
+// Depois de trocar a lista: volta ao mesmo jogo, se ele continua nela.
+void lume_selecionar(int g) {
+    if (g < 0 || g >= nGames || !isGridTab(tab)) return;
+    ensureFastGroups();
+    for (int k = 0; k < nVis; k++) if (groupRep[vis[k]] == groupRep[g]) { sel = k; zone = Z_GRID; ensureVisible(); dirty = true; return; }
+}
 const char* lume_game_path(int i) { return (i >= 0 && i < nGames && games[i].path) ? games[i].path : ""; }
 static void copyTxt(char* d, int n, const char* s) { int k = 0; if (s) while (s[k] && k < n - 1) { d[k] = s[k]; k++; } d[k] = 0; }
 static bool sameTxt(const char* a, const char* b) { if (!b) b = ""; while (*a && *a == *b) { a++; b++; } return *a == *b; }
+void lume_conta_ajuda(const char* text) { if (sameTxt(contaAjuda, text)) return; copyTxt(contaAjuda, sizeof contaAjuda, text); if (tab == TAB_SETTINGS) dirty = true; }
 void lume_cloud_info(const char* account, const char* sync) {
     if (sameTxt(cloudVal[0], account) && sameTxt(cloudVal[1], sync)) return;
     copyTxt(cloudVal[0], 160, account); copyTxt(cloudVal[1], 160, sync); if (tab == TAB_SETTINGS) dirty = true;

@@ -25,7 +25,7 @@ int      lume_retro_scan_system(int sys);
 // Fila de ROMs (listas de ROMs): registra os consoles cedo (antes de ler as listas) e descobre o console de
 // cada item. sys_for: console = pasta, outro nome aceito, nome ou sigla; sem ele, pela extensão do arquivo.
 void        lume_retro_register(void);
-int         lume_retro_sys_for(const char* console, const char* file);   // -1 = não reconhecido
+int         lume_retro_sys_for(const char* console, const char* file);   // -1 = não reconhecido, -2 = sem o emulador aqui
 const char* lume_retro_sys_folder(int sys);                              // "snes" -> /data/lume/roms/snes
 int         lume_retro_sys_accepts(int sys, const char* file);           // 1 = o emulador abre o arquivo como está
 void        lume_retro_capa(int sys, const char* file, const char* title, char* url, int n);   // capa de um item da Loja ("" = não há)

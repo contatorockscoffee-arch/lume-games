@@ -22,7 +22,9 @@
 #include "lume_cloud.h"
 #include "qrcodegen.h"
 
+#ifndef CLOUD_CFG   // os testes usam outra pasta
 #define CLOUD_CFG     "/data/lume-retro/nuvem.txt"         // servidor=, token=, email=
+#endif
 #define CLOUD_STATE   "/data/lume-retro/nuvem-estado.tsv"  // caminho \t sha sincronizado \t tamanho \t mtime \t sha local
 #define CLOUD_DEFAULT "https://lume-api-production-1838468f.up.railway.app"
 #define SAVES_DIR     "/data/lume/saves"
@@ -318,7 +320,11 @@ static uint8_t pairQr[177 * 177]; static int pairQrN = 0;
 static int pairThread(void*) {
     char why[200] = "";
     if (netInit && !netInit()) { snprintf(pairMsg, sizeof pairMsg, "A rede do PS4 não iniciou"); pairSt = -1; pairRunning = 0; return 0; }
+#ifdef LUME_LINUX
+    const char* req = "{\"name\":\"Bartop\"}";
+#else
     const char* req = "{\"name\":\"PS4\"}";
+#endif
     Mem m; int s = call("POST", "/device/start", req, strlen(req), "application/json", nullptr, m, why, sizeof why, false);
     if (s != 200 || !m.buf || !jsonStr((char*)m.buf, "code", pairCode, sizeof pairCode) || !jsonStr((char*)m.buf, "pollId", pairPoll, sizeof pairPoll)) {
         snprintf(pairMsg, sizeof pairMsg, "Não deu para falar com a nuvem (%s)", why[0] ? why : "tente de novo"); free(m.buf); pairSt = -1; pairRunning = 0; return 0;
@@ -446,6 +452,35 @@ int lume_cloud_export_usb(char* msg, int n) {
     snprintf(msg, n, "%d arquivo%s copiado%s para %s", c, c == 1 ? "" : "s", c == 1 ? "" : "s", dst + 5);
     printf("[nuvem] backup no pendrive: %d arquivos em %s\n", c, dst);
     return c;
+}
+
+// ------------------------------------------------------------------ lista da conta e capas (lume_lista.h)
+int lume_cloud_conta(char* out, int n) {   // o id da conta vem dentro da sessão: funciona sem internet
+    out[0] = 0; if (!mtx) return 0;
+    char t[1024]; SDL_LockMutex(mtx); snprintf(t, sizeof t, "%s", tok); SDL_UnlockMutex(mtx);
+    char j[800]; int k = 0; unsigned v = 0; int bits = 0;
+    for (const char* p = t; *p && *p != '.' && k < (int)sizeof j - 1; p++) {
+        int c = *p >= 'A' && *p <= 'Z' ? *p - 'A' : *p >= 'a' && *p <= 'z' ? *p - 'a' + 26 : *p >= '0' && *p <= '9' ? *p - '0' + 52 : *p == '-' || *p == '+' ? 62 : *p == '_' || *p == '/' ? 63 : -1;
+        if (c < 0) break;
+        v = v << 6 | (unsigned)c; bits += 6; if (bits >= 8) { bits -= 8; j[k++] = (char)(v >> bits & 255); }
+    }
+    j[k] = 0; return jsonStr(j, "sub", out, n) && out[0];
+}
+struct Fluxo { int timeoutMs; int (*recebe)(void*, const unsigned char*, size_t); void* u; };   // timeoutMs PRIMEIRO (ver main.cpp)
+static int fluxoD(void* u, const unsigned char* b, size_t n) { Fluxo& f = *(Fluxo*)u; return f.recebe(f.u, b, n); }
+int lume_cloud_baixar(const char* caminho, int comConta, const char* etag, int (*recebe)(void*, const unsigned char*, size_t), void* ru, char* why, int wl) {
+    char w[200]; if (!why) { why = w; wl = sizeof w; } why[0] = 0;
+    if (!baseOk || (netInit && !netInit())) return -1;
+    char url[1600], hdr[1400]; int k = 0; hdr[0] = 0;
+    if (caminho[0] != '/') return -1;   // só o servidor da conta: a sessão nunca vai para outro endereço
+    snprintf(url, sizeof url, "%s%s", server, caminho);
+    if (comConta) {
+        SDL_LockMutex(mtx); bool tem = tok[0] != 0; if (tem) k += snprintf(hdr, sizeof hdr, "Authorization: Bearer %s\r\n", tok); SDL_UnlockMutex(mtx);
+        if (!tem) return 401;
+    }
+    if (etag && *etag) snprintf(hdr + k, sizeof hdr - k, "If-None-Match: %s\r\n", etag);
+    Fluxo f = {9000, recebe, ru}; LumeNet n = base; n.user = &f; n.onHeaders = nullptr; n.onData = fluxoD; n.extraHeaders = hdr;
+    return lume_https_request("GET", url, &n, nullptr, 0, nullptr, why, wl);   // corpo cortado no meio volta < 0
 }
 
 // ------------------------------------------------------------------ pedido genérico (Comunidade)

@@ -1,37 +1,14 @@
-// Bartop: o pacote de capas (release "capas") é baixado pela internet e trocado quando sai um novo. No PS4 ele vem no PKG.
+// Capas no PS4 e no Bartop: de qual pacote sai a capa, qual arquivo guardado serve para o jogo e quando tentar de novo a que falhou.
 // Sem SDL e sem rede, para testar sozinho (linux/tests/capas).
 #pragma once
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "lume_capas.h"
 
-// Assinatura do capas.pak na resposta da API do GitHub ("digest" do arquivo). 0 = não achou.
-static inline int lume_capas_digest(const char* json, char* out, int cap) {
-    out[0] = 0;
-    const char* a = json ? strstr(json, "capas.pak\"") : 0; if (!a) return 0;
-    const char* d = strstr(a, "\"digest\""), *outro = strstr(a, "\"name\"");
-    if (!d || (outro && outro < d)) return 0;
-    d += 8; while (*d == ' ' || *d == ':') d++;
-    if (*d++ != '"') return 0;
-    int n = 0; while (d[n] && d[n] != '"' && n < cap - 1) { out[n] = d[n]; n++; }
-    out[n] = 0;
-    return n > 10 && d[n] == '"';
-}
-
-// Pacote inteiro? Confere o cabeçalho e se todas as capas cabem no arquivo (download cortado não passa).
-static inline int lume_capas_inteiro(const uint8_t* p, long long len) {
-    if (!p || len < 16) return 0;
-    int n = lume_capas_header(p); if (n <= 0 || 16 + (long long)n * 16 > len) return 0;
-    for (int i = 0; i < n; i++) {
-        const uint8_t* e = p + 16 + (size_t)i * 16 + 8;
-        uint32_t off = e[0] | e[1] << 8 | e[2] << 16 | (uint32_t)e[3] << 24, tam = e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24;
-        if ((long long)off + tam > len) return 0;
-    }
-    return 1;
-}
-
 // Pacotes em ordem de preferência: no Bartop, o banco de capas do desktop do dono (capas-dono.pak, copiado do PC) vem antes
-// do pacote da internet, como no desktop. Em cada um vale a chave do título, a do arquivo e a do endereço da capa. Devolve o pacote, ou -1.
+// do pacote que vem no app. Em cada um vale a chave do título, a do arquivo e a do endereço da capa. Devolve o pacote, ou -1.
 typedef struct { const char* arquivo; uint8_t* tab; uint32_t n; } LumeCapasPacote;
 static inline int lume_capas_escolhe(const LumeCapasPacote* p, int np, const uint64_t chaves[3], uint32_t* off, uint32_t* tam) {
     for (int i = 0; i < np; i++)
@@ -40,10 +17,57 @@ static inline int lume_capas_escolhe(const LumeCapasPacote* p, int np, const uin
     return -1;
 }
 
-// Capa que falhou (não existe, ou a internet caiu): só tenta de novo depois de 10 minutos. Antes era a cada 4 segundos.
-#define LUME_CAPA_ESPERA (10u * 60u * 1000u)
-typedef struct { uint32_t url[4096], quando[4096]; } LumeCapaFalhas;
-static inline void lume_capa_falhou(LumeCapaFalhas* f, uint32_t url, uint32_t agora) { f->url[url & 4095] = url; f->quando[url & 4095] = agora | 1; }
-static inline int lume_capa_espera(const LumeCapaFalhas* f, uint32_t url, uint32_t agora) {
-    return f->quando[url & 4095] && f->url[url & 4095] == url && agora - f->quando[url & 4095] + 1 < LUME_CAPA_ESPERA;
+// Registro em disco que só cresce: cada anotação vai para o fim do arquivo e a última de cada id vale. T começa com "uint64_t id".
+template <class T> struct LumeRegistro {
+    char arq[300]; T* v; int n, cap; int* idx; int nIdx;
+    int acha(uint64_t id) const { if (!idx) return -1; for (uint32_t m = (uint32_t)nIdx - 1, p = (uint32_t)(id ^ id >> 32) & m;; p = (p + 1) & m) { if (!idx[p]) return -1; if (v[idx[p] - 1].id == id) return idx[p] - 1; } }
+    bool poe(const T& r) {
+        int i = acha(r.id); if (i >= 0) { v[i] = r; return true; }
+        if (n == cap) { int c = cap ? cap * 2 : 256; T* nv = (T*)realloc(v, sizeof(T) * (size_t)c); if (!nv) return false; v = nv; cap = c; }
+        if ((n + 1) * 2 > nIdx) {
+            int c = nIdx ? nIdx * 2 : 1024; int* ni = (int*)calloc((size_t)c, sizeof(int)); if (!ni) return false;
+            free(idx); idx = ni; nIdx = c; for (int k = 0; k < n; k++) liga(k);
+        }
+        v[n++] = r; liga(n - 1); return true;
+    }
+    void liga(int k) { uint32_t m = (uint32_t)nIdx - 1, p = (uint32_t)(v[k].id ^ v[k].id >> 32) & m; while (idx[p]) p = (p + 1) & m; idx[p] = k + 1; }
+    void abre(const char* arquivo) {
+        memset(this, 0, sizeof *this); snprintf(arq, sizeof arq, "%s", arquivo);
+        FILE* f = fopen(arq, "rb"); if (!f) return;
+        int lidos = 0; T r; size_t k; while ((k = fread(&r, 1, sizeof r, f)) == sizeof r) { poe(r); lidos++; }
+        fclose(f);
+        if (k || lidos > n * 2 + 64) {   // anotação cortada no fim, ou muita repetição: regrava enxuto
+            char t[320]; snprintf(t, sizeof t, "%s.tmp", arq); f = fopen(t, "wb"); if (!f) return;
+            bool ok = fwrite(v, sizeof(T), (size_t)n, f) == (size_t)n; ok = fclose(f) == 0 && ok;
+            if (!ok) { remove(t); return; }
+            if (rename(t, arq) != 0) { remove(arq); rename(t, arq); }
+        }
+    }
+    void anota(const T& r, bool guardar) { if (poe(r) && guardar) { FILE* f = fopen(arq, "ab"); if (f) { fwrite(&r, sizeof r, 1, f); fclose(f); } } }
+};
+
+// A capa que falhou espera cada vez mais, e a espera continua valendo depois de fechar o app. id = resumo do endereço.
+struct LumeCapaFalha { uint64_t id; int64_t ate; int32_t vezes, codigo; };
+#define LUME_CAPA_INVALIDA 415   // respondeu, mas não é imagem que o aparelho abre
+static inline int64_t lume_capa_prazo(int codigo, int vezes, int retryAfter) {
+    const int64_t dia = 86400; int64_t s;
+    if (codigo == 404 || codigo == 410 || codigo == LUME_CAPA_INVALIDA) { s = 7 * dia; for (int i = 1; i < vezes && s < 56 * dia; i++) s *= 2; return s; }
+    s = 600; for (int i = 1; i < vezes && s < 7 * dia; i++) s *= 4;
+    if (retryAfter > s) s = retryAfter;
+    return s > 7 * dia ? 7 * dia : s;
 }
+typedef LumeRegistro<LumeCapaFalha> LumeCapaFalhas;
+// redeBoa: outro endereço respondeu há pouco. Sem isso a falha é da internet da casa: espera 10 minutos e não conta.
+static inline void lume_capa_falhou(LumeCapaFalhas* f, uint64_t url, int codigo, int retryAfter, int64_t agora, bool redeBoa) {
+    int i = f->acha(url); LumeCapaFalha r = {url, 0, i >= 0 ? f->v[i].vezes : 0, codigo};
+    bool conta = codigo > 0 || redeBoa; if (conta) r.vezes++;
+    r.ate = agora + lume_capa_prazo(codigo, conta ? r.vezes : 1, retryAfter);
+    f->anota(r, conta);
+}
+static inline bool lume_capa_espera(const LumeCapaFalhas* f, uint64_t url, int64_t agora) { int i = f->acha(url); return i >= 0 && f->v[i].ate > agora && f->v[i].ate - agora <= 60 * 86400; }   // relógio do aparelho errado não prende a capa
+static inline void lume_capa_chegou(LumeCapaFalhas* f, uint64_t url) { int i = f->acha(url); if (i >= 0 && f->v[i].ate) { LumeCapaFalha r = {url, 0, 0, 200}; f->anota(r, true); } }
+
+// Capa guardada pelo jogo: o mesmo jogo em outra lista, com outro endereço de capa, usa o arquivo que já está no aparelho.
+struct LumeCapaJogo { uint64_t id; char arquivo[24]; };
+typedef LumeRegistro<LumeCapaJogo> LumeCapaJogos;
+static inline const char* lume_capa_do_jogo(const LumeCapaJogos* j, const uint64_t chaves[2]) { for (int k = 0; k < 2; k++) { int i = chaves[k] ? j->acha(chaves[k]) : -1; if (i >= 0) return j->v[i].arquivo; } return ""; }

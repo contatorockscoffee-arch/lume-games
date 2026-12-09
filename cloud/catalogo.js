@@ -78,7 +78,7 @@ export function normalizarItem(bruto, i = 0) {
   return corrigirPs4({
     id, nome, loja, tipo, fonte, link,
     arquivo: texto(bruto.arquivo, 300),
-    console: texto(bruto.console, 20).toLowerCase(),
+    console: texto(bruto.console, 60).toLowerCase(),
     codigo: texto(bruto.codigo, 24).toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
     versao: texto(bruto.versao, 16),
     formato: texto(bruto.formato, 12).toLowerCase().replace(/^\./, ''),

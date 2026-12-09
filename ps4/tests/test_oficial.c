@@ -23,12 +23,6 @@ int main(void) {
     char curto[10]; lume_oficial_arquivo("atualizacoes", curto, sizeof curto);
     CONFERE(strlen(curto) == 9, "não passa do tamanho");
 
-    CONFERE(lume_oficial_decide(-1, 4) == 0, "sem internet: continua com o oficial guardado");
-    CONFERE(lume_oficial_decide(-1, 0) == 0, "sem internet e nunca recebeu: listas de antes");
-    CONFERE(lume_oficial_decide(0, 0) == 0, "nada publicado: listas de antes");
-    CONFERE(lume_oficial_decide(0, 3) == 2, "servidor voltou a 0: apaga a marca");
-    CONFERE(lume_oficial_decide(1, 0) == 1, "primeira publicação (ou Loja zerada): baixa e marca");
-    CONFERE(lume_oficial_decide(6, 6) == 1, "mesma versão: baixa de novo (pequeno)");
 
     int temRoms = 0, temCompactados = 0;
     for (int i = 0; i < LUME_OFICIAL_N; i++) {

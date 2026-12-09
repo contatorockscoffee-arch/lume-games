@@ -159,7 +159,7 @@ try{
   await ligar();
   r=(await call('GET','/conta/catalogo',{token:ana})).data;
   step('depois de reiniciar (com gravação pela metade no disco) a lista continua',r.versao===8&&r.registros['c:um'].v.title==='Jogo Segredo Novo',r.versao);
-  const pastaAna=fs.readdirSync(contas).map(n=>path.join(contas,n)).find(p=>fs.existsSync(path.join(p,'atual.json.gz')));
+  const pastaAna=fs.readdirSync(contas).map(n=>path.join(contas,n)).find(p=>fs.existsSync(path.join(p,'atual.json.gz'))&&zlib.gunzipSync(fs.readFileSync(path.join(p,'atual.json.gz'))).includes('Jogo Segredo Novo'));
   const bom=fs.readFileSync(path.join(pastaAna,'atual.json.gz'));
   fs.writeFileSync(path.join(pastaAna,'atual.json.gz'),bom.subarray(0,50));await ligar();
   r=await call('GET','/conta/catalogo',{token:ana});const g=await call('POST','/conta/catalogo',{token:ana,body:{base:0,mudancas:{'c:a':rec(card(1))}}});

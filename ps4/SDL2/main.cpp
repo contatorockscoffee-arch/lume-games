@@ -183,8 +183,8 @@ static bool httpInitOnce() {
 }
 
 // Baixa uma URL inteira para a memória. Devolve o buffer (malloc) ou nullptr.
-static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = nullptr) {
-    *outLen = 0; if (codigo) *codigo = 0;
+static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = nullptr, int* retryAfter = nullptr) {
+    *outLen = 0; if (codigo) *codigo = 0; if (retryAfter) *retryAfter = 0;
     int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
     sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
@@ -200,7 +200,14 @@ static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = 
     req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_GET, url, 0);
     if (req < 0) { printf("[lume] request 0x%08X %s\n", req, url); goto done; }
     if (sceHttpSendRequest(req, nullptr, 0) < 0) { printf("[lume] falha ao enviar %s\n", url); goto done; }
-    if (sceHttpGetStatusCode(req, &status) < 0 || status != 200) { printf("[lume] HTTP %d %s\n", (int)status, url); goto done; }
+    if (sceHttpGetStatusCode(req, &status) < 0 || status != 200) {
+        printf("[lume] HTTP %d %s\n", (int)status, url);
+        if (retryAfter) {
+            char* hdr = nullptr; size_t hs = 0;
+            if (sceHttpGetAllResponseHeaders(req, &hdr, &hs) >= 0 && hdr) for (size_t i = 0; i + 13 < hs; i++) if ((!i || hdr[i - 1] == '\n') && !strncasecmp(hdr + i, "retry-after:", 12)) { *retryAfter = atoi(hdr + i + 12); break; }
+        }
+        goto done;
+    }
     if (sceHttpGetResponseContentLength(req, &lenType, &contentLen) >= 0 && lenType == ORBIS_HTTP_CONTENTLEN_EXIST && contentLen > 0 && (int)contentLen <= maxLen) cap = (int)contentLen + 1;
     if (cap <= 0) cap = 256 * 1024;
     buf = (uint8_t*)malloc(cap);
@@ -316,7 +323,12 @@ static void loadHistory() {
         char* f[5]; int k = 0; f[k++] = line;
         for (char* p = line; *p && k < 5; p++) if (*p == '|') { *p = 0; f[k++] = p + 1; }
         if (k < 4 || nDl >= 256) continue;
-        int game = lume_find_game_by_url(f[2]); if (game < 0) continue;
+        int game = lume_find_game_by_url(f[2]);
+        if (game < 0) {   // saiu da lista (lista nova, outra conta): o download continua na fila
+            const char* nome = strrchr(f[3], '/'); nome = nome ? nome + 1 : f[3]; int sys = -1; char con[40] = "";
+            if (sscanf(f[3], "/data/lume/roms/%39[^/]", con) == 1) sys = lume_retro_sys_for(con, nome);
+            game = lume_add_avulso(f[2], nome, "", sys, nome); if (game < 0) continue;
+        }
         Dl& d = dls[nDl++]; memset(&d, 0, sizeof d);
         d.game = game; d.state = atoi(f[0]); d.task = -1;
         // Preserve the exact source URL used when this item entered the queue.
@@ -2061,7 +2073,7 @@ static int romWorker(void* soTorrent) {
         SDL_UnlockMutex(dlMtx);
         if (!next) { SDL_Delay(400); continue; }
 
-        int game = next->game, sys = lume_game_sys(game);
+        SDL_LockMutex(dlMtx); int sys = lume_game_sys(next->game); SDL_UnlockMutex(dlMtx);
         char path[400]; snprintf(path, sizeof path, "%s", next->file);
         char dir[400]; snprintf(dir, sizeof dir, "%s", path); { char* s = strrchr(dir, '/'); if (s) *s = 0; } mkdirsTo(dir);
         char part[420]; snprintf(part, sizeof part, "%s.part", path);
@@ -2118,7 +2130,7 @@ static int romWorker(void* soTorrent) {
         else if (result == 0) {
             next->state = LUME_DL_DONE; next->onDisk = true; next->speed = 0;
             snprintf(next->note, sizeof next->note, "%s", note);
-            snprintf(romReadyMsg, sizeof romReadyMsg, "%s está pronto para jogar em %s", lume_game_title(game), lume_sys_name(sys));
+            snprintf(romReadyMsg, sizeof romReadyMsg, "%s está pronto para jogar em %s", lume_game_title(next->game), lume_sys_name(sys));   // a lista pode ter mudado durante o download
             romLibDirty = 1;
         } else {
             next->state = LUME_DL_FAILED;
@@ -2408,18 +2420,21 @@ static void syncDownloadsToUi() {
 // ------------------------------------------------------------------ sincronização (thread)
 // game = -1: capa de item novo (para a próxima abertura) ou de um item que saiu da tela (modo emulador).
 // taken: a thread já pegou esta tarefa.
-struct Job { char url[512]; char path[256]; int game; bool taken; };
+// jogo: chave do jogo no pacote (0 = capa escolhida, que é só deste item).
+struct Job { char url[512]; char path[256]; char key[24]; uint64_t jogo; int game; bool taken; };
 static Job* jobs = nullptr; static int nJobs = 0, capJobs = 0;
 static SDL_mutex* mtx = nullptr;
 static int readyQ[8192]; static int nReady = 0;
-static volatile int wDone = 0, wFailed = 0, wTotal = 0, wFinished = 0, wNetFail = 0, wNewItems = 0;
+static volatile int wDone = 0, wFailed = 0, wTotal = 0, wFinished = 0, wNetFail = 0;
 static volatile int coverPaused = 0;
 // coversOnly: a thread reiniciada só para capas da tela não baixa de novo as listas do catálogo.
 // emuActive: modo emulador: só as capas que estão na tela (game >= 0); as da Loja ficam para depois.
 static volatile int coversOnly = 0, emuActive = 0;
 static char wStatus[160] = "";
 static SDL_Thread* worker = nullptr;
-static void addJob(const char* url, const char* key, int game);
+// Lista do servidor (lume_lista_app.h). Pronta: há outra no disco, e o laço principal troca. Pedida: 1 = conferir quando der, 2 = já.
+static volatile int listaPronta = 0, listaPedida = 0;
+static bool listaBuscar(bool abrindo); static bool listaUsaFeeds();
 
 static void setStatus(const char* s) { SDL_LockMutex(mtx); snprintf(wStatus, sizeof wStatus, "%s", s); SDL_UnlockMutex(mtx); }
 
@@ -2439,22 +2454,24 @@ static int jobFind(const char* url) {
     return -1;
 }
 static void jobHashClear() { free(jobHash); jobHash = nullptr; capHash = 0; }
-// Capa que o site respondeu que não existe (ou que não é imagem): fica anotada no disco por 7 dias, em vez de ser pedida a cada abertura.
-static void capaNaoPath(const char* url, char* out, int n) { snprintf(out, n, COVER_DIR "/%016llx.nao", (unsigned long long)lume_capas_hash(url)); }
-static void capaNaoAnota(const char* url) { char p[256]; capaNaoPath(url, p, sizeof p); writeFileAtomic(p, "0", 1); }
-static bool capaNaoExiste(const char* url) {
-    char p[256]; capaNaoPath(url, p, sizeof p); struct stat st; if (stat(p, &st) != 0) return false;
-    long long idade = (long long)time(nullptr) - (long long)st.st_mtime; return idade >= 0 && idade < 7 * 86400;
+// Uma anotação só para as capas que falharam, e outra de qual arquivo é de qual jogo (lume_capas_rede.h). Protegidas por mtx.
+static LumeCapaFalhas capaFalhas; static LumeCapaJogos capaJogos;
+static bool capaEspera(const char* url) { SDL_LockMutex(mtx); bool e = lume_capa_espera(&capaFalhas, lume_capas_hash(url), (int64_t)time(nullptr)); SDL_UnlockMutex(mtx); return e; }
+static int64_t redeRespondeu = 0;   // último momento em que algum site de capas respondeu
+static void capaFalhou(const char* url, int codigo, int retryAfter) {
+    int64_t agora = (int64_t)time(nullptr); SDL_LockMutex(mtx); if (codigo > 0) redeRespondeu = agora;
+    lume_capa_falhou(&capaFalhas, lume_capas_hash(url), codigo, retryAfter, agora, agora - redeRespondeu < 60); SDL_UnlockMutex(mtx);
 }
-static void addJob(const char* url, const char* key, int game) {
-    if (!url || !*url || !key || !*key || capaNaoExiste(url)) return;
+static void addJob(const char* url, const char* key, int game, uint64_t jogo) {
+    if (!url || !*url || !key || !*key || capaEspera(url)) return;
     int found = jobFind(url);
     if (found >= 0) { if (game >= 0) jobs[found].game = game; return; } // mesmo arquivo: atualiza o jogo (biblioteca atualizada)
-    if (nJobs == capJobs) { capJobs = capJobs ? capJobs * 2 : 256; jobs = (Job*)realloc(jobs, sizeof(Job) * capJobs); }
+    if (nJobs == capJobs) { int c = capJobs ? capJobs * 2 : 256; Job* nj = (Job*)realloc(jobs, sizeof(Job) * (size_t)c); if (!nj) return; jobs = nj; capJobs = c; }   // sem memória: a capa fica para depois
     Job& j = jobs[nJobs++];
     snprintf(j.url, sizeof j.url, "%s", url);
     snprintf(j.path, sizeof j.path, COVER_DIR "/%s", key);
-    j.game = game; j.taken = false;
+    snprintf(j.key, sizeof j.key, "%s", key);
+    j.game = game; j.jogo = jogo; j.taken = false;
     if (nJobs * 2 > capHash) { // cresce e refaz o índice
         int c = capHash ? capHash : 512; while (c < nJobs * 4) c *= 2;
         int* nh = (int*)calloc((size_t)c, sizeof(int));
@@ -2486,8 +2503,9 @@ static void forgetCoverJobs(int fromGame) {
 #define DEC_QCAP 192
 #define DEC_RCAP 12
 #define MINI_QCAP 24
-struct DecReq { int game; char key[24]; uint64_t bk[3]; };   // bk: chaves do capas.pak (0 = nenhuma)
-struct DecRes { int game; char key[24]; uint8_t* rgba; bool stb; uint32_t* poster; int w, h; bool missing, estragada; };
+// bk: chaves do capas.pak (0 = nenhuma); outra: arquivo já guardado do mesmo jogo; propria: capa escolhida pela pessoa
+struct DecReq { int game; char key[24], outra[24]; bool propria; uint64_t bk[3]; };
+struct DecRes { int game; char key[24]; uint8_t* rgba; bool stb; uint32_t* poster; int w, h; bool missing, estragada, propria, provisoria, deOutra; };   // provisoria: a do pacote, enquanto a escolhida não chega
 struct MiniSave { char key[24]; uint32_t* px; int w, h; };
 static SDL_mutex* decMtx = nullptr; static SDL_cond* decCond = nullptr;
 static DecReq decQ[DEC_QCAP]; static int nDecQ = 0;          // pedidos (a mais recente sai primeiro)
@@ -2544,22 +2562,19 @@ static uint8_t* shrinkRGBA(const uint8_t* s, int w, int h, int dw, int dh) {
 }
 // ---- 2.4.1: pacote de capas embutido (assets/misc/capas.pak, gerado pelo modo dono do Lume desktop).
 // Formato LCP1 em lume_capas.h. As capas do pacote já vêm em 120x160, então entram como pôster, sem reduzir.
-#ifdef LUME_LINUX   // Bartop: baixado por capasBaixar; o novo só entra ao abrir, porque o índice na memória é o do antigo
-#define CAPAS_PAK    DATA_DIR "/capas.pak"
-#define CAPAS_NOVO   DATA_DIR "/capas-novo.pak"
-#define CAPAS_DONO   DATA_DIR "/capas-dono.pak"
-#define CAPAS_MARCA  DATA_DIR "/capas-versao.txt"
-#define CAPAS_API    "https://api.github.com/repos/contatorockscoffee-arch/lume-games/releases/tags/capas"
-#define CAPAS_URL    "https://github.com/contatorockscoffee-arch/lume-games/releases/download/capas/capas.pak"
-#else
-#define CAPAS_PAK ASSETS "misc/capas.pak"
+#define CAPAS_PAK    ASSETS "misc/capas.pak"
+#ifdef LUME_LINUX
+#define CAPAS_DONO   DATA_DIR "/capas-dono.pak"   // copiado do PC do dono
+#define CAPAS_ANTIGO DATA_DIR "/capas.pak"        // baixado por versões anteriores: vale para o que o pacote do app não tiver
 #endif
-static LumeCapaFalhas capaFalhas;   // protegido por mtx
 static LumeCapasPacote capasPacs[] = {
 #ifdef LUME_LINUX
     {CAPAS_DONO, nullptr, 0},
 #endif
     {CAPAS_PAK, nullptr, 0},
+#ifdef LUME_LINUX
+    {CAPAS_ANTIGO, nullptr, 0},
+#endif
 };
 static const int CAPAS_N = (int)(sizeof capasPacs / sizeof *capasPacs);
 static void loadCapasPacote(LumeCapasPacote& p) {
@@ -2573,9 +2588,7 @@ static void loadCapasPacote(LumeCapasPacote& p) {
     printf("[lume] pacote de capas %s: %s\n", p.arquivo, p.tab ? "aberto" : "invalido");
 }
 static void loadCapasIndex() {
-#ifdef LUME_LINUX
-    if (fileExists(CAPAS_NOVO)) rename(CAPAS_NOVO, CAPAS_PAK);
-#endif
+    capaFalhas.abre(DATA_DIR "/capas-falhas.bin"); capaJogos.abre(DATA_DIR "/capas-jogos.bin");
     for (int i = 0; i < CAPAS_N; i++) loadCapasPacote(capasPacs[i]);
 }
 // Chaves do item: até duas pelo título e pelo nome do arquivo; a terceira é o endereço da capa no catálogo. Roda no laço principal.
@@ -2593,15 +2606,26 @@ static int capasKeys(int g, uint64_t out[3]) {
         }
     } else {
         const char* tid = lume_game_title_id(g);
-        if (tid && *tid) {
-            char id[32]; int k = 0; for (; tid[k] && tid[k] != '_' && tid[k] != '-' && k < 31; k++) id[k] = tid[k]; id[k] = 0;
-            if (lume_capas_make_key("ps4", "", id, key, sizeof key)) out[n++] = lume_capas_hash(key);
-        }
+        const char* con = lume_game_capa_console(g);
+        char id[12]; int k = 0; for (const char* p = tid; *p && k < 9; p++) if ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) id[k++] = *p;   // CUSA90001_00, SLUS-900.01
+        id[k] = 0;
+        if (k && lume_capas_make_key(*con && strncasecmp(id, "CUSA", 4) ? "serial" : "ps4", "", id, key, sizeof key)) out[n++] = lume_capas_hash(key);
+        else if (!k && *con && lume_capas_make_key("rom", con, lume_game_title(g), key, sizeof key)) out[n++] = lume_capas_hash(key);
     }
     return n;
 }
-static bool capasHas(int g) { uint64_t k[3]; capasKeys(g, k); uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
-static bool capasHasUrl(const char* url) { uint64_t k[3] = {0, 0, lume_capas_hash_url(url)}; uint32_t o, s; return lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0; }
+// Capa escolhida pela pessoa (na conta, ou pelo dono na Administração): vale ela, e não a do jogo no pacote.
+static bool capaEscolhida(int g) { return lume_cover_own(g) || strstr(lume_cover_url(g), "/catalog/capa/"); }
+// Já há capa para este item sem usar a internet? Ordem: escolhida, pacote, guardada no aparelho.
+static bool capaTem(int g) {
+    uint64_t k[3]; uint32_t o, s; capasKeys(g, k); char path[256]; const char* key = lume_cover_key(g); bool propria = capaEscolhida(g);
+    if (propria) k[0] = k[1] = 0;
+    if (lume_capas_escolhe(capasPacs, CAPAS_N, k, &o, &s) >= 0) return true;
+    snprintf(path, sizeof path, COVER_DIR "/%s", key); if (key[0] && fileExists(path)) return true;
+    if (propria) return false;
+    char outra[24]; SDL_LockMutex(mtx); snprintf(outra, sizeof outra, "%s", lume_capa_do_jogo(&capaJogos, k)); SDL_UnlockMutex(mtx);
+    snprintf(path, sizeof path, COVER_DIR "/%s", outra); return outra[0] && fileExists(path);
+}
 static bool capasRead(const DecReq& r, DecRes& res) {
     uint32_t off = 0, size = 0;
     int p = lume_capas_escolhe(capasPacs, CAPAS_N, r.bk, &off, &size); if (p < 0) return false;
@@ -2620,30 +2644,40 @@ static bool capasRead(const DecReq& r, DecRes& res) {
     }
     res.rgba = px; res.w = w; res.h = h; res.stb = true; return true;   // outro tamanho: segue o caminho das capas grandes
 }
-static void decodeOne(const DecReq& r, DecRes& res) {
-    memset(&res, 0, sizeof res); res.game = r.game; memcpy(res.key, r.key, sizeof res.key);
-    if (capasRead(r, res)) return;   // o pacote vence o download, e também a miniatura guardada antes de ele chegar
-    res.poster = readMini(r.key, &res.w, &res.h);
-    if (res.poster) return;
-    char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", r.key);
+// Capa guardada em covers/ (ou o pôster já reduzido). 1 = leu, 0 = não existe, -1 = arquivo estragado (apagado).
+static int leGuardada(const char* key, DecRes& res) {
+    if (!key[0]) return 0;
+    res.poster = readMini(key, &res.w, &res.h);
+    if (res.poster) return 1;
+    char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
     int len = 0; char* data = readFile(path, &len);
-    if (!data) { res.missing = true; return; }
+    if (!data) return 0;
     int w = 0, h = 0; uint8_t* px = lume_png_decode((const uint8_t*)data, len, &w, &h);
     free(data);
     if (!px || w <= 0 || h <= 0) { // arquivo estragado: apaga para baixar de novo (como antes)
         printf("[lume] imagem invalida %s: %s\n", path, lume_png_error());
         if (px) lume_png_free(px);
-        remove(path); res.missing = res.estragada = true; return;
+        remove(path); return -1;
     }
     // o pôster precisa de no máximo o dobro de 120x160 para ficar nítido
     float s = 240.f / w; if (320.f / h > s) s = 320.f / h;
+    res.stb = true;
     if (s < 1.f) {
         int dw = (int)(w * s + .5f), dh = (int)(h * s + .5f); if (dw < 1) dw = 1; if (dh < 1) dh = 1;
         uint8_t* small = shrinkRGBA(px, w, h, dw, dh);
         if (small) { lume_png_free(px); px = small; w = dw; h = dh; res.stb = false; }
-        else res.stb = true;
-    } else res.stb = true;
-    res.rgba = px; res.w = w; res.h = h;
+    }
+    res.rgba = px; res.w = w; res.h = h; return 1;
+}
+static void decodeOne(const DecReq& r, DecRes& res) {
+    memset(&res, 0, sizeof res); res.game = r.game; memcpy(res.key, r.key, sizeof res.key); res.propria = r.propria;
+    DecReq so = r; if (r.propria) so.bk[0] = so.bk[1] = 0;   // a escolhida vence a do jogo no pacote
+    if (capasRead(so, res)) return;   // o pacote vence o download, e também a miniatura guardada antes de ele chegar
+    int l = leGuardada(r.key, res); if (l > 0) return;
+    res.estragada = l < 0;
+    if (!r.propria && r.outra[0] && strcmp(r.outra, r.key) && leGuardada(r.outra, res) > 0) { res.deOutra = true; return; }
+    if (r.propria && capasRead(r, res)) { res.provisoria = true; return; }
+    res.missing = true;
 }
 static int decWorker(void*) {
     for (;;) {
@@ -2695,14 +2729,15 @@ static void decForgetFrom(int fromGame) {
     SDL_UnlockMutex(decMtx);
     for (int i = fromGame < 0 ? 0 : fromGame; i < DEC_CAP; i++) { decPending[i] = 0; decMissAt[i] = 0; }
 }
-static void requestCover(int game) {
-    if (!decMtx || game < 0 || game >= DEC_CAP || game >= lume_game_count() || decPending[game] || lume_game_has_cover(game)) return;
+static void requestCover(int game, bool trocar = false) {   // trocar: a escolhida acabou de chegar e pode haver uma provisória na tela
+    if (!decMtx || game < 0 || game >= DEC_CAP || game >= lume_game_count() || decPending[game] || (!trocar && lume_game_has_cover(game))) return;
     const char* key = lume_cover_key(game); if (!key || !key[0]) return;
     if (decMissAt[game] && SDL_GetTicks() - decMissAt[game] < 4000) return;
-    uint64_t bk[3]; capasKeys(game, bk);
+    uint64_t bk[3]; capasKeys(game, bk); bool propria = capaEscolhida(game);
+    char outra[24]; SDL_LockMutex(mtx); snprintf(outra, sizeof outra, "%s", lume_capa_do_jogo(&capaJogos, bk)); SDL_UnlockMutex(mtx);
     SDL_LockMutex(decMtx);
     if (nDecQ == DEC_QCAP) { decPending[decQ[0].game] = 0; memmove(decQ, decQ + 1, sizeof(DecReq) * (DEC_QCAP - 1)); nDecQ--; }
-    DecReq& r = decQ[nDecQ++]; r.game = game; snprintf(r.key, sizeof r.key, "%s", key); memcpy(r.bk, bk, sizeof bk);
+    DecReq& r = decQ[nDecQ++]; r.game = game; snprintf(r.key, sizeof r.key, "%s", key); memcpy(r.bk, bk, sizeof bk); memcpy(r.outra, outra, sizeof outra); r.propria = propria;
     SDL_CondSignal(decCond);
     SDL_UnlockMutex(decMtx);
     decPending[game] = 1;
@@ -2732,27 +2767,26 @@ static void pumpCovers(int maxApply) {
         DecRes& r = got[i]; int g = r.game;
         if (g >= 0 && g < DEC_CAP) decPending[g] = 0;
         if (g < 0 || g >= lume_game_count() || strcmp(lume_cover_key(g), r.key) != 0) { freeDecRes(r); continue; } // o item mudou
-        if (r.missing) {
+        if (r.missing || r.provisoria) {
             if (g < DEC_CAP) decMissAt[g] = SDL_GetTicks() | 1;
             const char* url = lume_cover_url(g);
-            auto falhouAgora = [](const char* u) { SDL_LockMutex(mtx); bool f = lume_capa_espera(&capaFalhas, urlHash(u), SDL_GetTicks()) != 0; SDL_UnlockMutex(mtx); return f || (u[0] && capaNaoExiste(u)); };
             bool estragada = r.estragada;   // baixou inteira e não abre: antes baixava de novo toda vez que aparecia
-            if (estragada && url && url[0] && !capaNaoExiste(url)) { capaNaoAnota(url); estragada = false; }
-            bool espera = url && falhouAgora(url);
+            if (estragada && url && url[0] && !capaEspera(url)) { capaFalhou(url, LUME_CAPA_INVALIDA, 0); estragada = false; }
+            bool espera = url && url[0] && capaEspera(url);
 #ifdef LUME_LINUX
             // Loja: sem capa na lista, ou a da lista não abriu, procura pelo nome
             char achada[700];
-            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; if (estragada && url[0]) capaNaoAnota(url); espera = falhouAgora(url); }
+            if ((!url || !url[0] || espera) && lume_game_is_romdl(g)) { lume_retro_capa(lume_game_sys(g), lume_game_file(g), lume_game_title(g), achada, sizeof achada); url = achada; if (estragada && url[0]) capaFalhou(url, LUME_CAPA_INVALIDA, 0); espera = url[0] && capaEspera(url); }
 #endif
-            if (url && url[0] && !espera) { SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
-            continue;
+            if (url && url[0] && !espera) { uint64_t k[3]; capasKeys(g, k); SDL_LockMutex(mtx); int before = nJobs; addJob(url, r.key, g, r.propria ? 0 : k[0]); if (nJobs > before) coverJobsAdded++; SDL_UnlockMutex(mtx); }
+            if (r.missing) continue;
         }
-        if (lume_game_has_cover(g) || !lume_cover_wanted(g)) { freeDecRes(r); continue; } // saiu da tela enquanto lia
+        if ((lume_game_has_cover(g) && (!r.propria || r.provisoria)) || !lume_cover_wanted(g)) { freeDecRes(r); continue; } // saiu da tela enquanto lia
         if (r.poster) lume_set_cover_poster(g, r.poster, r.w, r.h);
         else {
             lume_set_cover(g, r.rgba, r.w, r.h);
             const uint32_t* px = nullptr; int w = 0, h = 0;
-            if (lume_cover_poster(g, &px, &w, &h)) queueMini(r.key, px, w, h);
+            if (!r.provisoria && !r.deOutra && lume_cover_poster(g, &px, &w, &h)) queueMini(r.key, px, w, h);
         }
         freeDecRes(r);
     }
@@ -2772,9 +2806,8 @@ static void queueInitialCoverJobs() {
     for (int k = n - 1; k >= 0; k--) {
         int i = ids[k]; const char* url = lume_cover_url(i); const char* key = lume_cover_key(i);
         if (!url || !*url || !key || !*key) continue;
-        char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
-        if (fileExists(path) || capasHas(i)) requestCover(i);
-        else { SDL_LockMutex(mtx); addJob(url, key, i); SDL_UnlockMutex(mtx); }
+        if (capaTem(i)) requestCover(i);
+        else { uint64_t k[3]; capasKeys(i, k); SDL_LockMutex(mtx); addJob(url, key, i, capaEscolhida(i) ? 0 : k[0]); SDL_UnlockMutex(mtx); }
     }
 }
 
@@ -2786,9 +2819,8 @@ static void queueAllMissingCoverJobs() {
     for (int i = 0; i < count; i++) {
         const char* url = lume_cover_url(i); const char* key = lume_cover_key(i);
         if (!url || !*url || !key || !*key) continue;
-        char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
-        if (fileExists(path) || capasHas(i)) continue;   // 2.4.1: capa embutida no pacote não baixa
-        SDL_LockMutex(mtx); addJob(url, key, -1); SDL_UnlockMutex(mtx);
+        if (capaTem(i)) continue;   // no pacote ou já guardada: não baixa
+        uint64_t k[3]; capasKeys(i, k); SDL_LockMutex(mtx); addJob(url, key, -1, capaEscolhida(i) ? 0 : k[0]); SDL_UnlockMutex(mtx);
     }
 }
 
@@ -2803,15 +2835,6 @@ static int queueDownloadCoverJobs() {
     return 0;
 }
 
-static void scanNewCover(const char* url, const char* key, void*) {
-    char path[256]; snprintf(path, sizeof path, COVER_DIR "/%s", key);
-    if (fileExists(path) || capasHasUrl(url)) return;   // lista nova: o que já vem no pacote não baixa
-    SDL_LockMutex(mtx);
-    int before = nJobs; addJob(url, key, -1);
-    if (nJobs > before) { wNewItems++; wTotal++; }
-    SDL_UnlockMutex(mtx);
-}
-
 static bool looksLikeImage(const uint8_t* d, int n) {
     if (n < 8) return false;
     if (d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return true;
@@ -2819,64 +2842,16 @@ static bool looksLikeImage(const uint8_t* d, int n) {
     return false;
 }
 
-// Baixa as listas oficiais da versão `servidor` e grava a marca. true = chegaram todas.
-// capas: já põe na fila as capas dos itens novos.
-static bool oficialBaixar(int servidor, bool capas) {
-    int ok = 0;
-    for (int i = 0; i < LUME_OFICIAL_N; i++) {
-        char url[300]; snprintf(url, sizeof url, CATALOGO_OFICIAL_URL "%s.json", LUME_OFICIAL_LISTAS[i].nome);
-        int jl = 0; uint8_t* json = httpGet(url, &jl, 128 * 1024 * 1024);   // 2.5.0: sem limite prático de links
-        if (!json || json[0] != '{') { free(json); continue; }
-        char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
-        char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", nome);
-        int oldLen = 0; char* old = readFile(path, &oldLen);
-        if (!old || oldLen != jl || memcmp(old, json, jl) != 0) writeFileAtomic(path, json, jl);
-        free(old);
-        if (capas) lume_feed_scan((const char*)json, jl, scanNewCover, nullptr);
-        free(json); ok++;
-    }
-    // só marca quando todas as listas chegaram: lista faltando não pode virar Loja vazia
-    if (ok == LUME_OFICIAL_N) { char m[48]; int ml2 = snprintf(m, sizeof m, "{\"versao\":%d}", servidor); writeFileAtomic(CATALOGO_OFICIAL_MARCA, m, ml2); }
-    printf("[lume] catalogo oficial v%d: %d de %d listas\n", servidor, ok, LUME_OFICIAL_N);
-    return ok == LUME_OFICIAL_N;
+// Capa do servidor do Lume: pelo mesmo caminho da conta. A da conta (/conta/capa/) só sai com a sessão, e a sessão só vai para ele.
+static uint8_t* capaBaixar(const char* url, int* len, int* codigo, int* retryAfter) {
+    const char *c = strstr(url, "/conta/capa/"), *caminho = c ? c : strstr(url, "/catalog/capa/");
+    if (!caminho) return httpGet(url, len, 12 * 1024 * 1024, codigo, retryAfter);
+    MemBuf m; memset(&m, 0, sizeof m); m.max = 12 * 1024 * 1024; *len = 0; *retryAfter = 0; bool daConta = c != nullptr;
+    int s = lume_cloud_baixar(caminho, daConta, nullptr, memData, &m, nullptr, 0);
+    *codigo = s < 0 || (daConta && (s == 401 || s == 403)) ? 0 : s;   // sessão recusada não é defeito da capa
+    if (s != 200 || m.tooBig || !m.n) { free(m.b); return nullptr; }
+    *len = m.n; return (uint8_t*)m.b;
 }
-static int oficialGuardada() {   // versão da marca (0 = nenhuma)
-    int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml);
-    int v = marca ? lume_oficial_versao(marca, ml) : 0; free(marca); return v < 0 ? 0 : v;
-}
-#ifdef LUME_LINUX
-// Bartop: fica sempre ligado, então pergunta ao servidor a cada 5 minutos se o dono publicou algo no desktop.
-static int oficialNaTela = 0;                 // versão que esta abertura carregou
-static volatile int capasNovas = 0;           // pacote de capas novo no disco: reabre, como na lista nova
-static bool capasBaixar() {
-    int len = 0; char* api = (char*)httpGet(CAPAS_API, &len, 1024 * 1024); if (!api) return false;
-    api = (char*)realloc(api, (size_t)len + 1); if (!api) return false;
-    api[len] = 0; char novo[100]; bool achou = lume_capas_digest(api, novo, sizeof novo); free(api);
-    if (!achou) return false;
-    int ml = 0; char* tem = readFile(CAPAS_MARCA, &ml);
-    bool igual = tem && ml == (int)strlen(novo) && !memcmp(tem, novo, (size_t)ml) && (fileExists(CAPAS_PAK) || fileExists(CAPAS_NOVO)); free(tem);
-    if (igual) return true;
-    uint8_t* pak = httpGet(CAPAS_URL, &len, 512 * 1024 * 1024);
-    bool ok = lume_capas_inteiro(pak, len) && writeFileAtomic(CAPAS_NOVO, pak, len) && writeFileAtomic(CAPAS_MARCA, novo, (int)strlen(novo));
-    free(pak); printf("[lume] pacote de capas novo: %s\n", ok ? "baixado" : "falhou");
-    if (ok) capasNovas = 1;
-    return ok;
-}
-static int oficialVigia(void*) {
-    uint32_t capasEm = 0; bool capasOk = false;   // ao abrir (repete até conseguir) e depois a cada 6 horas
-    for (;;) {
-        while (coverPaused) SDL_Delay(1000);
-        if ((!capasOk || SDL_GetTicks() - capasEm > 6u * 3600u * 1000u) && httpInit()) { capasOk = capasBaixar(); capasEm = SDL_GetTicks(); }
-        SDL_Delay(5 * 60 * 1000);
-        while (coverPaused) SDL_Delay(1000);   // jogo aberto: a rede e o processador ficam para o emulador
-        if (!httpInit()) continue;
-        int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
-        int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
-        if (servidor > 0 && servidor != oficialGuardada()) oficialBaixar(servidor, false);   // as capas vêm ao reabrir
-    }
-    return 0;
-}
-#endif
 static int workerMain(void*) {
     setStatus("Conectando à internet\xE2\x80\xA6");
     if (!httpInit()) { wNetFail = 1; setStatus("Sem conexão com a internet"); wFinished = 1; return 0; }
@@ -2885,21 +2860,10 @@ static int workerMain(void*) {
     // (thread reiniciada só para as capas da tela: as listas já foram atualizadas nesta abertura)
     if (!coversOnly) setStatus("Atualizando o catálogo padrão\xE2\x80\xA6");
     int feedsOk = coversOnly ? 1 : 0;
-    // 2.4.9: catálogo oficial (publicado pelo dono no desktop). Vale na próxima abertura, como as outras listas.
-    bool oficial = false;
-    if (!coversOnly) {
-        int guardada = oficialGuardada();
-        int len = 0; uint8_t* est = httpGet(CATALOGO_OFICIAL_URL "estado.json", &len, 64 * 1024);
-        int servidor = est ? lume_oficial_versao((const char*)est, len) : -1; free(est);
-        int acao = lume_oficial_decide(servidor, guardada);
-        if (acao == 2) { remove(CATALOGO_OFICIAL_MARCA); printf("[lume] catalogo oficial: nada publicado, listas de antes\n"); }
-        if (acao == 1) {
-            setStatus("Atualizando o catálogo do Lume\xE2\x80\xA6");
-            if (oficialBaixar(servidor, true)) { oficial = true; feedsOk = 1; }
-        }
-        if (!oficial && guardada > 0 && acao != 2) oficial = true;   // sem resposta ou lista faltando: fica o oficial guardado
-    }
-    for (int f = 0; f < NFEEDS && !coversOnly && !oficial; f++) {
+    // A lista da conta (ou a geral) primeiro: se é diferente da que está na tela, entra nesta mesma abertura (listaTrocar).
+    bool antigas = false;
+    if (!coversOnly) { if (listaBuscar(true)) feedsOk = 1; antigas = listaUsaFeeds(); }
+    for (int f = 0; f < NFEEDS && antigas; f++) {
         while (coverPaused) SDL_Delay(100);   // jogo aberto: a rede e o processador ficam para o emulador
         if (!FEEDS[f].url || !FEEDS[f].url[0]) continue; // fonte embutida no pacote
         int len = 0; uint8_t* json = httpGet(FEEDS[f].url, &len, 8 * 1024 * 1024);
@@ -2907,9 +2871,8 @@ static int workerMain(void*) {
         feedsOk++;
         char path[256]; snprintf(path, sizeof path, DATA_DIR "/%s", FEEDS[f].name);
         int oldLen = 0; char* old = readFile(path, &oldLen);
-        if (!old || oldLen != len || memcmp(old, json, len) != 0) writeFileAtomic(path, json, len);
+        if ((!old || oldLen != len || memcmp(old, json, len) != 0) && writeFileAtomic(path, json, len)) listaPronta = 1;
         free(old);
-        lume_feed_scan((const char*)json, len, scanNewCover, nullptr); // capas de itens que ainda não estão na tela
         free(json);
     }
     if (!feedsOk) printf("[lume] nenhum feed atualizado; usando a copia salva\n");
@@ -2922,9 +2885,8 @@ static int workerMain(void*) {
             if (!json || json[0] != '{') { printf("[lume] lista de ROMs %s: %s\n", urls[i], json ? "nao e JSON" : why); free(json); continue; }
             char cache[700]; romListCache(urls[i], cache, sizeof cache);
             int oldLen = 0; char* old = readFile(cache, &oldLen);
-            if (!old || oldLen != len || memcmp(old, json, len) != 0) writeFileAtomic(cache, json, len);
+            if ((!old || oldLen != len || memcmp(old, json, len) != 0) && writeFileAtomic(cache, json, len)) listaPronta = 1;
             free(old);
-            lume_feed_scan(json, len, scanNewCover, nullptr);
             free(json);
         }
     }
@@ -2942,7 +2904,7 @@ static int workerMain(void*) {
         SDL_UnlockMutex(mtx);
         if (i < 0) break;
         if (fileExists(j.path)) { SDL_LockMutex(mtx); wDone++; SDL_UnlockMutex(mtx); continue; } // já baixada (nova tentativa)
-        int len = 0, codigo = 0; uint8_t* img = httpGet(j.url, &len, 12 * 1024 * 1024, &codigo);
+        int len = 0, codigo = 0, retryAfter = 0; uint8_t* img = capaBaixar(j.url, &len, &codigo, &retryAfter);
         // libretro-thumbnails: algumas capas são atalhos (symlink) e o GitHub devolve só o nome do
         // arquivo de verdade ("Outro Nome (USA).png" ou "../Named_Boxarts/x.png"): segue o atalho
         if (img && !looksLikeImage(img, len) && len > 4 && len < 400 && strstr(j.url, "libretro-thumbnails")) {
@@ -2957,20 +2919,24 @@ static int workerMain(void*) {
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.~/", c)) url2[k++] = (char)c;
                 else { static const char* hx = "0123456789ABCDEF"; url2[k++] = '%'; url2[k++] = hx[c >> 4]; url2[k++] = hx[c & 15]; } }
             url2[k] = 0;
-            free(img); img = httpGet(url2, &len, 12 * 1024 * 1024, &codigo);
+            free(img); img = httpGet(url2, &len, 12 * 1024 * 1024, &codigo, &retryAfter);
         }
-        bool ok = img && looksLikeImage(img, len) && writeFileAtomic(j.path, img, len);
-        if (codigo == 404 || codigo == 410 || (img && !looksLikeImage(img, len))) capaNaoAnota(j.url);
+        bool imagem = img && looksLikeImage(img, len), ok = imagem && writeFileAtomic(j.path, img, len);
+        if (!imagem) capaFalhou(j.url, img ? LUME_CAPA_INVALIDA : codigo == 200 ? 0 : codigo, retryAfter);
         free(img);
         SDL_LockMutex(mtx);
+        if (ok) {
+            redeRespondeu = (int64_t)time(nullptr); lume_capa_chegou(&capaFalhas, lume_capas_hash(j.url));
+            if (j.jogo) { LumeCapaJogo a; memset(&a, 0, sizeof a); a.id = j.jogo; snprintf(a.arquivo, sizeof a.arquivo, "%s", j.key); capaJogos.anota(a, true); }
+        }
         // jobs[i].game (não a cópia): o item pode ter saído do catálogo enquanto baixava (forgetCoverJobs)
-        if (ok) { wDone++; if (i < nJobs && jobs[i].game >= 0 && nReady < 8192) readyQ[nReady++] = jobs[i].game; }
-        else { wDone++; wFailed++; lume_capa_falhou(&capaFalhas, urlHash(j.url), SDL_GetTicks()); }
+        if (ok) { wDone++; if (i < nJobs && !strcmp(jobs[i].url, j.url) && jobs[i].game >= 0 && nReady < 8192) readyQ[nReady++] = jobs[i].game; }
+        else { wDone++; wFailed++; }
         if (!ok && feedsOk == 0 && wFailed >= 3 && wFailed == wDone) wNetFail = 1;
         SDL_UnlockMutex(mtx);
     }
     setStatus(wFailed ? "Algumas capas não baixaram; tento de novo na próxima abertura" : "Pronto");
-    printf("[lume] sincronizacao: %d de %d capas, %d falhas, %d itens novos\n", wDone - wFailed, wTotal, wFailed, wNewItems);
+    printf("[lume] sincronizacao: %d de %d capas, %d falhas\n", wDone - wFailed, wTotal, wFailed);
     // As capas continuam no cache em disco. A lista de tarefas temporária não
     // precisa permanecer alocada depois da sincronização terminar.
     SDL_LockMutex(mtx);
@@ -2981,7 +2947,7 @@ static int workerMain(void*) {
 }
 
 static void startCoverThreadOnly() {
-    wDone = wFailed = wFinished = wNetFail = wNewItems = 0;
+    wDone = wFailed = wFinished = wNetFail = 0;
     SDL_LockMutex(mtx); wTotal = nJobs; SDL_UnlockMutex(mtx);
     coversOnly = 1;
     worker = SDL_CreateThread(workerMain, "lume-covers", nullptr);
@@ -3154,7 +3120,7 @@ static void playGame(int game) {
         lume_draw_loading(lume_game_title(game), "Sincronizando os saves com a nuvem\xE2\x80\xA6"); presentRaw(); SDL_Delay(50);
     }
     const char* err = lume_retro_play(game);
-    coverPaused = 0;
+    coverPaused = 0; listaPedida = 1;   // voltou ao menu: confere a lista
     // a interface continua na grade do console; as capas da janela visível voltam do cache em disco pelo
     // queueVisibleCoverJobs do laço principal (só as deste console: os outros não estão carregados)
     lume_cloud_sync_start(1); // leva o save novo para a nuvem
@@ -3196,6 +3162,8 @@ static int loadConsoleRoms(int sys, bool showLoading) {
     printf("[lume] modo emulador: %s com %d jogos (%u ms)\n", lume_sys_name(sys), n, (unsigned)(SDL_GetTicks() - t0));
     return n;
 }
+
+#include "lume_lista_app.h"
 
 // ------------------------------------------------------------------ busca (teclado do PS4) e abrir apps
 // O teclado do sistema (sceImeDialog) trabalha com texto UTF-16 (2 bytes por caractere): aqui o wchar_t
@@ -3301,7 +3269,7 @@ static void openListKeyboard() {
     char why[200] = "", msg[300]; int len = 0; char* json = httpInit() ? fetchText(u, &len, why, sizeof why) : nullptr;
     if (json && json[0] == '{') {
         char cache[700]; romListCache(u, cache, sizeof cache); writeFileAtomic(cache, json, len);
-        snprintf(msg, sizeof msg, "Lista salva. Ela aparece quando você abrir o Lume de novo.");
+        snprintf(msg, sizeof msg, "Lista salva. Ela entra na Loja em instantes."); listaPronta = 1;
     } else snprintf(msg, sizeof msg, "Link salvo, mas a lista não baixou agora (%s). O Lume tenta de novo ao abrir.", json ? "não é um JSON" : (why[0] ? why : "sem rede"));
     free(json);
     lume_toast(msg); lume_invalidate();
@@ -3382,35 +3350,14 @@ int main(int, char**) {
     lume_retro_register();
     lume_set_rom_resolver(lume_retro_sys_for);
     { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
+    // A conta vem antes da lista: é ela que diz qual lista mostrar. Mesmo cliente HTTPS dos downloads, com tempo limite.
+    LumeNet nb; memset(&nb, 0, sizeof nb);
+    nb.connect = ps4ConnectTO; nb.read = ps4Read; nb.write = ps4Write; nb.close = ps4Close; nb.entropy = ps4Entropy; nb.now = ps4Now;
+    lume_cloud_setup(&nb, httpInit);
+    listaIniciar();
     lume_begin_catalog();
-    int versaoOficial = 0;
-    { int ml = 0; char* marca = readFile(CATALOGO_OFICIAL_MARCA, &ml); if (marca) { versaoOficial = lume_oficial_versao(marca, ml); free(marca); } }
-#ifdef LUME_LINUX
-    oficialNaTela = versaoOficial > 0 ? versaoOficial : 0;
-#endif
-    if (versaoOficial > 0) {
-        for (int i = 0; i < LUME_OFICIAL_N; i++) {
-            char nome[64]; lume_oficial_arquivo(LUME_OFICIAL_LISTAS[i].nome, nome, sizeof nome);
-            int len = 0; snprintf(path, sizeof path, DATA_DIR "/%s", nome); char* json = readFile(path, &len);
-            if (json) { int n = lume_add_feed(json, len, LUME_OFICIAL_LISTAS[i].kind); printf("[lume] oficial %s: %d itens\n", LUME_OFICIAL_LISTAS[i].nome, n); free(json); }
-        }
-        printf("[lume] catalogo oficial v%d (listas antigas desligadas)\n", versaoOficial);
-    }
-    for (int f = 0; f < NFEEDS && versaoOficial <= 0; f++) {
-        int len = 0; char* json = nullptr;
-        snprintf(path, sizeof path, DATA_DIR "/%s", FEEDS[f].name); json = readFile(path, &len);
-        if (!json) { snprintf(path, sizeof path, ASSETS "misc/%s", FEEDS[f].name); json = readFile(path, &len); }
-        if (json) { int n = lume_add_feed(json, len, FEEDS[f].kind); printf("[lume] %s: %d itens (%s)\n", FEEDS[f].name, n, path); free(json); }
-    }
-    // Listas de ROMs ficam fora desta build temporária.
-#if !LUME_CLEAN_BUILD
-    sceKernelMkdir(ROM_LISTS_DIR, 0777);
-    { int nr = 0, nl = loadRomLists(&nr); char li[160];
-      if (nl) snprintf(li, sizeof li, "%d %s  \xE2\x80\xA2  %d ROMs", nl, nl == 1 ? "lista" : "listas", nr); else snprintf(li, sizeof li, "Cruz adiciona um link");
-      lume_lists_info(li); }
-#else
-    lume_lists_info("Desativado nesta build de manutenção");
-#endif
+    listaCarregar();
+    if (listaFonte.m.rodada) lume_lista_limpar(listaFonte.pasta, listaFonte.m.rodada, listaFonte.m.rodada);   // rodadas que sobraram
     printf("[lume] %u ms: catalogo lido\n", (unsigned)SDL_GetTicks());
     // seus backups em /data/lume/roms/<console> (e pendrive): só a contagem por console. Os jogos de cada
     // console entram quando ele é aberto no modo emulador (loadConsoleRoms).
@@ -3424,8 +3371,7 @@ int main(int, char**) {
     int cached = 0;
     for (int i = 0; i < count; i++) {
         const char* key = lume_cover_key(i); if (!key[0]) continue;
-        snprintf(path, sizeof path, COVER_DIR "/%s", key);
-        if (fileExists(path) || capasHas(i)) { cached++; continue; }
+        if (capaTem(i)) cached++;
     }
     // Não agenda o catálogo inteiro: a primeira janela é suficiente para a
     // tela inicial; as demais entram quando o usuário rolar a grade.
@@ -3452,15 +3398,12 @@ int main(int, char**) {
     }
     lume_retro_setup(padHandle, userId, presentRaw);
     lume_retro_set_window(window);
-    { // jogos na rede (/data/lume-retro/rede.txt): mesmo cliente HTTPS dos downloads, com tempo limite
-        LumeNet nb; memset(&nb, 0, sizeof nb);
-        nb.connect = ps4ConnectTO; nb.read = ps4Read; nb.write = ps4Write; nb.close = ps4Close; nb.entropy = ps4Entropy; nb.now = ps4Now;
+    { // jogos na rede (/data/lume-retro/rede.txt)
         lume_retro_set_net(&nb, httpInit);
 #if !LUME_CLEAN_BUILD
         if (lume_retro_net_start()) printf("[lume] jogos na rede: buscando a lista no servidor\n");
 #endif
         // nuvem de saves (conta Lume): sincroniza ao abrir, em segundo plano
-        lume_cloud_setup(&nb, httpInit);
         lume_cloud_sync_start(1);
     }
 
@@ -3491,8 +3434,8 @@ int main(int, char**) {
 #ifdef LUME_LINUX
     lume_wifi_iniciar(); lume_controles_iniciar();
     lume_remoto_iniciar("/data/lume-retro/remoto.txt", bartopVersao, LUME_REMOTO_PORTA); lume_remoto_ligar(lume_setting("remoto"));
-    if (!SDL_CreateThread(oficialVigia, "lume-lista", nullptr)) printf("[lume] thread da lista oficial: %s\n", SDL_GetError());
 #endif
+    if (!SDL_CreateThread(listaVigia, "lume-lista", nullptr)) printf("[lume] thread da lista: %s\n", SDL_GetError());
     uint32_t lastSave = SDL_GetTicks();
 
     uint32_t last = SDL_GetTicks();
@@ -3526,11 +3469,11 @@ int main(int, char**) {
         int ready[64]; int nr = 0; char status[160];
         SDL_LockMutex(mtx);
         while (nReady > 0 && nr < 64) ready[nr++] = readyQ[--nReady];
-        int done = wDone, total = wTotal, failed = wFailed, finished = wFinished, netFail = wNetFail, newItems = wNewItems;
+        int done = wDone, total = wTotal, failed = wFailed, finished = wFinished, netFail = wNetFail;
         snprintf(status, sizeof status, "%s", wStatus);
         SDL_UnlockMutex(mtx);
         // 2.3.7: a capa que acabou de baixar vai para a thread das capas; aqui só entram as já decodificadas
-        for (int i = 0; i < nr; i++) { if (ready[i] >= 0 && ready[i] < DEC_CAP) decMissAt[ready[i]] = 0; if (lume_cover_wanted(ready[i])) requestCover(ready[i]); }
+        for (int i = 0; i < nr; i++) { if (ready[i] >= 0 && ready[i] < DEC_CAP) decMissAt[ready[i]] = 0; if (lume_cover_wanted(ready[i])) requestCover(ready[i], capaEscolhida(ready[i])); }
         pumpCovers(3);
         int req = lume_sync_request();
         if (mode == 1 && req == 1) mode = 2;                       // pular: segue em segundo plano
@@ -3543,10 +3486,6 @@ int main(int, char**) {
             if (mode == 1 && netFail && !gotSomething) mode = 3;
             else {
                 if (!netFail) { FILE* m = fopen(SYNC_MARK, "wb"); if (m) { fputs(COVER_CACHE_FORMAT "\n", m); fclose(m); } }
-                if (mode == 2 && newItems > 0) {
-                    char msg[120]; snprintf(msg, sizeof msg, "%d %s no catálogo; aparecem na próxima abertura", newItems, newItems == 1 ? "item novo" : "itens novos");
-                    lume_toast(msg);
-                }
                 mode = 0;
             }
         }
@@ -3585,7 +3524,7 @@ int main(int, char**) {
                 printf("[lume] modo emulador: capas da Loja liberadas\n");
             }
             else if (act == LUME_ACT_EMU_LEAVE) {   // os jogos do console saem; a Loja recarrega a janela visível
-                unloadConsoleRoms(); decFlush(false); lume_release_covers(); emuActive = 0;
+                unloadConsoleRoms(); decFlush(false); lume_release_covers(); emuActive = 0; listaPedida = 1;
                 printf("[lume] modo emulador: saiu (a Loja recarrega as capas da tela)\n");
             }
             else if (act == LUME_ACT_CONSOLE_OPEN) { loadConsoleRoms(game, true); played = true; }
@@ -3630,27 +3569,16 @@ int main(int, char**) {
             else handleAction(act, game);
         }
         if (played) last = ultimoToque = SDL_GetTicks();
-#ifdef LUME_LINUX
-        {   // lista nova publicada pelo dono (baixada na abertura ou pelo oficialVigia): reabre com tudo parado
+        {   // lista nova (da conta ou a geral): entra na tela sem reabrir, quando a pessoa não está no meio de algo
             static uint32_t proxima = 0; uint32_t agora = SDL_GetTicks();
-            if (agora >= proxima) {
-                proxima = agora + 5000;
-                int ocupado = pairing || mode == 1 || lume_cloud_busy() || updateState.downloading || updateState.installing;
-                SDL_LockMutex(dlMtx);
-                for (int i = 0; i < nDl; i++) if (!dls[i].removed && (dls[i].state == LUME_DL_DOWNLOADING || dls[i].state == LUME_DL_QUEUED || dls[i].state == LUME_DL_INSTALLING)) ocupado = 1;
-                SDL_UnlockMutex(dlMtx);
-                int baixada = oficialGuardada();
-                // capas novas: mesma regra (parado e nada baixando), comparando 0 com 1
-                bool capas = lume_oficial_reabrir(0, capasNovas, agora - ultimoToque, ocupado) != 0;
-                if (capas || lume_oficial_reabrir(oficialNaTela, baixada, agora - ultimoToque, ocupado)) {
-                    printf("[lume] catalogo oficial v%d -> v%d%s: reabrindo\n", oficialNaTela, baixada, capas ? ", capas novas" : "");
-                    lume_draw_loading(capas ? "Capas novas" : "Lista de jogos nova", "O Lume reabre em instantes");
-                    presentRaw(); SDL_Delay(400);
-                    lume_linux_sair();
-                }
+            if (agora >= proxima) { proxima = agora + 1000; char conta[96]; lume_cloud_conta(conta, sizeof conta); if (strcmp(conta, listaConta) && !listaPronta) { listaPronta = 1; listaPedida = 2; } }   // entrou, saiu ou trocou de conta
+            bool livre = !pairing && !emuActive && mode != 3 && lume_pode_recarregar();
+            if (lume_lista_trocar_agora(listaPronta, livre, mode == 1 ? 60000u : agora - ultimoToque, agora)) {
+                if (mode != 1) { lume_draw_loading("Lista nova recebida", "Atualizando a Loja\xE2\x80\xA6"); presentRaw(); }
+                listaTrocar(); last = SDL_GetTicks();
+                char m[120]; snprintf(m, sizeof m, "Lista nova recebida  \xE2\x80\xA2  %d %s", listaItens, listaItens == 1 ? "item" : "itens"); lume_toast(m);
             }
         }
-#endif
         // Rolagem/filtro pode revelar capas que ainda não estavam na janela
         // inicial. Agenda essas capas e reinicia apenas a thread de sincronização
         // (sem reconstruir o catálogo nem bloquear a interface).
@@ -3687,7 +3615,8 @@ int main(int, char**) {
             char nick[64], av[40]; lume_cloud_profile_get(nick, sizeof nick, av, sizeof av);
             int avi = -1; for (int i = 0; i < LUME_AVATAR_MAX; i++) { char id[48]; snprintf(id, sizeof id, "lume-%s", LUME_AVATAR_IDS[i]); if (!strcmp(av, id)) avi = i; }
             if (!profPending[0] && !lume_cloud_profile_busy()) lume_profile_info(linked, nick, avi);
-            lume_cloud_info(linked ? (nick[0] ? nick : "Conectada") : "Entrar ou criar conta", sst); } }
+            char lc[160], ll[600]; listaTexto(lc, sizeof lc, ll, sizeof ll);
+            lume_conta_ajuda(linked ? ll : ""); lume_cloud_info(linked ? lc : "Entrar ou criar conta", sst); } }
         // Convite da conta Lume: uma vez por abertura, com a interface já na tela, se não houver conta
         // (e a pessoa não tiver escolhido "não perguntar de novo").
         { static bool asked = false; static uint32_t readyAt = 0;

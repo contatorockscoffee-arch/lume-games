@@ -39,6 +39,11 @@ int         lume_cloud_profile_refresh(const char* setAvatar);
 int         lume_cloud_profile_get(char* nick, int nn, char* avatar, int an);
 int         lume_cloud_profile_busy(void);
 
+// Lista da conta e capas (lume_lista.h). conta: id da conta desta sessão ("" e 0 = sem conta). baixar: GET de um caminho ("/...")
+// deste servidor, entregue aos pedaços (não junta na memória); devolve o status ou < 0 sem rede ou cortado no meio.
+int         lume_cloud_conta(char* out, int n);
+int         lume_cloud_baixar(const char* caminho, int comConta, const char* etag, int (*recebe)(void*, const unsigned char*, size_t), void* ru, char* why, int wl);
+
 // Pedido à API com a conta conectada (bloqueia: chamar de uma thread). Devolve o status HTTP (< 0 sem rede);
 // *resp recebe o corpo 2xx (liberar com free); erro volta só como status. Usado pela Comunidade (lume_comunidade.cpp).
 int         lume_cloud_api(const char* method, const char* pathQ, const char* json, char** resp, int* respLen, char* why, int wl);

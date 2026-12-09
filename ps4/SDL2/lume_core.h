@@ -94,6 +94,16 @@ enum {
 // Sem resolvedor, o núcleo compara "console" com a pasta, o nome e a sigla registrados.
 void        lume_set_rom_resolver(int (*fn)(const char* console, const char* file));
 int         lume_feed_skipped(void);                // itens da última lista de ROMs ignorados (console desconhecido)
+// Itens da lista que este aparelho não mostra, por motivo, desde lume_begin_catalog.
+enum { LUME_PULADO_CONSOLE = 0, LUME_PULADO_EMULADOR, LUME_PULADO_ARQUIVO, LUME_PULADO_LIMITE, LUME_PULADO_N };
+int         lume_feed_pulados(int motivo);
+const char* lume_game_capa_console(int index);     // PKG de PS1, PS2 e PSP: console da chave da capa ("" = outro)
+int         lume_cover_own(int index);             // 1 = capa escolhida pela pessoa: vence o pacote
+int         lume_pode_recarregar(void);            // 1 = nenhuma janela, menu ou teclado aberto
+int         lume_selecionado(void);                // item marcado na grade (-1 = nenhum)
+void        lume_selecionar(int index);
+int         lume_add_avulso(const char* url, const char* title, const char* titleId, int sys, const char* file);   // item da fila fora da lista
+void        lume_conta_ajuda(const char* text);    // Configurações > Conta: conta em uso e estado da lista
 int         lume_game_is_romdl(int index);          // 1 = item de lista de ROMs (fila de ROMs, não de PKG)
 const char* lume_game_file(int index);              // nome do arquivo a gravar (item de lista de ROMs ou compactado)
 int         lume_game_is_comp(int index);           // 2.5.0: 1 = item da Loja de compactados (extrai depois de baixar)

@@ -14,6 +14,5 @@ set -- "https://exemplo.test/a.png" "https://exemplo.test/Jogo%20Teste%20(USA).p
 node -e 'const K=require(process.argv[1]);for(const u of process.argv.slice(2)){const k=K.url(u);console.log(k?K.hashHex(k):"0".repeat(16))}' "$P/../desktop/app/capas-chave.js" "$@" > "$T/js"
 cmp "$T/c" "$T/js" || { echo "FALHOU: a chave da capa é diferente no PC e no PS4"; exit 1; }
 [ "$(sed -n 4p "$T/c")" = "$(sed -n 5p "$T/c")" ] || { echo "FALHOU: capa enviada ao servidor depende do endereço"; exit 1; }
-# nada de baixar sem olhar o pacote e a anotação de capa que não existe
-grep -q 'fileExists(path) || capasHasUrl(url)' "$P/SDL2/main.cpp" && grep -q '!\*key || capaNaoExiste(url)) return;' "$P/SDL2/main.cpp" || { echo "FALHOU: capa do pacote ou inexistente volta a ser baixada"; exit 1; }
+# (não baixar o que está no pacote ou já falhou: test_capas_abertura.sh)
 echo "ok: capa do catálogo tem a mesma chave no PC, no PS4 e no Bartop"

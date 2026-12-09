@@ -2,7 +2,7 @@ name: PS4 - testes (PR)
 # Roda só os testes do PS4 que compilam no PC; não gera nem publica nada.
 on:
   pull_request:
-    paths: ['ps4/**', '.github/workflows/testes-ps4.yml']
+    paths: ['ps4/**', 'cloud/**', 'desktop/conta-catalogo.js', 'desktop/acervo.js', 'desktop/cloud-sync.js', 'desktop/test/*-de-teste.js', 'desktop/test/servidor-nuvem.js', 'desktop/test/test-conta-ponta-a-ponta.js', '.github/workflows/testes-ps4.yml']
   workflow_dispatch:
 permissions:
   contents: read   # o kit de build é release deste repositório
@@ -19,6 +19,16 @@ jobs:
         run: sh ps4/tests/test_pastas_roms.sh
       - name: Capa do catálogo achada no pacote (dados inventados)
         run: sh ps4/tests/test_capas_url.sh
+      - name: Segunda abertura e lista nova não pedem capas de novo; a escolhida vence (dados inventados)
+        run: sh ps4/tests/test_capas_abertura.sh
+      - name: Console escrito por extenso é reconhecido
+        run: sh ps4/tests/test_consoles.sh
+      - name: Trocar a lista com o app aberto (dados inventados)
+        run: sh ps4/tests/test_troca.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Servidor, dois PCs e consoles na mesma conta (dados inventados)
+        run: node desktop/test/test-conta-ponta-a-ponta.js
 
   testes:
     runs-on: windows-latest
