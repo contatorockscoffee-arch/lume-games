@@ -119,3 +119,13 @@ jobs:
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
+
+      # Programa com os nomes das funções: traduz o "backtrace" do registro do PS4 (porta 3232) quando o app fecha
+      # sozinho (CE-34878-0). Não vai para o PS4; só fica aqui para investigar.
+      - name: Nomes das funções (para ler quebras)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Games-PS4-${{ steps.versao.outputs.versao }}-simbolos
+          path: ps4/SDL2/x64/Release/*.elf
+          retention-days: 14
+          if-no-files-found: warn
