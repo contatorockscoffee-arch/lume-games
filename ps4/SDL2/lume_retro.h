@@ -32,5 +32,6 @@ void        lume_retro_capa(int sys, const char* file, const char* title, char* 
 int         lume_retro_sys_is_arcade(int sys);                           // 1 = .zip é romset (não extrair)
 // Roda o jogo até o usuário sair pelo menu. Bloqueia. Retorna 0 se abriu; senão uma mensagem de erro.
 const char* lume_retro_play(int game);
+void     lume_retro_set_cover(const uint32_t* px, int w, int h);          // capa para o menu do jogo (copiada; nulo = sem capa)
 // Botões do controle na saída do jogo (para o app não ver "apertos" que foram do jogo).
 uint32_t lume_retro_last_buttons(void);

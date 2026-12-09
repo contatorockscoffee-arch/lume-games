@@ -14,8 +14,11 @@ static int pedido(int botao, int* acao = nullptr) {
     while ((a = lume_take_action(&g)) != 0) if (a == LUME_ACT_DOWNLOAD || a == LUME_ACT_PLAY) { n = atoi(lume_game_pkg_url(g) + 20); if (acao) *acao = a; }
     return n;
 }
-// Cor no meio da capa dos detalhes (vermelha quando é a capa inventada do teste).
-static const char* capa() { lume_tick(200); uint32_t p = lume_render()[(150 + 40 + 100) * 1920 + 360 + 40 + 60]; return (p & 0xffffff) == 0xff0000 ? "sim" : "nao"; }
+// A capa inventada (toda vermelha) está na janela de detalhes? Atrás da janela a tela escurece, então só a da janela tem a cor cheia.
+static const char* capa() {
+    for (int i = 0; i < 10; i++) { lume_tick(100); lume_render(); }
+    const uint32_t* f = lume_render(); int n = 0; for (int i = 0; i < 1920 * 1080; i++) n += (f[i] & 0xffffff) == 0xff0000; return n > 20000 ? "sim" : "nao";
+}
 int main(void) {
     lume_init(1920, 1080);
     lume_register_system(0, "Console Teste A", "CONSOLE TESTE A", "TSTA", 0x3366ff, "Core Teste A", "testa");
@@ -37,7 +40,7 @@ int main(void) {
         fprintf(stderr, "falha: renovação de URL pelo código do título\n"); return 1;
     }
     lume_set_system_count(0, 0); lume_set_system_count(1, 0);
-    aperta(LB_UP); aperta(LB_UP); for (int i = 0; i < 3; i++) aperta(LB_RIGHT); aperta(LB_DOWN); aperta(LB_CROSS);   // seção ROMs, primeiro console
+    aperta(LB_R1); aperta(LB_UP); aperta(LB_UP); for (int i = 0; i < 3; i++) aperta(LB_RIGHT); aperta(LB_DOWN); aperta(LB_CROSS);   // Loja, seção ROMs, primeiro console
     // anda pela grade do console A: quantos cards diferentes
     int visto[10] = {0}, cards = 0;
     for (int i = 0; i < 6; i++) {   // os cards cabem na primeira fileira

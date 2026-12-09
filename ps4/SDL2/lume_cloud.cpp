@@ -218,12 +218,12 @@ static char syncMsg[260] = ""; static uint32_t lastSyncAt = 0; static int lastUp
 static int syncThread(void*) {
     int up = 0, down = 0, failed = 0; char why[200] = ""; char msg[260] = "";
     bool lost = false;
-    if (netInit && !netInit()) snprintf(msg, sizeof msg, "Nuvem: a rede do PS4 não iniciou");
+    if (netInit && !netInit()) snprintf(msg, sizeof msg, "Nuvem: a rede não iniciou");
     else {
         EList L = {nullptr, 0, 0}; loadState(L);
         scanLocal(L, SAVES_DIR, "saves"); scanLocal(L, STATES_DIR, "states/ps4");
         Mem m; int st = call("GET", "/saves?format=tsv", nullptr, 0, nullptr, nullptr, m, why, sizeof why);
-        if (st == 401) { lost = true; snprintf(msg, sizeof msg, "A conta Lume foi desconectada deste PS4. Conecte de novo em Configurações."); free(m.buf); }
+        if (st == 401) { lost = true; snprintf(msg, sizeof msg, "A conta Lume foi desconectada deste aparelho. Conecte de novo em Ajustes."); free(m.buf); }
         else if (st != 200) { snprintf(msg, sizeof msg, "Nuvem: sem conexão (%s)", why[0] ? why : "servidor fora do ar"); free(m.buf); }
         else {
             for (char* line = m.buf ? strtok((char*)m.buf, "\n") : nullptr; line; line = strtok(nullptr, "\n")) {
@@ -272,7 +272,7 @@ static int syncThread(void*) {
                 }
             }
             saveState(L);
-            if (lost) snprintf(msg, sizeof msg, "A conta Lume foi desconectada deste PS4. Conecte de novo em Configurações.");
+            if (lost) snprintf(msg, sizeof msg, "A conta Lume foi desconectada deste aparelho. Conecte de novo em Ajustes.");
             else if (up || down || failed) {
                 int k = snprintf(msg, sizeof msg, "Nuvem:");
                 if (up) k += snprintf(msg + k, sizeof msg - k, " %d save%s enviado%s", up, up == 1 ? "" : "s", up == 1 ? "" : "s");
@@ -319,7 +319,7 @@ static char pairCode[16], pairUrl[200], pairLink[300], pairPoll[80], pairMsg[200
 static uint8_t pairQr[177 * 177]; static int pairQrN = 0;
 static int pairThread(void*) {
     char why[200] = "";
-    if (netInit && !netInit()) { snprintf(pairMsg, sizeof pairMsg, "A rede do PS4 não iniciou"); pairSt = -1; pairRunning = 0; return 0; }
+    if (netInit && !netInit()) { snprintf(pairMsg, sizeof pairMsg, "A rede não iniciou"); pairSt = -1; pairRunning = 0; return 0; }
 #ifdef LUME_LINUX
     const char* req = "{\"name\":\"Bartop\"}";
 #else
@@ -443,7 +443,7 @@ int lume_cloud_export_usb(char* msg, int n) {
     const char* usb = nullptr; struct stat st;
     static const char* USB[] = {"/mnt/usb0", "/mnt/usb1", "/mnt/usb2", "/mnt/usb3"};
     for (const char* u : USB) if (stat(u, &st) == 0 && S_ISDIR(st.st_mode)) { DIR* d = opendir(u); if (d) { closedir(d); usb = u; break; } }
-    if (!usb) { snprintf(msg, n, "Nenhum pendrive encontrado. Ligue um pendrive (exFAT ou FAT32) no PS4."); return 0; }
+    if (!usb) { snprintf(msg, n, "Nenhum pendrive encontrado. Ligue um pendrive (exFAT ou FAT32)."); return 0; }
     time_t now = time(nullptr); struct tm tmv; localtime_r(&now, &tmv);
     char dst[300]; snprintf(dst, sizeof dst, "%s/lume/backup-saves/%04d-%02d-%02d_%02d%02d", usb, tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min);
     char a[340], b[340]; snprintf(a, sizeof a, "%s/saves", dst); snprintf(b, sizeof b, "%s/states", dst);

@@ -19,6 +19,7 @@ int main() {
     printf("memoria=%s\n", depois[5] - depois[2] < 100000 ? "estavel" : "cresce");
     const char* g = "{\"DATA\":{\"https://example.com/a.pkg\":{\"name\":\"Alfa\",\"title_id\":\"CUSA90001\",\"group\":\"g1\"},\"https://example.com/b.pkg\":{\"name\":\"Beta\",\"title_id\":\"CUSA90002\",\"group\":\"g1\"},\"https://example.com/c.pkg\":{\"name\":\"Gama\",\"title_id\":\"CUSA90003\"}}}";
     lume_begin_catalog(); lume_add_feed(g, (int)strlen(g), LUME_FEED_GAMES); lume_end_catalog();
+    aperta(LB_TRIANGLE);   // em Jogos, ainda sem nenhum, leva para a Loja
     int visto[3] = {0}, cards = 0; for (int i = 0; i < 4; i++) { int k = aperta(LB_TRIANGLE); if (k >= 0 && k < 3 && !visto[k]) { visto[k] = 1; cards++; } aperta(LB_RIGHT); }
     printf("cards=%d\n", cards);
 }

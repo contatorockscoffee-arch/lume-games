@@ -48,6 +48,12 @@
 #include "lume_https.h"
 #include "lume_retro.h"
 #include "lume_cloud.h"
+#include "lume_som_menu.h"
+#include "lume_hora.h"
+#include "lume_fluidez.h"
+#ifdef LUME_LINUX
+#include "lume_escala.h"
+#endif
 #include "lume_comunidade.h"
 #include "lume_unzip.h"
 #include "lume_7z.h"        // 2.5.0: Loja de compactados (extrai .7z no PS4)
@@ -95,7 +101,7 @@ static const Feed FEEDS[] = {
     // Bartop: só o que roda num PC. A lista de ROMs é a mesma do Lume Desktop (desktop/app/archive-roms.json no main):
     // atualizou lá, o Bartop baixa na abertura seguinte; sem internet, usa a cópia salva ou a que vem na imagem.
     {"archive-roms.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/desktop/app/archive-roms.json", LUME_FEED_ROMS},
-#elif !LUME_CLEAN_BUILD
+#else
     {"archive-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/archive-feed.json", LUME_FEED_GAMES},
     {"torrent-feed.json", "https://raw.githubusercontent.com/contatorockscoffee-arch/lume-games/main/catalogs/ps4/torrent-feed.json", LUME_FEED_GAMES},
     {"ps1.json",       "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/ps1.json",       LUME_FEED_PS1},
@@ -111,9 +117,6 @@ static const Feed FEEDS[] = {
     {"themes.json",    "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/themes.json",    LUME_FEED_THEMES},
     {"archive-roms.json", "", LUME_FEED_ROMS},
     {"fast-pkgs.json", "", LUME_FEED_FAST},
-#else
-    {"homebrew.json",  "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/homebrew.json",  LUME_FEED_HOMEBREW},
-    {"emulators.json", "https://raw.githubusercontent.com/Dinos17/FPKGi-Catalog-Hub/main/ps4/emulators.json", LUME_FEED_EMULATORS},
 #endif
 };
 static const int NFEEDS = sizeof(FEEDS) / sizeof(FEEDS[0]);
@@ -1377,7 +1380,7 @@ static int dlWorker(void*) {
         } else if (isTorrentSource(torrentSrc)) {
             // 2.4.1: magnet/.torrent → backend BitTorrent (sem relay, sem pkg-zone, sem Range HTTP).
             result = httpInit() ? downloadTorrent(torrentSrc, next, why1, sizeof why1) : 2;
-            if (result == 2 && !why1[0]) snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
+            if (result == 2 && !why1[0]) snprintf(why1, sizeof why1, "A rede não iniciou (veja o log)");
         } else if (httpInit()) {
             // Retentativa contínua por PKG. Depois da primeira queda, o .part
             // é preservado e cada tentativa usa Range para continuar. O usuário
@@ -1484,7 +1487,7 @@ static int dlWorker(void*) {
                 // primeira espera (2 s) em vez de crescer até 15 s.
                 attempt = (next->got > gotBefore + (1 << 20)) ? 1 : attempt + 1;
             }
-        } else snprintf(why1, sizeof why1, "A rede do PS4 não iniciou (veja o log)");
+        } else snprintf(why1, sizeof why1, "A rede não iniciou (veja o log)");
         if (result == 0) { char done[300]; snprintf(done, sizeof done, "%s.part", path); lume_src_forget(done); }
         // 2.4.2: cancelado pelo usuário → apaga o .part (o arquivo já foi fechado).
         if (result == 1 || next->cancel) removeCancelledPart(next);
@@ -1632,7 +1635,7 @@ static void updateRun() {
     free(raw); updateState.checking = 0;
     if (!hasVersion || !hasUrl || !url[0] || updateVersionCompare(version, updateVersaoAtual()) <= 0) { updateState.current = 1; updateSetNote("Você já está na versão mais recente"); return; }
     if (strncmp(url, "https://", 8) != 0) { updateState.failed = 1; updateSetNote("A atualização não usa HTTPS"); return; }
-    if (strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.failed = 1; updateSetNote("O PKG publicado não pertence ao Lume Games"); return; }
+    if (strcmp(cid, UPDATE_CONTENT_ID) != 0) { updateState.failed = 1; updateSetNote("O PKG publicado não pertence ao Lume"); return; }
     // Só aceita o que foi publicado com a chave do Lume (o PC de quem publica). Um servidor ou rede
     // adulterados não conseguem trocar o pacote: versão, tamanho, SHA-256 e link estão assinados.
     if (!lume_update_verify(version, cid, expectedSize, sha, url, sig)) { updateState.failed = 1; updateSetNote("A atualização publicada não tem a assinatura do Lume; foi ignorada"); return; }
@@ -1751,7 +1754,7 @@ static void updateInstall() {
     uint32_t ctype = pkgContentType(updateState.path); bool isPatch = ctype == 0x1E;
     printf("[lume] atualizacao: tipo do PKG 0x%02X (%s)\n", (unsigned)ctype, isPatch ? "patch" : "aplicativo completo");
     { // 2.2.2: AppInstUtil primeiro (arquivo, depois servidor local)
-        char title0[64]; snprintf(title0, sizeof title0, "Lume Games %s", updateState.version);
+        char title0[64]; snprintf(title0, sizeof title0, "Lume %s", updateState.version);
         char url0[300] = ""; if (ensureServer()) snprintf(url0, sizeof url0, "http://127.0.0.1:%d/%s", srvPort, name);
         const char* aTries[2] = {sp, url0[0] ? url0 : nullptr};
         for (int i = 0; i < 2 && aTries[i]; i++) if (aiuInstall(aTries[i], title0) == 0 || (printf("[lume] atualizacao: AppInstUtil recusou %s\n", aTries[i]), false)) {
@@ -1765,7 +1768,7 @@ static void updateInstall() {
     if (!bgftInit()) { char m[420]; snprintf(m, sizeof m, "Instalação pelo app indisponível (%s). %s", bgftWhy, manual); lume_toast(m); return; }
     const char* tries[2] = {sp, nullptr}; int codes[2] = {0, 0};
     if (ensureServer()) { snprintf(url, sizeof url, "http://127.0.0.1:%d/%s", srvPort, name); tries[1] = url; }
-    char title[64]; snprintf(title, sizeof title, "Lume Games %s", updateState.version);
+    char title[64]; snprintf(title, sizeof title, "Lume %s", updateState.version);
     for (int i = 0; i < 2 && tries[i]; i++) {
         OrbisBgftDownloadParamEx p; memset(&p, 0, sizeof p);
         p.params.userId = userId; p.params.entitlementType = 5;
@@ -1821,20 +1824,20 @@ static void updatePollInstall() {
 static void updateRowText(char* out, int n) {
     UpdateState& u = updateState;
 #ifdef LUME_LINUX
-    if (u.installed) { snprintf(out, n, "%s instalada: Cruz reinicia", u.version); return; }
+    if (u.installed) { snprintf(out, n, "%s instalada: reiniciar", u.version); return; }
     if (u.installing) { snprintf(out, n, "Instalando %s…", u.version); return; }
 #endif
     if (u.installed) snprintf(out, n, "Instalada: feche e abra o Lume");
     else if (u.installing) snprintf(out, n, "Instalando %s: %d%%", u.version, u.installPct);
-    else if (u.ready) snprintf(out, n, "%s pronta: Cruz instala", u.version);
+    else if (u.ready) snprintf(out, n, "%s pronta: instalar", u.version);
     else if (u.downloading) {
         long long got, total; SDL_LockMutex(dlMtx); got = updateDl.got; total = updateDl.total; SDL_UnlockMutex(dlMtx);
         if (total > 0) snprintf(out, n, "Baixando %s: %d%%", u.version, (int)(got * 100 / total)); else snprintf(out, n, "Baixando %s…", u.version);
     }
     else if (u.checking || (!u.done && !u.failed && !u.current)) snprintf(out, n, "Procurando…");
-    else if (u.failed) snprintf(out, n, "Não deu certo: Cruz tenta de novo");
+    else if (u.failed) snprintf(out, n, "Não deu certo: tentar de novo");
     else if (u.current) snprintf(out, n, "Em dia (%s)", updateVersaoAtual());
-    else snprintf(out, n, "Cruz procura agora");
+    else snprintf(out, n, "Procurar agora");
 }
 
 // ------------------------------------------------------------------ fila de ROMs (listas de ROMs)
@@ -2080,7 +2083,7 @@ static int romWorker(void* soTorrent) {
         int result = 3; char why[300] = "";
         if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] rom ja estava no PS4: %s\n", path); }
         else if (lume_rom_fonte(romUrl(*next)) == LUME_FONTE_INVALIDA) { snprintf(why, sizeof why, "O Lume não sabe baixar o link deste item"); result = 2; }
-        else if (!httpInit()) snprintf(why, sizeof why, "A rede do PS4 não iniciou (veja o log)");
+        else if (!httpInit()) snprintf(why, sizeof why, "A rede não iniciou (veja o log)");
         else if (soTorrent) {
             if (fileSize(part) == 0) remove(part);   // sobra de quando o torrent era tratado como link comum
             result = downloadRomTorrent(romUrl(*next), dir, sys, next, why, sizeof why);
@@ -2164,7 +2167,7 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
     char torrentRoot[600] = "";
     int result = 3;
     if (fileExists(path) && fileSize(part) < 0) { result = 0; printf("[lume] compactado ja baixado: %s\n", path); }   // extração anterior falhou: não baixa de novo
-    else if (!httpInit()) { snprintf(why, whyLen, "A rede do PS4 não iniciou (veja o log)"); return 2; }
+    else if (!httpInit()) { snprintf(why, whyLen, "A rede não iniciou (veja o log)"); return 2; }
     else if (isTorrentSource(src)) {
         arch[0] = 0;
         result = downloadTorrent(src, d, why, whyLen, arch, sizeof arch, torrentRoot, sizeof torrentRoot);
@@ -2428,8 +2431,7 @@ static int readyQ[8192]; static int nReady = 0;
 static volatile int wDone = 0, wFailed = 0, wTotal = 0, wFinished = 0, wNetFail = 0;
 static volatile int coverPaused = 0;
 // coversOnly: a thread reiniciada só para capas da tela não baixa de novo as listas do catálogo.
-// emuActive: modo emulador: só as capas que estão na tela (game >= 0); as da Loja ficam para depois.
-static volatile int coversOnly = 0, emuActive = 0;
+static volatile int coversOnly = 0;
 static char wStatus[160] = "";
 static SDL_Thread* worker = nullptr;
 // Lista do servidor (lume_lista_app.h). Pronta: há outra no disco, e o laço principal troca. Pedida: 1 = conferir quando der, 2 = já.
@@ -2827,9 +2829,6 @@ static void queueAllMissingCoverJobs() {
 // Capas dos itens da fila que estão na tela (aba Downloads ou o painel da fila nas grades).
 // 2.3.7: só os que aparecem; antes eram todos os itens da fila, decodificados a cada 180 ms.
 static int queueDownloadCoverJobs() {
-    // Ao executar um emulador, a prioridade é manter RAM contígua para o core;
-    // a fila volta a hidratar as miniaturas assim que retornamos à interface.
-    if (emuActive) return 0;
     int ids[16]; int n = lume_queue_cover_indices(ids, 16);
     for (int k = n - 1; k >= 0; k--) requestCover(ids[k]);
     return 0;
@@ -2895,11 +2894,10 @@ static int workerMain(void*) {
     setStatus("Baixando capas\xE2\x80\xA6");
     for (;;) {
         while (coverPaused) SDL_Delay(100);
-        // primeiro as capas que estão na tela (game >= 0); no modo emulador, só elas (as da Loja e dos
-        // itens novos do catálogo ficam para quando a pessoa voltar para a Loja ou para a próxima abertura)
+        // primeiro as capas que estão na tela (game >= 0)
         SDL_LockMutex(mtx); int i = -1;
         for (int k = 0; k < nJobs && i < 0; k++) if (!jobs[k].taken && jobs[k].game >= 0) i = k;
-        if (!emuActive) for (int k = 0; k < nJobs && i < 0; k++) if (!jobs[k].taken) i = k;
+        for (int k = 0; k < nJobs && i < 0; k++) if (!jobs[k].taken) i = k;
         Job j; if (i >= 0) { jobs[i].taken = true; j = jobs[i]; }
         SDL_UnlockMutex(mtx);
         if (i < 0) break;
@@ -3039,20 +3037,27 @@ static void sdlPadEvent(const SDL_Event& e) {
 static SDL_Window* window = nullptr;
 static SDL_Surface* frame = nullptr;
 // Mostra o framebuffer como está (usado pelos emuladores, que desenham direto nele).
-static void presentRaw() {
-    SDL_Surface* ws = SDL_GetWindowSurface(window);
+static void presentRaw();
+#include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
+static void entrega() {
 #ifdef LUME_LINUX
-    // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
-    if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); SDL_UpdateWindowSurface(window); }
+    SDL_Surface* ws = SDL_GetWindowSurface(window); SDL_UpdateWindowSurface(window);
     if (ws && ws->format->BytesPerPixel == 4 && ws->format->Rmask == 0x00FF0000) lume_remoto_quadro(ws->pixels, ws->w, ws->h, ws->pitch, ws->w, ws->h, 0, 0, ws->w, ws->h, 1);
     else lume_remoto_quadro(frame->pixels, frame->w, frame->h, frame->pitch, frame->w, frame->h, 0, 0, frame->w, frame->h, 1);
-    // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
-    if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
 #else
-    if (ws) { SDL_BlitSurface(frame, nullptr, ws, nullptr); SDL_UpdateWindowSurface(window); }
+    SDL_UpdateWindowSurface(window);
 #endif
 }
-static void present() { lume_render(); presentRaw(); }
+static void presentRaw() {
+    SDL_Surface* ws = SDL_GetWindowSurface(window); telasSis.n = 0;      // a tela inteira: o próximo quadro da interface também copia tudo
+#ifdef LUME_LINUX
+    // tela de qualquer tamanho (linux/app); o menu pode esticar (Formato do menu), o jogo nunca
+    if (ws) { if (coverPaused) lume_linux_blit(frame, ws); else lume_linux_blit_menu(frame, ws); }
+#else
+    if (ws) SDL_BlitSurface(frame, nullptr, ws, nullptr);
+#endif
+    entrega();
+}
 #ifdef LUME_LINUX
 // Configurações do Bartop: som (P2/HDMI), resolução e formato do menu. O que está em uso na tela e no som
 // (lido do settings.txt na abertura); -1 = nunca escolhido (= padrão 0).
@@ -3090,13 +3095,13 @@ static void cloudAction(int row) {
     static uint32_t unlinkAsk = 0;
     if (row == 4) {
         FILE* f = fopen(ACCT_SKIP, "wb"); if (f) { fputs("1\n", f); fclose(f); }
-        lume_toast("Tudo bem. Para entrar depois: Configurações \xE2\x86\x92 Conta Lume");
+        lume_toast("Tudo bem. Para entrar depois: Ajustes, Conta Lume");
         return;
     }
     if (row == 0) {
         if (!lume_cloud_linked()) { if (lume_cloud_pair_start()) { pairing = true; lume_pair_show("", "", nullptr, 0, "Pedindo um código\xE2\x80\xA6"); } return; }
         if (SDL_GetTicks() - unlinkAsk < 4000) { lume_cloud_unlink(); unlinkAsk = 0; lume_account_prompt(1); lume_toast("Conta Lume desconectada. Entre novamente para baixar."); }
-        else { unlinkAsk = SDL_GetTicks(); lume_toast("Conta Lume conectada  \xE2\x80\xA2  aperte Cruz de novo para desconectar"); }   // 2.4.0: sem e-mail na tela
+        else { unlinkAsk = SDL_GetTicks(); lume_toast("Aperte Cruz de novo para desconectar a Conta Lume"); }   // 2.4.0: sem e-mail na tela
     } else if (row == 1) {
         if (!lume_cloud_linked()) lume_account_prompt(1);   // convite: entrar ou criar conta
         else if (lume_cloud_sync_start(0)) lume_toast("Sincronizando os saves\xE2\x80\xA6");
@@ -3112,6 +3117,8 @@ static void cloudAction(int row) {
 static void playGame(int game) {
     printf("[lume] jogar: %s\n", lume_game_title(game));
     coverPaused = 1;
+    { const uint32_t* p = nullptr; int w = 0, h = 0; bool tem = lume_cover_poster(game, &p, &w, &h); lume_retro_set_cover(tem ? p : nullptr, w, h); }   // capa no menu do jogo
+    arteEsvazia();
     decFlush(true);   // nenhuma capa decodificada esperando na RAM durante o jogo
     lume_prepare_for_game();
     SDL_Delay(150);
@@ -3132,40 +3139,37 @@ static void playGame(int game) {
 }
 
 
-// ------------------------------------------------------------------ modo emulador: biblioteca sob demanda
-// Na abertura só a contagem de jogos por console (cards "N jogos"). Os jogos de um console (itens, base
-// assets/retrodb/<pasta>.tsv e capas da janela visível) entram só quando a pessoa abre aquele console e
-// saem quando ela volta para os cards ou sai do modo emulador. Os jogos ficam sempre no fim do catálogo,
-// então os índices da Loja e da fila de downloads não mudam.
-static int emuSys = -1;   // console com os jogos no catálogo agora (-1 = nenhum)
+// ------------------------------------------------------------------ biblioteca sob demanda
+// Na abertura conta os jogos de cada console. Os jogos (itens, base assets/retrodb/<pasta>.tsv e capas da janela visível) entram
+// quando a interface pede: todos (LUME_SYS_MAX, aba Jogos) ou só os de um console. Ficam sempre no fim do catálogo, então os
+// índices da Loja e da fila de downloads não mudam.
+static int emuSys = -1;   // console com os jogos no catálogo agora (-1 = nenhum, LUME_SYS_MAX = todos)
 static int libFirstRom() { int k = lume_game_count(); while (k > 0 && lume_game_is_rom(k - 1)) k--; return k; }
+static int libCounts[LUME_SYS_MAX];
 static int recountLibrary() {
-    static int counts[LUME_SYS_MAX];
-    int total = lume_retro_count_library(counts);
+    int total = lume_retro_count_library(libCounts); int* counts = libCounts;
     for (int s = 0; s < LUME_SYS_MAX; s++) lume_set_system_count(s, counts[s]);
     return total;
 }
 static void unloadConsoleRoms() {
     int first = libFirstRom();
     if (first < lume_game_count()) { forgetCoverJobs(first); decForgetFrom(first); lume_remove_roms(); }
-    if (emuSys >= 0) printf("[lume] modo emulador: jogos de %s fora da memória\n", lume_sys_name(emuSys));
     emuSys = -1;
 }
 static int loadConsoleRoms(int sys, bool showLoading) {
-    unloadConsoleRoms();
-    if (showLoading) { lume_draw_loading(lume_sys_name(sys), "Lendo os jogos deste console\xE2\x80\xA6"); presentRaw(); }
-    uint32_t t0 = SDL_GetTicks();
-    int n = lume_retro_scan_system(sys);
+    unloadConsoleRoms(); bool todos = sys == LUME_SYS_MAX;
+    if (showLoading) { lume_draw_loading(todos ? "Seus jogos" : lume_sys_name(sys), todos ? "Lendo os jogos de todos os consoles\xE2\x80\xA6" : "Lendo os jogos deste console\xE2\x80\xA6"); presentRaw(); }
+    uint32_t t0 = SDL_GetTicks(); int n = 0;
+    for (int s = todos ? 0 : sys; s < (todos ? LUME_SYS_MAX : sys + 1); s++) { if (todos && libCounts[s] <= 0) continue; int q = lume_retro_scan_system(s); libCounts[s] = q; lume_set_system_count(s, q); n += q; }
     emuSys = sys;
-    lume_set_system_count(sys, n);
-    lume_console_loaded(sys);   // a grade aparece; as capas entram pela janela visível (queueVisibleCoverJobs)
-    printf("[lume] modo emulador: %s com %d jogos (%u ms)\n", lume_sys_name(sys), n, (unsigned)(SDL_GetTicks() - t0));
+    lume_console_loaded(sys);   // a lista aparece; as capas entram pela janela visível (queueVisibleCoverJobs)
+    printf("[lume] biblioteca: %s, %u ms\n", todos ? "todos os consoles" : lume_sys_name(sys), (unsigned)(SDL_GetTicks() - t0));
     return n;
 }
 
 #include "lume_lista_app.h"
 
-// ------------------------------------------------------------------ busca (teclado do PS4) e abrir apps
+// ------------------------------------------------------------------ teclado do PS4 (link de lista) e abrir apps
 // O teclado do sistema (sceImeDialog) trabalha com texto UTF-16 (2 bytes por caractere): aqui o wchar_t
 // do compilador tem 4 bytes, então os buffers são uint16_t.
 static int utf8ToUtf16(const char* s, uint16_t* out, int max) {
@@ -3189,7 +3193,6 @@ static void utf16ToUtf8(const uint16_t* s, char* out, int max) {
     }
     out[n] = 0;
 }
-static void present();
 static void releaseUiButtons() { // depois de um diálogo do sistema: nenhum aperto "vaza" para a interface
     for (int b = 0; b < LB_COUNT; b++) lume_button(b, 0);
     curDir = -1;
@@ -3212,37 +3215,10 @@ static bool waitImeDialog() {
     printf("[lume] teclado: resultado 0x%08X fim %d\n", (unsigned)gr, (int)res.endstatus);
     return gr == 0 && res.endstatus == ORBIS_DIALOG_OK;
 }
-static void openSearchKeyboard() {
-    static bool ready = false;
-    if (!ready) {
-        sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_COMMON_DIALOG);
-        sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
-        int r = sceCommonDialogInitialize();
-        printf("[lume] teclado: sceCommonDialogInitialize 0x%08X\n", (unsigned)r);
-        ready = true;
-    }
-    static uint16_t buf[130]; utf8ToUtf16(lume_search_text(), buf, 128);
-    static uint16_t title[40], hint[40]; utf8ToUtf16("Buscar por nome", title, 40); utf8ToUtf16("Nome do jogo ou app", hint, 40);
-    OrbisImeDialogSetting p; memset(&p, 0, sizeof p);
-    p.userId = (uint32_t)userId; p.type = ORBIS_TYPE_DEFAULT; p.enterLabel = ORBIS_BUTTON_LABEL_SEARCH;
-    p.maxTextLength = 120; p.inputTextBuffer = (wchar_t*)buf;
-    p.posx = 960; p.posy = 540; p.horizontalAlignment = ORBIS_H_CENTER; p.verticalAlignment = ORBIS_V_CENTER;
-    p.title = (const wchar_t*)title; p.placeholder = (const wchar_t*)hint;
-    // Libera o X que abriu a busca; se ele ainda estiver pressionado, o IME
-    // interpreta o mesmo evento como confirmar e fecha imediatamente.
-    releaseUiButtons();
-    SDL_Delay(120);
-    int r = sceImeDialogInit(&p, nullptr);
-    if (r < 0) { printf("[lume] teclado: sceImeDialogInit 0x%08X\n", (unsigned)r); lume_toast("Não deu para abrir o teclado do PS4"); return; }
-    // o teclado aparece por cima do app; a tela continua sendo desenhada enquanto ele está aberto
-    if (waitImeDialog()) { char u8[400]; utf16ToUtf8(buf, u8, sizeof u8); lume_set_search(u8); }
-    sceImeDialogTerm();
-    releaseUiButtons();
-}
 // Configurações > Listas de ROMs: o teclado do PS4 pede o link de uma lista (JSON). O link vai para
 // listas-roms.txt e a lista é baixada na hora (aparece na próxima abertura, junto com o catálogo).
 static void openListKeyboard() {
-    static bool ready = false; // mesmo preparo do teclado da busca (chamar de novo não faz mal)
+    static bool ready = false;
     if (!ready) { sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_COMMON_DIALOG); sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG); sceCommonDialogInitialize(); ready = true; }
     static uint16_t buf[1030]; buf[0] = 0;
     static uint16_t title[48], hint[48]; utf8ToUtf16("Link da lista de ROMs (JSON)", title, 48); utf8ToUtf16("https://...", hint, 48);
@@ -3286,7 +3262,7 @@ static void launchApp(int game) {
 
 int main(int, char**) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("[lume] Lume Games " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
+    printf("[lume] Lume " VERSION " iniciando (%u ms desde que o PS4 abriu o app)\n", (unsigned)(sceKernelGetProcessTime() / 1000));
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("[lume] SDL_Init: %s\n", SDL_GetError()); for (;;) SDL_Delay(1000); }
 #ifdef LUME_LINUX
     // Configurações do Bartop guardadas (resolução e formato do menu) valem já na abertura
@@ -3319,14 +3295,22 @@ int main(int, char**) {
         if (atlas && meta) lume_add_font(id, atlas, w, h, meta, len); else printf("[lume] fonte ausente: %s\n", lume_font_name(id));
         lume_png_free(atlas); free(meta);
     }
-    { int w = 0, h = 0; uint8_t* p = loadImageFile(ASSETS "images/logo.png", &w, &h); if (p) { lume_set_logo(p, w, h); lume_png_free(p); } }
+    { int w = 0, h = 0; uint8_t* p = loadImageFile(ASSETS "images/nome-lume.png", &w, &h); if (p) { lume_set_wordmark(p, w, h); lume_png_free(p); } }
     // 2.4.0: avatares do perfil (os mesmos desenhos do Lume desktop, em assets/images/avatar-*.png)
     for (int i = 0; i < LUME_AVATAR_MAX; i++) { char f[160]; snprintf(f, sizeof f, ASSETS "images/avatar-%s.png", LUME_AVATAR_IDS[i]); int w = 0, h = 0; uint8_t* p = loadImageFile(f, &w, &h); if (p) { lume_set_avatar_art(i, p, w, h); lume_png_free(p); } }
 
-    // Primeira imagem o quanto antes (só precisa das fontes e do logo); o resto carrega com ela na tela.
-    lume_draw_loading("Lume Games", "Abrindo a sua biblioteca\xE2\x80\xA6");
-    presentRaw();
-    printf("[lume] %u ms: primeira imagem na tela\n", (unsigned)SDL_GetTicks());
+    // Controle, ajustes e sons antes da abertura: ela já sai no tema escolhido, com som, e pode ser pulada.
+    if (!padInit()) {
+        printf("[lume] usando o controle pelo SDL\n");
+        if (userId < 0) sceUserServiceGetInitialUser(&userId);
+        SDL_InitSubSystem(SDL_INIT_JOYSTICK);
+        if (SDL_NumJoysticks() > 0) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
+    }
+    { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
+    somAjusta(); lume_som_iniciar("/app0/assets/audio"); grupoInicia();
+    printf("[lume] %u ms: abertura na tela\n", (unsigned)SDL_GetTicks());
+    bool firstRun = false; LumeNet nb; memset(&nb, 0, sizeof nb);
+    abertura([&]() {      // roda em outra thread, com a abertura na tela: aqui nada desenha
 
     // Pastas de dados (o pacote em /app0 é só leitura)
     sceKernelMkdir(DATA_DIR, 0777);
@@ -3349,9 +3333,7 @@ int main(int, char**) {
     // Sem isso, todas as ROMs embutidas eram descartadas como "console desconhecido".
     lume_retro_register();
     lume_set_rom_resolver(lume_retro_sys_for);
-    { int len = 0; char* st = readFile(SETTINGS_FILE, &len); if (st) { lume_settings_load(st, len); free(st); } }
     // A conta vem antes da lista: é ela que diz qual lista mostrar. Mesmo cliente HTTPS dos downloads, com tempo limite.
-    LumeNet nb; memset(&nb, 0, sizeof nb);
     nb.connect = ps4ConnectTO; nb.read = ps4Read; nb.write = ps4Write; nb.close = ps4Close; nb.entropy = ps4Entropy; nb.now = ps4Now;
     lume_cloud_setup(&nb, httpInit);
     listaIniciar();
@@ -3380,9 +3362,14 @@ int main(int, char**) {
     queueAllMissingCoverJobs();
     // Tela cheia de "Preparando sua biblioteca" só na primeira abertura de verdade (não a cada versão).
     int markLen = 0; char* mark = readFile(SYNC_MARK, &markLen);
-    bool firstRun = !mark;
+    firstRun = !mark;
     free(mark);
     printf("[lume] catalogo %d itens, %d capas em cache, %d para baixar, primeira vez: %d\n", count, cached, nJobs, firstRun ? 1 : 0);
+    favoritosLe();
+    // os jogos que a aba Jogos já pediu: com a abertura na tela, a pessoa não espera depois
+    for (int g, a; (a = lume_take_action(&g)) != LUME_ACT_NONE;) if (a == LUME_ACT_CONSOLE_OPEN) loadConsoleRoms(g, false);
+    });
+    arteInicia();
 
     int mode = (firstRun && nJobs > 0) ? 1 : 2;
     lume_sync_state(mode, 0, nJobs, 0, "Lendo o catálogo\xE2\x80\xA6");
@@ -3390,19 +3377,11 @@ int main(int, char**) {
     printf("[lume] %u ms: interface na tela\n", (unsigned)SDL_GetTicks());
     startWorker();
 
-    if (!padInit()) {
-        printf("[lume] usando o controle pelo SDL\n");
-        if (userId < 0) sceUserServiceGetInitialUser(&userId);
-        SDL_InitSubSystem(SDL_INIT_JOYSTICK);
-        if (SDL_NumJoysticks() > 0) { sdlPad = SDL_JoystickOpen(0); sdlHasHat = sdlPad && SDL_JoystickNumHats(sdlPad) > 0; }
-    }
     lume_retro_setup(padHandle, userId, presentRaw);
     lume_retro_set_window(window);
     { // jogos na rede (/data/lume-retro/rede.txt)
         lume_retro_set_net(&nb, httpInit);
-#if !LUME_CLEAN_BUILD
         if (lume_retro_net_start()) printf("[lume] jogos na rede: buscando a lista no servidor\n");
-#endif
         // nuvem de saves (conta Lume): sincroniza ao abrir, em segundo plano
         lume_cloud_sync_start(1);
     }
@@ -3420,10 +3399,8 @@ int main(int, char**) {
     if (!SDL_CreateThread(dlWorker, "lume-dl-2", nullptr)) printf("[lume] thread de download 2: %s\n", SDL_GetError());
     if (!SDL_CreateThread(dlWorker, "lume-dl-3", nullptr)) printf("[lume] thread de download 3: %s\n", SDL_GetError());
     if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
-#if !LUME_CLEAN_BUILD
     if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
     if (!SDL_CreateThread(romWorker, "lume-rom-bt", (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
-#endif
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
 #ifdef LUME_LINUX
@@ -3447,7 +3424,7 @@ int main(int, char**) {
         int shown = emuSys >= 0 ? loadConsoleRoms(emuSys, false) : total;
         lume_library_updated();
         char msg[160];
-        if (emuSys >= 0) snprintf(msg, sizeof msg, "%s: %d %s", lume_sys_name(emuSys), shown, shown == 1 ? "jogo" : "jogos");
+        if (emuSys >= 0 && emuSys < LUME_SYS_MAX) snprintf(msg, sizeof msg, "%s: %d %s", lume_sys_name(emuSys), shown, shown == 1 ? "jogo" : "jogos");
         else snprintf(msg, sizeof msg, "Biblioteca atualizada: %d %s", total, total == 1 ? "jogo" : "jogos");
         if (announce) lume_toast(msg);
         printf("[lume] biblioteca atualizada: %d jogos no total\n", total);
@@ -3495,6 +3472,8 @@ int main(int, char**) {
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
         lume_wifi_passo(); lume_controles_passo();
+        // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
+        if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
         {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu
             char t[120], cod[8]; int tem = lume_remoto_pedido(t, sizeof t, cod); lume_remote_prompt(tem ? t : nullptr, tem ? cod : "");
             if (lume_remoto_aviso(t, sizeof t)) lume_toast(t);
@@ -3518,28 +3497,13 @@ int main(int, char**) {
                 else lume_toast("O jogo ainda não apareceu na biblioteca. Veja o arquivo em Downloads.");
             }
             else if (act == LUME_ACT_PLAY) { if (lume_game_is_rom(game)) { playGame(game); played = true; } }
-            // modo emulador (aba Emuladores em tela cheia)
-            else if (act == LUME_ACT_EMU_ENTER) {   // as capas da Loja saem da memória (o cache em disco fica)
-                unloadConsoleRoms(); forgetCoverJobs(0); decFlush(false); lume_release_covers(); emuActive = 1;
-                printf("[lume] modo emulador: capas da Loja liberadas\n");
-            }
-            else if (act == LUME_ACT_EMU_LEAVE) {   // os jogos do console saem; a Loja recarrega a janela visível
-                unloadConsoleRoms(); decFlush(false); lume_release_covers(); emuActive = 0; listaPedida = 1;
-                printf("[lume] modo emulador: saiu (a Loja recarrega as capas da tela)\n");
-            }
-            else if (act == LUME_ACT_CONSOLE_OPEN) { loadConsoleRoms(game, true); played = true; }
-            else if (act == LUME_ACT_CONSOLE_CLOSE) { unloadConsoleRoms(); decFlush(false); lume_release_covers(); lume_library_updated(); }
+            else if (act == LUME_ACT_CONSOLE_OPEN) { loadConsoleRoms(game, true); played = true; }   // a interface precisa dos jogos de um console, ou de todos
             else if (act == LUME_ACT_REFRESH_LIB) {
                 refreshLibrary(true);
-#if !LUME_CLEAN_BUILD
                 lume_retro_net_start();   // e relê o servidor em segundo plano
-#endif
             }
-            else if (act == LUME_ACT_SEARCH) { openSearchKeyboard(); played = true; }
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
-#if !LUME_CLEAN_BUILD
             else if (act == LUME_ACT_CLOUD && game == 3) { openListKeyboard(); played = true; } // Listas de ROMs
-#endif
             else if ((act == LUME_ACT_DOWNLOAD || act == LUME_ACT_RETRY) && !lume_cloud_linked()) {
                 // A conta Lume é obrigatória para que o usuário saiba como autorizar
                 // o relay do Archive antes de iniciar uma fila de downloads.
@@ -3555,9 +3519,9 @@ int main(int, char**) {
                 printf("[lume] pedido para %s\n", game == 1 ? "desligar" : "reiniciar");
                 if (system(game == 1 ? "(sleep 1; poweroff) > /dev/null 2>&1 &" : "(sleep 1; reboot) > /dev/null 2>&1 &") != 0) lume_toast("Não deu certo. Tente de novo.");
             }
-            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5) && updateState.installed) lume_update_restart_prompt(updateState.version);
+            else if (act == LUME_ACT_CLOUD && game == 5 && updateState.installed) lume_update_restart_prompt(updateState.version);
 #endif
-            else if (act == LUME_ACT_CLOUD && game == (LUME_CLEAN_BUILD ? 3 : 5)) { // Configurações > Atualizações do Lume
+            else if (act == LUME_ACT_CLOUD && game == 5) { // Configurações > Atualizações do Lume
                 if (updateState.installed) lume_toast("A versão nova já foi instalada. Feche o Lume e abra de novo.");
                 else if (updateState.ready && !updateState.installing) lume_update_prompt(updateState.version, updateState.notes);
                 else if (updateState.installing || updateState.downloading || updateState.checking || !updateState.done) { char m[260]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", updateState.note[0] ? updateState.note : "Procurando atualização…"); SDL_UnlockMutex(dlMtx); lume_toast(m); }
@@ -3572,7 +3536,7 @@ int main(int, char**) {
         {   // lista nova (da conta ou a geral): entra na tela sem reabrir, quando a pessoa não está no meio de algo
             static uint32_t proxima = 0; uint32_t agora = SDL_GetTicks();
             if (agora >= proxima) { proxima = agora + 1000; char conta[96]; lume_cloud_conta(conta, sizeof conta); if (strcmp(conta, listaConta) && !listaPronta) { listaPronta = 1; listaPedida = 2; } }   // entrou, saiu ou trocou de conta
-            bool livre = !pairing && !emuActive && mode != 3 && lume_pode_recarregar();
+            bool livre = !pairing && mode != 3 && lume_pode_recarregar();
             if (lume_lista_trocar_agora(listaPronta, livre, mode == 1 ? 60000u : agora - ultimoToque, agora)) {
                 if (mode != 1) { lume_draw_loading("Lista nova recebida", "Atualizando a Loja\xE2\x80\xA6"); presentRaw(); }
                 listaTrocar(); last = SDL_GetTicks();
@@ -3608,8 +3572,7 @@ int main(int, char**) {
         { static uint32_t lastInfo = 0; if (SDL_GetTicks() - lastInfo > 1000) { lastInfo = SDL_GetTicks(); char sst[160]; lume_cloud_status(sst, sizeof sst);
             // 2.4.0: perfil (apelido e avatar) da conta; o e-mail não aparece mais na tela
             bool linked = lume_cloud_linked() != 0;
-            // no modo emulador nada de rede extra: o perfil espera a volta para a Loja (o avatar escolhido fica guardado)
-            if (linked && !emuActive && !lume_cloud_profile_busy() && (profPending[0] || SDL_GetTicks() >= profNextAt)) {
+            if (linked && !lume_cloud_profile_busy() && (profPending[0] || SDL_GetTicks() >= profNextAt)) {
                 if (lume_cloud_profile_refresh(profPending[0] ? profPending : nullptr)) { profPending[0] = 0; profNextAt = SDL_GetTicks() + 10 * 60 * 1000; }
             }
             char nick[64], av[40]; lume_cloud_profile_get(nick, sizeof nick, av, sizeof av);
@@ -3630,7 +3593,8 @@ int main(int, char**) {
             if (nn) snprintf(msg, sizeof msg, "Servidor: %d jogos na rede", nn); else snprintf(msg, sizeof msg, "Servidor: %s", nm[0] ? nm : "nenhum jogo encontrado");
             lume_toast(msg);
         } }
-        if (romLibDirty) { // fila de ROMs: um jogo ficou pronto (ou foi excluído): relê as pastas
+        // fila de ROMs: um jogo ficou pronto (ou foi excluído): relê as pastas, depois que a pessoa para de apertar (segura a tela)
+        if (romLibDirty && SDL_GetTicks() - ultimoToque > 700) {
             romLibDirty = 0; char m[300]; SDL_LockMutex(dlMtx); snprintf(m, sizeof m, "%s", romReadyMsg); romReadyMsg[0] = 0; SDL_UnlockMutex(dlMtx);
             refreshLibrary(false);
             if (m[0]) lume_toast(m);
@@ -3655,8 +3619,10 @@ int main(int, char**) {
 #ifdef LUME_LINUX
             lume_linux_aplicar();
 #endif
+            somAjusta();
          }
 
+        interfacePassa();
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
 #ifdef LUME_LINUX

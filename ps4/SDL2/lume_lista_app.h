@@ -109,12 +109,12 @@ static bool listaBuscar(bool abrindo) {
     return r >= 0 || r == LUME_LISTA_RECUSADA;
 }
 
-// Menu aberto: pergunta de tempos em tempos, ao voltar de um jogo e ao trocar de conta. Nunca com jogo ou modo emulador aberto.
+// Menu aberto: pergunta de tempos em tempos, ao voltar de um jogo e ao trocar de conta. Nunca com jogo aberto.
 static int listaVigia(void*) {
     uint32_t ultima = SDL_GetTicks(), espera = LISTA_INTERVALO, avisoEm = 0;
     for (;;) {
         SDL_Delay(1000);
-        if (coverPaused || emuActive) continue;
+        if (coverPaused) continue;
         if (!listaBuscou) { ultima = SDL_GetTicks(); continue; }   // a busca da abertura (workerMain) ainda não terminou
         if (avisoPendente && lume_cloud_linked() && SDL_GetTicks() >= avisoEm && httpInit()) { avisoEm = SDL_GetTicks() + 60000; listaAvisar(); }
         if (listaResultado == LUME_LISTA_SEM_REDE && espera == LISTA_INTERVALO) espera = 30000;   // sem internet: tenta logo e vai espaçando
@@ -129,7 +129,8 @@ static int listaVigia(void*) {
 // Troca a lista com o app aberto. A fila de downloads acompanha: item que saiu da lista continua nela.
 static void listaTrocar() {
     listaPronta = 0;
-    int emu = emuSys, marcado = lume_selecionado(); char url[2000] = ""; if (marcado >= 0) snprintf(url, sizeof url, "%s", lume_game_pkg_url(marcado));
+    int emu = emuSys, marcado = lume_selecionado(); char url[2000] = ""; if (marcado >= 0) snprintf(url, sizeof url, "%s", lume_game_is_rom(marcado) ? lume_game_path(marcado) : lume_game_pkg_url(marcado));
+    bool daBiblioteca = marcado >= 0 && lume_game_is_rom(marcado);
     struct Fila { char *url, *titulo, *id, *arquivo; int sys; }; static Fila fila[256];
     SDL_LockMutex(dlMtx);
     for (int i = 0; i < nDl; i++) { int g = dls[i].game; fila[i] = {strdup(lume_game_pkg_url(g)), strdup(lume_game_title(g)), strdup(lume_game_title_id(g)), strdup(lume_game_file(g)), lume_game_is_romdl(g) ? lume_game_sys(g) : -1}; }
@@ -144,26 +145,23 @@ static void listaTrocar() {
     }
     SDL_UnlockMutex(dlMtx);
     lume_end_catalog(); syncDownloadsToUi();
-    if (emu >= 0) loadConsoleRoms(emu, false);
-    if (url[0]) lume_selecionar(lume_find_game_by_url(url));
+    bool leu = false; for (int g, a; (a = lume_take_action(&g)) != LUME_ACT_NONE;) if (a == LUME_ACT_CONSOLE_OPEN) { loadConsoleRoms(g, false); leu = true; }   // os jogos que a aba aberta mostra
+    if (!leu && emu >= 0) loadConsoleRoms(emu, false);
+    if (url[0] && daBiblioteca) { for (int g = lume_game_count() - 1; g >= 0 && lume_game_is_rom(g); g--) if (!strcmp(lume_game_path(g), url)) { lume_selecionar(g); break; } }
+    else if (url[0]) lume_selecionar(lume_find_game_by_url(url));
     queueAllMissingCoverJobs();
     SDL_LockMutex(mtx); coverJobsAdded += nJobs; wTotal = wDone + nJobs; SDL_UnlockMutex(mtx);
 }
 
-// Configurações > Conta: qual conta, de quem é a lista e como ela está. O e-mail aparece só em parte.
-static void emailCurto(const char* e, char* out, int n) {
-    const char* a = strchr(e, '@'); if (!a) { snprintf(out, n, "%s", e); return; }
-    snprintf(out, n, "%.*s\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2%s", a - e > 2 ? 2 : 1, e, a);
-}
+// Ajustes > Conta Lume: como está a lista. Curto o bastante para caber em duas linhas; o e-mail não aparece na tela (COMPATIBILITY-CONTRACT.md).
 static void listaTexto(char* curto, int cn, char* longo, int ln) {
-    char eu[220], de[220]; emailCurto(lume_cloud_email(), eu, sizeof eu); emailCurto(listaFonte.m.de, de, sizeof de);
-    const char* st = listaPronta ? "lista nova chegando" : !listaBuscou ? "conferindo a lista" : listaResultado == LUME_LISTA_RECUSADA ? "entre de novo na conta" : listaResultado < 0 ? "sem internet, lista guardada" : "lista em dia";
+    const char* st = listaPronta ? "Lista nova chegando" : !listaBuscou ? "Conferindo a lista" : listaResultado == LUME_LISTA_RECUSADA ? "Entre de novo na conta" : listaResultado < 0 ? "Sem internet, lista guardada" : "Lista em dia";
     snprintf(curto, cn, "%s", st);
-    int n = snprintf(longo, ln, "Conta %s: %s, %d itens.", eu, st, listaItens);
-    if (listaFonte.tipo == FONTE_CONTA && de[0]) n += snprintf(longo + n, ln - n, " Quem muda a lista é a conta %s.", de);
-    int s = lume_feed_pulados(LUME_PULADO_EMULADOR), c = lume_feed_pulados(LUME_PULADO_CONSOLE), o = lume_feed_pulados(LUME_PULADO_ARQUIVO) + lume_feed_pulados(LUME_PULADO_LIMITE);
-    if (s + c + o && n < ln) n += snprintf(longo + n, ln - n, " Não aparecem aqui: %d sem emulador, %d de console desconhecido, %d por outro motivo.", s, c, o);
+    int n = snprintf(longo, ln, "%s: %d %s.", st, listaItens, listaItens == 1 ? "item" : "itens");
 #ifdef LUME_LINUX
-    if (n < ln) snprintf(longo + n, ln - n, " O Bartop recebe só as ROMs.");
+    if (n < ln) n += snprintf(longo + n, ln - n, " O Bartop recebe só as ROMs.");
 #endif
+    if (listaFonte.tipo == FONTE_CONTA && listaFonte.m.de[0] && n < ln) n += snprintf(longo + n, ln - n, " Quem muda a lista é a sua conta principal.");
+    int s = lume_feed_pulados(LUME_PULADO_EMULADOR), c = lume_feed_pulados(LUME_PULADO_CONSOLE), o = lume_feed_pulados(LUME_PULADO_ARQUIVO) + lume_feed_pulados(LUME_PULADO_LIMITE);
+    if (s + c + o && n < ln) snprintf(longo + n, ln - n, " Fora daqui: %d sem emulador, %d de console desconhecido, %d por outro motivo.", s, c, o);
 }

@@ -99,4 +99,4 @@ App novo com servidor antigo usa a lista geral, como antes.
 | Cards das fontes padrão saem quando há catálogo geral publicado | fica (dúvida) | já era assim, para não repetir jogos | |
 | Cards sem nenhum link não ficam na lista | fica (dúvida) | regra da 2.9.3 | |
 | Rotas do servidor usadas por versões antigas | ficam | apps instalados dependem delas | testes do `cloud/` |
-| `prompt()` no FTP e na moderação | não mexido | mesmo defeito, fora desta área | |
+| `prompt()` no FTP e na moderação | trocado na reforma visual do Desktop | mesmo defeito | test/tela |

@@ -38,7 +38,7 @@ let falhas=0;const ok=(n,c,d)=>{if(!c)falhas++;console.log(c?'OK   ':'FALHA',n,c
     let g=await titulo(T,'Jogo Teste 9');
     ok('a capa escolhida vem marcada, e só baixa com a sessão da conta',g.propria===1&&/\/conta\/capa\//.test(g.capa)&&(await T.pede('capa '+g.capa.slice(g.capa.indexOf('/conta/')))).bytes===JPG.length,g);
     ok('o que o aparelho não mostra é contado com o motivo',v.pulados[1]===1&&v.pulados[0]===1&&/1 sem emulador, 1 de console desconhecido/.test(v.texto),[v.pulados,v.texto]);
-    ok('Configurações > Conta diz a conta (só em parte) e o estado',/^Conta an•••@teste\.invalid: lista em dia/.test(v.texto)&&v.curto==='lista em dia',v.texto);
+    ok('Ajustes > Conta Lume diz como está a lista, sem mostrar o e-mail',/^Lista em dia: \d+ ite/.test(v.texto)&&!v.texto.includes('@')&&v.curto==='Lista em dia',v.texto);
     r=(await aparelhos(ana)).aparelhos;
     ok('o servidor sabe que só este recebeu',r.find(a=>a.nome==='PS4 trabalho').emDia&&!r.find(a=>a.nome==='PS4 casa').emDia&&r.find(a=>a.nome==='PS4 trabalho').recebeu.pulados.length===2,r);
     v=await T.volta(false);ok('lista igual custa um pedido pequeno e não mexe na tela',v.busca===0&&!v.trocou&&v.pedidos===1&&v.bytes<1000,v);
@@ -68,7 +68,7 @@ let falhas=0;const ok=(n,c,d)=>{if(!c)falhas++;console.log(c?'OK   ':'FALHA',n,c
     await H.pede('corta 300000');v=await H.volta(false);
     ok('download cortado: continua a lista anterior inteira',v.busca===-1&&!v.trocou&&v.marca===antes&&v.itens>12000,v);
     await H.pede('corta -1');await H.pede('rede 0');v=await H.volta(false);
-    ok('sem internet: continua a lista guardada e avisa',v.busca===-1&&v.marca===antes&&/sem internet, lista guardada/.test(v.curto),v);
+    ok('sem internet: continua a lista guardada e avisa',v.busca===-1&&v.marca===antes&&/Sem internet, lista guardada/.test(v.curto),v);
     await H.pede('rede 1');await n.ligar();
     await H.pede('corta 900000');const meio=H.pede('busca 0').catch(()=>0);await new Promise(f=>setTimeout(f,30));await H.matar();await meio;
     H=await abre('casa');ok('desligado no meio do download: abre com a lista inteira',H.aberto.fonte===2&&H.aberto.itens>12000,H.aberto);
@@ -81,7 +81,7 @@ let falhas=0;const ok=(n,c,d)=>{if(!c)falhas++;console.log(c?'OK   ':'FALHA',n,c
     r=await aparelhos(ana);ok('ligada com o console da sala desligado: aparece na conta dela, esperando',r.contas[0]?.conta==='sala@teste.invalid'&&r.contas[0].aparelhos.find(a=>a.nome==='PS4 sala').emDia===false,r.contas);
     S=await abre('sala');v=await S.volta();g=await titulo(S,'Jogo Teste 9');
     ok('a sala liga e recebe a lista da Ana nesta abertura, com a capa escolhida',v.trocou===1&&v.itens>12000&&(await titulo(S,'Só da sala')).i<0&&(await S.pede('capa '+g.capa.slice(g.capa.indexOf('/conta/')))).r===200,v);
-    ok('a tela diz qual conta muda a lista',v.de==='ana@teste.invalid'&&/Quem muda a lista é a conta an•••@teste\.invalid/.test(v.texto),v.texto);
+    ok('a tela diz qual conta muda a lista',v.de==='ana@teste.invalid'&&/Quem muda a lista é a sua conta principal/.test(v.texto)&&!v.texto.includes('@'),v.texto);
     ok('e o PC da Ana vê o console da sala em dia',(await aparelhos(ana)).contas[0].aparelhos.find(a=>a.nome==='PS4 sala').emDia);
     const F=await abre('fora');v=await F.volta();
     ok('conta que não foi ligada não recebe nada, nem a capa',v.itens===0&&v.fonte===0&&(await F.pede('capa '+g.capa.slice(g.capa.indexOf('/conta/')))).r===404,v);
@@ -103,7 +103,7 @@ let falhas=0;const ok=(n,c,d)=>{if(!c)falhas++;console.log(c?'OK   ':'FALHA',n,c
     // aparelho retirado da conta
     const d=(await n.pede('GET','/devices',{token:ana})).devices.find(x=>x.nome==='PS4 casa'||x.name==='PS4 casa');
     await n.pede('POST','/devices/revoke',{token:ana,body:{id:d.id}});v=await H.volta(false);
-    ok('aparelho retirado da conta: a lista particular não aparece mais',v.busca===-2&&v.itens===0&&/entre de novo/.test(v.curto),v);
+    ok('aparelho retirado da conta: a lista particular não aparece mais',v.busca===-2&&v.itens===0&&/Entre de novo/.test(v.curto),v);
     await H.desliga();H=await abre('casa');ok('nem ao reabrir',H.aberto.itens===0,H.aberto);
 
     // servidor antigo, sem lista por conta: 404 não quebra nada
