@@ -15,7 +15,7 @@ export const LIMITES = { envioGzip: 64 * MB, documento: 160 * MB, registros: 400
 const RECENTES = 5, DIAS = 7;             // cópias anteriores: as 5 últimas e a última de cada um dos 7 dias mais recentes
 const FORMATO = 1;                        // sobe quando a conversão para PS4/Bartop muda: os aparelhos baixam de novo
 const CHAVE = /^[cxsfkl]:[^\u0000-\u001f]{1,900}$/;
-const CAPA = /^\/conta\/capa\/([0-9a-f]{64}\.(?:jpg|png))$/;
+const CAPA = /^\/conta\/capa\/([0-9a-f]{64}\.(?:jpg|png))$/, CAPA_GERAL = /^\/catalog\/capa\/[0-9a-f]{64}\.(?:jpg|png|webp)$/;
 const ORIGEM = 'lume-oficial::';
 const erro = (status, message, extra) => Object.assign(new Error(message), { status }, extra);
 
@@ -138,7 +138,7 @@ export function criarContaCatalogo({ pasta, catalogo }) {
     for (const [k, r] of Object.entries(mudancas)) {
       if (!CHAVE.test(k) || !r || typeof r !== 'object' || (r.v !== null && (typeof r.v !== 'object' || Array.isArray(r.v)))) throw erro(400, 'Uma das mudanças está em formato inválido.');
       if (r.v && JSON.stringify(r.v).length > LIMITES.registro) throw erro(413, 'Um dos itens é grande demais.');
-      if (k[0] === 'k' && r.v && !CAPA.test(r.v.capa || '') && !/^https:\/\/[^\s]{1,2000}$/i.test(r.v.capa || '')) throw erro(400, 'Uma das capas está em formato inválido.');
+      if (k[0] === 'k' && r.v && !CAPA.test(r.v.capa || '') && !CAPA_GERAL.test(r.v.capa || '') && !/^https:\/\/[^\s]{1,2000}$/i.test(r.v.capa || '')) throw erro(400, 'Uma das capas está em formato inválido.');
       const t = Math.min(Math.max(0, Math.floor(Number(r.t) || 0)), agora);       // relógio adiantado não vence para sempre
       limpas.push([k, { t, v: r.v, ...(r.m ? { m: String(r.m).slice(0, 12) } : {}) }]);
     }

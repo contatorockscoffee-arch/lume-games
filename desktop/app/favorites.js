@@ -8,6 +8,18 @@
   const esc=v=>typeof escapeHtml==='function'?escapeHtml(v):String(v??'');
   function load(){try{return new Map(Object.entries(JSON.parse(localStorage.getItem(KEY))||{}))}catch{return new Map()}}
   function save(){localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(records)))}
+  // vão para a conta os favoritos da Loja e das ROMs; o de homebrew baixado é um caminho deste PC
+  const vai=key=>/^(?:catalog|retro):/.test(key);
+  const naConta=(key,record)=>vai(key)?{k:'f:'+key,v:record||null}:null;
+  const NA_CONTA='lume-favoritos-na-conta';
+  if(window.desktop?.contaCatalogo&&localStorage.getItem(NA_CONTA)!=='1'){
+    const lista=[...records].map(([k,v])=>naConta(k,v)).filter(Boolean);
+    window.desktop.contaCatalogo('mudar',{lista}).then(r=>{if(r!==null)localStorage.setItem(NA_CONTA,'1')}).catch(()=>{});
+  }
+  function receber(mudancas){                                // [[chave, registro ou null]]
+    for(const [k,v] of mudancas)if(v)records.set(k,v);else records.delete(k);
+    save();updateCount();for(const [k] of mudancas)updateMarks(k);if(!q('#favoritesPage')?.hidden)render();
+  }
   function labels(keys){return (keys||[]).map(key=>catalogPlatforms?.labels?.[key]||key).filter(Boolean)}
   function catalogRecord(item){
     const info=catalogPlatforms.classify(item);
@@ -41,7 +53,8 @@
   }
   function toggle(record){
     if(records.has(record.key))records.delete(record.key);else records.set(record.key,record);
-    save();updateCount();updateMarks(record.key);decorate();
+    save();const m=naConta(record.key,records.get(record.key));if(m)lumeAcervo.mudar([m]);
+    updateCount();updateMarks(record.key);decorate();
     if(!q('#favoritesPage')?.hidden)render();
   }
   function addMark(card,record){
@@ -74,12 +87,13 @@
   }
   function favoriteCard(record){
     const card=document.createElement('article');card.className='media-card favorite-card';
-    card.innerHTML='<img class="card-cover" src="'+esc(record.cover)+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">'+esc(record.group)+'</span><span class="card-info"><h3>'+esc(record.title)+'</h3><p>'+esc(record.subtitle)+'</p></span>';
+    card.innerHTML='<img class="card-cover" src="'+esc(record.kind==='catalog'&&itemById(record.id)?.cover?capaDoItem(itemById(record.id)):capaLocal(record.cover))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">'+esc(record.group)+'</span><span class="card-info"><h3>'+esc(record.title)+'</h3><p>'+esc(record.subtitle)+'</p></span>';
     card.addEventListener('click',()=>{
       if(record.kind==='catalog')window.openDetails?.(record.id);
       else if(record.kind==='retro')window.lumeRetroUi?.openDetails(record.id);
       else window.lumeRetroUi?.openHomebrew(record.id);
     });
+    if(record.kind==='catalog')ensureCover(q('.card-cover',card),itemById(record.id)||record);
     addMark(card,record);return card;
   }
   function render(){
@@ -100,6 +114,6 @@
   for(const selector of ['#grid','#retroGrid','#contentGrid']){
     const node=q(selector);if(node)new MutationObserver(scheduleDecorate).observe(node,{childList:true});
   }
-  window.lumeFavorites={render,decorate,isFavorite,toggle,records};
+  window.lumeFavorites={receber,render,decorate,isFavorite,toggle,records};
   updateCount();queueMicrotask(decorate);
 })();

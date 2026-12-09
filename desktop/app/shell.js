@@ -306,7 +306,7 @@
     const sources=q('#sourceHeading')?.closest('section'),archive=q('#archiveAuthHeading')?.closest('section');
     const covers=document.createElement('section');covers.className='source-settings';
     covers.innerHTML='<h3>Capas e metadados</h3>';
-    for(const node of [q('#gamesKey')?.closest('label'),form.querySelector(':scope > p.dialog-intro'),q('#coverStats'),q('#coverTrack'),q('#bulkMetadata')?.closest('.dialog-button-row'),q('#settingsStatus')])if(node)covers.append(node);
+    for(const node of [q('#gamesKey')?.closest('label'),form.querySelector(':scope > p.dialog-intro'),q('#coverStats'),q('#bulkMetadata')?.closest('.dialog-button-row'),q('#settingsStatus')])if(node)covers.append(node);
     const updates=q('#updateSettings');
     for(const node of [account,updates,folder,extract])if(node)left.append(node);
     // 2.3.0: "Fontes do catálogo" sai da tela (as fontes continuam sincronizando sozinhas ao abrir o Lume).

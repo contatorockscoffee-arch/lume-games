@@ -78,9 +78,11 @@ const MAG = 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000';
       window: { lumeAdminCatalogo: A, desktop: { cloudStatus: async () => ({ apiUrl: '' }), cloudCatalog: async () => ({ versao: 4, itens: [{ id: 'a', nome: 'Rom Teste', loja: 'roms', tipo: 'jogo', link: 'https://example.com/r.zip', console: 'cps1' }] }) } },
       localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)) },
       state: { items: [{ id: 'lume-oficial::a', sourceId: 'lume-oficial' }] },   // card velho, sem lojaConsole
-      sources: new Map(), sourceId: i => i.sourceId, saveItems() { aplicou++; }, saveSources() {},
+      sources: new Map(), sourceId: i => i.sourceId, saveItems() {}, saveSources() {},
     };
+    ctx.setTimeout = () => { aplicou++; return 1; }; ctx.clearTimeout = () => {};      // cada aplicação agenda uma gravação da lista
     vm.createContext(ctx);
+    vm.runInContext(ler('acervo-tela.js'), ctx); ctx.lumeAcervo = ctx.window.lumeAcervo;
     vm.runInContext(ler('catalogo-oficial.js'), ctx);
     await ctx.window.lumeCatalogoOficial.carregar();
     assert.strictEqual(aplicou, 1, 'refez os cards');

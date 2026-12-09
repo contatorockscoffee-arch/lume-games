@@ -270,9 +270,10 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
       window: { lumeAdminCatalogo: A, desktop: { cloudStatus: async () => ({ apiUrl: 'https://api.example.test/' }), cloudCatalog: async () => { if (falha) throw new Error('offline'); return resposta; } } },
       localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)) },
       state: { items: [{ id: 'p1', sourceId: 'fonte-padrao' }, { id: 'm1', sourceId: 'minha-fonte' }] },
-      sources, sourceId: i => i.sourceId, saveItems() {}, saveSources() {},
+      setTimeout: () => 1, clearTimeout() {}, sources, sourceId: i => i.sourceId, saveItems() {}, saveSources() {},
     };
     vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'acervo-tela.js'), 'utf8'), ctx); ctx.lumeAcervo = ctx.window.lumeAcervo;
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'catalogo-oficial.js'), 'utf8'), ctx);
     return { ctx, ls, O: ctx.window.lumeCatalogoOficial };
   }
@@ -287,7 +288,7 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     assert.strictEqual(await l.O.carregar(), true);
     assert.strictEqual(JSON.stringify(l.ctx.state.items.map(i => i.id)), JSON.stringify(['m1', 'lume-oficial::a']));
     assert.ok(!l.ctx.sources.has('fonte-padrao') && l.ctx.sources.has('minha-fonte') && l.ctx.sources.get('lume-oficial').kind === 'oficial');
-    assert.strictEqual(l.ls.get('lume-catalogo-oficial-versao'), '2');
+    assert.strictEqual(l.ctx.lumeAcervo.oficial.versao, 2);
     assert.strictEqual(l.ctx.state.items[1].cover, 'https://api.example.test/catalog/capa/' + 'a'.repeat(64) + '.png', 'capa enviada ganha o endereço do servidor');
   });
   await caso('sem internet depois de já ter recebido: continua com o oficial guardado', async () => {
@@ -299,8 +300,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
 
   console.log('\nVarredura aplicada ao rascunho (admin-ui.js de verdade)');
   await caso('resultado da varredura completa código, tamanho, tipo e loja (sem trocar a loja que o dono escreveu)', () => {
-    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog() {} } },
-      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: {}, localStorage: { getItem: () => null, setItem() {} } };
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar() {} }, desktop: { cloudCatalog() {} } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: {}, localStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
     const U = ctx.window.lumeAdminUi;
@@ -319,8 +320,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     const chamadas = [], aplicados = [];
     let respostas = [true, true];
     const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar: c => aplicados.push(c) },
-        desktop: { cloudCatalog: async (acao, args) => { chamadas.push([acao, args]); return { versao: 1, total: 0 }; } } },
-      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: { open: () => ({}) }, localStorage: { getItem: () => null, setItem() {} },
+        desktop: { contaCatalogo: async () => 0, cloudCatalog: async (acao, args) => { chamadas.push([acao, args]); return { versao: 1, total: 0 }; } } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: { open: () => ({}) }, localStorage: { getItem: () => null, setItem() {} },
       confirm: () => respostas.shift(), setTimeout: () => 0, clearTimeout() {} };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
@@ -345,8 +346,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     return { open() { const r = {}; setTimeout(() => { r.result = { transaction() { const t = { objectStore: () => ({ get: k => req(kv.get(k)), put: (v, k) => { kv.set(k, v); return req(); }, delete: k => req(kv.delete(k)) }) }; setTimeout(() => t.oncomplete && t.oncomplete()); return t; } }; r.onsuccess && r.onsuccess(); }); return r; } };
   };
   const adminUi = async (itens) => {
-    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog: async () => ({ versao: 3, itens }) } },
-      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: idbFalso(), localStorage: { getItem: () => null, setItem() {} },
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar() {} }, desktop: { contaCatalogo: async () => 0, cloudCatalog: async () => ({ versao: 3, itens }) } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: idbFalso(), localStorage: { getItem: () => null, setItem() {} },
       setTimeout, clearTimeout, confirm: () => true };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
@@ -433,8 +434,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
   });
   console.log('\nOrdenar clicando no título da coluna (2.9.8, admin-ui.js de verdade)');
   await caso('cada coluna ordena; clicar de novo inverte; vazio fica no fim', () => {
-    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x }, desktop: { cloudCatalog() {} } },
-      document: { querySelector: () => null, querySelectorAll: () => [] }, indexedDB: {}, localStorage: { getItem: () => null, setItem() {} } };
+    const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar() {} }, desktop: { cloudCatalog() {} } },
+      document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: {}, localStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(ctx);
     vm.runInContext(ler('app/admin-ui.js'), ctx);
     const U = ctx.window.lumeAdminUi;

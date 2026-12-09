@@ -17,6 +17,7 @@ const {CONSOLES}=require('./retro-consoles');
 const {choose,prepareIndex}=require('./loja-covers');
 const {sameGame,looksLikeGame,NOT_GAME}=require('./loja-info');
 const K=require('./app/capas-chave.js');
+const {createCapasFalhas,retryAfter}=require('./capas-falhas');
 
 const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
 const TEST_BASE=/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.LUME_LOJA_CAPAS_TESTE||'')?process.env.LUME_LOJA_CAPAS_TESTE:'';
@@ -27,7 +28,9 @@ const thumbName=n=>String(n).replace(/[&*/:`<>?\\|"]/g,'_');
 const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+const passageira=()=>Object.assign(new Error('O site da capa não respondeu agora. Tente de novo mais tarde.'),{passageira:true});
+function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+  falhas||=createCapasFalhas({arquivo:()=>path.join(app.getPath('userData'),'cache','capas-falhas.json')});
   const stateFile=()=>path.join(app.getPath('userData'),'owner-estado.json');
   let adminCache=null;
   function readAdmin(){
@@ -54,7 +57,20 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
   async function load(){
     if(db)return db;
     try{db=JSON.parse(await fsp.readFile(dir('banco.json'),'utf8'))}catch{db={}}
-    db.v=1;db.itens||={};return db;
+    db.v=1;db.itens||={};await trazerAntigas();return db;
+  }
+  // Até a 2.9.14 existia uma segunda busca, que guardava em <userData>\cache\loja-capas. As capas dela entram no banco uma vez; os arquivos ficam lá.
+  async function trazerAntigas(){
+    if(db.lojaCapas)return;
+    const pasta=path.join(app.getPath('userData'),'cache','loja-capas');let antigas;
+    try{antigas=JSON.parse(await fsp.readFile(path.join(pasta,'capas.json'),'utf8')).covers||{}}catch(e){if(e.code==='ENOENT'){db.lojaCapas=1}return}
+    for(const [k,e] of Object.entries(antigas)){
+      const [,plat,nome]=/^([a-z0-9]+):(.+)$/i.exec(k)||[];if(!nome)continue;
+      const chave=plat==='ps4'&&/^CUSA\d{5}$/.test(nome)?K.ps4(nome):K.rom(K.consoleOf(plat),nome),ja=db.itens[chave];
+      if(!chave||ja?.id||ja?.manual)continue;
+      try{const b=await fsp.readFile(path.join(pasta,path.basename(String(e.file))));const id=await storeImage(decode(b)?b:await converter(b)||b);if(id)db.itens[chave]={id,estado:'auto',origem:/playstation/i.test(e.via||'')?'playstation-store':'libretro',fonte:'',how:e.how||''}}catch{}
+    }
+    db.lojaCapas=1;save();
   }
   function save(now=false){
     clearTimeout(saveTimer);
@@ -95,18 +111,25 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
 
   // ---------------------------------------------------------------- rede
   async function getBuffer(url,{json=false}={}){
-    for(let attempt=0;attempt<3;attempt++){
+    // null = não existe. Site ocupado ou sem internet = erro "passageira": o item continua "sem capa" e é procurado de novo depois.
+    const paciencia=process.env.LUME_CAPAS_CI==='1'?5*60e3:0;      // no workflow das capas vale a pena esperar; no PC não
+    if(falhas.espera(url)){if([404,410].includes(falhas.status(url)))return null;if(!paciencia)throw passageira()}
+    for(let attempt=0;;attempt++){
+      let status=0,retry='';
       try{
         const r=await fetchImpl(url,{headers:{'User-Agent':UA,Accept:json?'application/json':'image/*'},signal:AbortSignal.timeout(30000)});
-        if(r.status===404)return null;
-        if(r.status===429||r.status===503){await sleep(TEST_BASE?200:Math.max(30000,Number(r.headers.get('Retry-After')||0)*1000));continue}
-        if(!r.ok)throw new Error('HTTP '+r.status);
+        status=r.status;retry=r.headers?.get?.('retry-after')||'';
+        if(status===404||status===410){if(!json)falhas.falhou(url,{status});return null}
+        if(!r.ok)throw new Error('HTTP '+status);
         const buf=Buffer.from(await r.arrayBuffer());
-        if(buf.length>15*1024*1024)return null;
-        return buf;
-      }catch{await sleep(TEST_BASE?50:1200*(attempt+1))}
+        falhas.funcionou(url);
+        return buf.length>15*1024*1024?null:buf;
+      }catch{
+        const cheio=status===429||status===503,pausa=cheio?Math.max(30000,retryAfter(retry,Date.now())):1200*(attempt+1);
+        if(attempt<2&&(status>=500||!status||cheio)&&(!cheio||pausa<=paciencia)){await sleep(TEST_BASE?50:pausa);continue}
+        falhas.falhou(url,{status:status>=200&&status<300?0:status,retry});throw passageira();
+      }
     }
-    return null;
   }
   const indexes=new Map();
   function lrIndex(repo,folder){
@@ -119,14 +142,15 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
       if(TEST_BASE){const b=await getBuffer(TEST_BASE+'/lr-index/'+repo+'/'+folder,{json:true});names=b?JSON.parse(b.toString('utf8')):[]}
       else{
         const headers={Accept:'application/vnd.github+json','User-Agent':UA};if(process.env.GITHUB_TOKEN)headers.Authorization='Bearer '+process.env.GITHUB_TOKEN;
-        const top=await (await fetchImpl('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/master',{headers,signal:AbortSignal.timeout(30000)})).json();
+        const pedir=async(sha,ms)=>{const r=await fetchImpl('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/'+sha,{headers,signal:AbortSignal.timeout(ms)});if(!r.ok&&r.status!==404)throw new Error('HTTP '+r.status);return r.json()};
+        const top=await pedir('master',30000);
         const f=(top.tree||[]).find(i=>i.path===folder);
-        if(f){const tree=await (await fetchImpl('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/'+f.sha,{headers,signal:AbortSignal.timeout(90000)})).json();
+        if(f){const tree=await pedir(f.sha,90000);
           names=(tree.tree||[]).map(i=>i.path).filter(n=>/\.png$/i.test(n)).map(n=>n.slice(0,-4))}
       }
       if(names.length){await fsp.mkdir(dir('indice'),{recursive:true});await fsp.writeFile(cache,JSON.stringify({at:Date.now(),names}))}
       return {names,ix:prepareIndex(names)};
-    })().catch(()=>{indexes.delete(key);return {names:[],ix:prepareIndex([])}});
+    })().catch(()=>{indexes.delete(key);throw passageira()});
     indexes.set(key,task);return task;
   }
   const lrUrl=(repo,folder,name)=>TEST_BASE?TEST_BASE+'/lr-img/'+repo+'/'+folder+'/'+encodeURIComponent(name)+'.png'
@@ -159,31 +183,31 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
   }
 
   // ---------------------------------------------------------------- busca automática (camadas)
+  // Uma camada que não respondeu não impede as outras; se nenhuma achar, o item fica para depois em vez de virar "gerada".
   async function autoFind(it){
+    let faltou=false;
+    const camada=async fn=>{try{return await fn()}catch(e){if(!e.passageira)throw e;faltou=true;return null}};
     const repo=byId[it.console]?.repo||'';
     const names=[...new Set([it.nome,...(it.names||[])].filter(Boolean).map(String))];
     // 0) PlayStation Store pelo código CUSA
     if(/^CUSA\d{5}$/.test(String(it.serial||'').toUpperCase())){
-      const url=await storeCover(String(it.serial).toUpperCase());
-      const buf=url&&await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'playstation-store',fonte:'https://store.playstation.com/pt-br/concept/'+String(it.serial).toUpperCase()+'_00',how:'código '+it.serial};
+      const buf=await camada(async()=>{const url=await storeCover(String(it.serial).toUpperCase());return url&&await getBuffer(url)});if(buf&&decode(buf))return {buf,origem:'playstation-store',fonte:'https://store.playstation.com/pt-br/concept/'+String(it.serial).toUpperCase()+'_00',how:'código '+it.serial};
     }
     // 1-2) libretro: nome exato → sem tags → tolerante → parecido
-    if(repo){
-      const {ix}=await lrIndex(repo,FOLDERS.capa);
-      const pick=choose(names,ix,0.9);
-      if(pick.name){const url=lrUrl(repo,FOLDERS.capa,pick.name);const buf=await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'libretro',fonte:url,how:pick.how==='parecido'?'semelhança '+Math.round(pick.score*100)+'%':pick.how};}
-    }
+    const libretro=tipo=>camada(async()=>{
+      const pick=choose(names,(await lrIndex(repo,FOLDERS[tipo])).ix,0.9);if(!pick.name)return null;
+      const url=lrUrl(repo,FOLDERS[tipo],pick.name),buf=await getBuffer(url);
+      return buf&&decode(buf)?{buf,origem:'libretro',fonte:url,how:tipo!=='capa'?FOLDERS[tipo]:pick.how==='parecido'?'semelhança '+Math.round(pick.score*100)+'%':pick.how}:null;
+    });
+    if(repo){const c=await libretro('capa');if(c)return c}
     // 3) Wikipédia/Wikimedia (pt, depois en)
     for(const lang of ['pt','en']){
-      const w=await wikiImage(lang,it.nome);
-      if(w){const buf=await getBuffer(w.url);if(buf&&decode(buf))return {buf,origem:'wikipedia',fonte:w.page,how:'artigo ('+lang+')'}}
+      const c=await camada(async()=>{const w=await wikiImage(lang,it.nome),buf=w&&await getBuffer(w.url);return buf&&decode(buf)?{buf,origem:'wikipedia',fonte:w.page,how:'artigo ('+lang+')'}:null});
+      if(c)return c;
     }
     // 4) outro tipo de imagem do libretro: título, depois tela
-    if(repo)for(const tipo of ['titulo','tela']){
-      const {ix}=await lrIndex(repo,FOLDERS[tipo]);
-      const pick=choose(names,ix,0.9);
-      if(pick.name){const url=lrUrl(repo,FOLDERS[tipo],pick.name);const buf=await getBuffer(url);if(buf&&decode(buf))return {buf,origem:'libretro',fonte:url,how:FOLDERS[tipo]}}
-    }
+    if(repo)for(const tipo of ['titulo','tela']){const c=await libretro(tipo);if(c)return c}
+    if(faltou)throw passageira();
     return null;                                   // 5) capa gerada
   }
 
@@ -191,17 +215,18 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
   async function auto(items,{force=false}={}){
     if(run)return {busy:true};
     await load();
-    const queue=[],seen=new Set();
+    const queue=[],seen=new Set(),adiar=db.adiar||={};
     for(const it of Array.isArray(items)?items:[]){
       const key=String(it?.chave||'');if(!key||seen.has(key))continue;seen.add(key);
       const e=db.itens[key];
       if(e?.manual)continue;                       // a escolha manual nunca é sobrescrita
       if(e&&e.estado==='auto'&&e.id)continue;      // já tem capa
       if(e&&e.estado==='gerada'&&!force)continue;
+      if(!force&&adiar[key]>Date.now())continue;   // não deu agora há pouco: não insiste a cada abertura
       queue.push(it);
     }
-    const r=run={total:queue.length,done:0,found:0,gerada:0,cancel:false};
-    const paint=running=>send('owner-progress',{total:r.total,done:r.done,found:r.found,gerada:r.gerada,running});
+    const r=run={total:queue.length,done:0,found:0,gerada:0,adiadas:0,cancel:false};
+    const paint=running=>send('owner-progress',{total:r.total,done:r.done,found:r.found,gerada:r.gerada,adiadas:r.adiadas,running});
     paint(true);
     const work=async()=>{
       while(!r.cancel&&queue.length){
@@ -215,14 +240,15 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
             if(id){db.itens[it.chave]={id,estado:'auto',origem:found.origem,fonte:found.fonte,how:found.how,nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.found++}
             else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
           }else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
+          delete adiar[it.chave];
           send('owner-found',publicEntry(it.chave,db.itens[it.chave]));
-        }catch{r.gerada++}
+        }catch{r.adiadas++;adiar[it.chave]=Date.now()+6*3600e3}
         finally{r.done++;if(r.done%5===0)paint(true);save()}
       }
     };
     try{await Promise.all(Array.from({length:Math.min(4,queue.length||1)},work))}
-    finally{await save(true);if(process.env.LUME_CAPAS_CI!=='1')console.log(`[capas-dono] ${r.total} conferidos · ${r.found} com capa · ${r.gerada} gerados`);const out={total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};run=null;send('owner-progress',{...out,running:false})}
-    return {total:r.total,done:r.done,found:r.found,gerada:r.gerada,canceled:r.cancel};
+    finally{await save(true);if(process.env.LUME_CAPAS_CI!=='1')console.log(`[capas-dono] ${r.total} conferidos · ${r.found} com capa · ${r.gerada} gerados`);const out={total:r.total,done:r.done,found:r.found,gerada:r.gerada,adiadas:r.adiadas,canceled:r.cancel};run=null;send('owner-progress',{...out,running:false})}
+    return {total:r.total,done:r.done,found:r.found,gerada:r.gerada,adiadas:r.adiadas,canceled:r.cancel};
   }
 
   // ---------------------------------------------------------------- capas que já estão no catálogo (2.9.10)
@@ -243,17 +269,20 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
       while(!r.cancel&&queue.length){
         const g=queue.shift();
         try{
-          let e=serve(db.itens[g.chave])||g.itens.map(it=>serve(db.itens[it.chave])).find(Boolean);
+          // capa enviada na Administração = o dono trocou a deste jogo: vale a imagem dela, e o jogo passa a usá-la no pacote
+          const doDono=/\/catalog\/capa\//.test(g.url),ja=serve(db.itens[g.chave]);
+          const doItem=g.itens.map(it=>serve(db.itens[it.chave]));
+          let e=doItem.find(x=>x?.manual)||(doDono?ja?.dono&&ja:ja||doItem.find(Boolean));      // a escolhida à mão vale também para o endereço do catálogo
           if(!e){
             let buf=await getBuffer(g.url);if(buf&&!decode(buf))buf=await converter(buf);   // webp e outros: o navegador interno converte
             const id=buf?await storeImage(buf):'';
             if(!id){r.falhas++;continue}                                                      // a próxima rodada tenta de novo
-            e={id,origem:'catalogo',fonte:''};
+            e={id,origem:'catalogo',fonte:'',...(doDono?{dono:true}:{})};
           }
-          db.itens[g.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||''};r.guardadas++;
+          db.itens[g.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||'',...(e.dono?{dono:true}:{})};r.guardadas++;
           for(const it of g.itens){
-            const atual=db.itens[it.chave];if(atual?.manual||serve(atual))continue;
-            db.itens[it.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||'',how:'capa do catálogo',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};
+            const atual=db.itens[it.chave];if(atual?.manual||(serve(atual)&&!e.dono)||(e.dono&&atual?.id===e.id))continue;
+            db.itens[it.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||'',how:'capa do catálogo',...(e.dono?{dono:true}:{}),nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};
           }
           save();
         }catch{r.falhas++}
@@ -407,6 +436,7 @@ function createOwnerCovers({converter=async()=>null,app,ipcMain,dialog,shell,nat
   ipcMain.handle('owner-open-folder',guard(async()=>{await fsp.mkdir(root(),{recursive:true});await shell.openPath(root());return true}));
   // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
   const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
-  return {enabled,setAccount,load,auto,capasDoCatalogo,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
+  const imagem=async chave=>{await load();const e=db.itens[chave];return e?.id?origBuffer(e.id):null};
+  return {imagem,enabled,setAccount,load,auto,capasDoCatalogo,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
 }
 module.exports={createOwnerCovers};

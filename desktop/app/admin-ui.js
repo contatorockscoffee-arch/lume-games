@@ -2,7 +2,8 @@
 // com "Juntar em um card" (vários links num card só, com o nome e a capa escolhidos) e sem limite de links.
 // Tudo num lugar só: lista link a link (com miniatura da capa), importar planilha, exportar planilha (rascunho ou a
 // Loja atual), varredura dos links, capas (procurar, imagem do PC, link, fontes de capa do dono) e publicar para todos.
-// O rascunho fica neste PC (IndexedDB) até publicar. Publicar troca o catálogo oficial no servidor (só a conta dona).
+// O rascunho são as diferenças para o catálogo publicado e fica na conta do dono: já vale nos aparelhos dele e aparece nos outros PCs
+// dele. Publicar troca o catálogo geral, de todos os usuários (só a conta dona). Regras: docs/catalogo.md.
 (function(){
   const A=window.lumeAdminCatalogo,O=window.lumeCatalogoOficial;
   if(!A||!O||!window.desktop?.cloudCatalog)return;
@@ -14,18 +15,42 @@
   const TIPOS=Object.entries(A.TIPO_TEXTO);
   const SITUACOES=[['','Todos'],['conferir','Conferir tipo'],['semcapa','Sem capa'],['nao','Não varridos'],['encontrado','Varridos ok'],['sem resposta','Sem resposta'],['erro','Com erro'],['juntados','Cards juntados']];
 
-  // ---------------------------------------------------------------- rascunho (IndexedDB: cabe catálogo grande)
+  // ---------------------------------------------------------------- IndexedDB: rascunho das versões até 2.9.14 (só leitura) e resultado das varreduras deste PC
   const idb=(()=>{
     let db=null;
     const abrir=()=>db||(db=new Promise((ok,falha)=>{const r=indexedDB.open('lume-admin',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>falha(r.error)}));
     const tx=async(modo,fn)=>{const d=await abrir();return new Promise((ok,falha)=>{const t=d.transaction('kv',modo);const r=fn(t.objectStore('kv'));t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>falha(t.error)})};
     return {get:k=>tx('readonly',s=>s.get(k)),set:(k,v)=>tx('readwrite',s=>s.put(v,k)),del:k=>tx('readwrite',s=>s.delete(k))};
   })();
-  let rascunho=null;            // {base, itens:[...], alterado}
-  let publicado={versao:0,itens:[]};
+  let rascunho=null;            // {itens:[...]} = publicado + linhas da conta
+  let publicado={versao:0,itens:[]},leuPublicado=false;
   let salvarT=null;
-  const salvar=()=>{clearTimeout(salvarT);salvarT=setTimeout(()=>idb.set('rascunho',rascunho).catch(()=>{}),400)};
-  const marcar=()=>{rascunho.alterado=true;salvar()};
+  const texto=it=>JSON.stringify(Object.entries(A.paraServidor(it)).filter(([,v])=>v).map(([k,v])=>k+'='+v).sort());
+  // Só o que difere do publicado. Sem ter lido o publicado não dá para saber o que saiu: as saídas já anotadas continuam.
+  function linhasDe(itens,{saidas=true}={}){
+    const pub=new Map((publicado.itens||[]).map(it=>[it.id,it])),linhas={};
+    if(!leuPublicado||!saidas)for(const [id,v] of Object.entries(lumeAcervo.conta.linhas))if(v.fora)linhas[id]=v;
+    for(const it of itens){
+      const p=pub.get(it.id);pub.delete(it.id);
+      if(p&&texto(p)===texto(it)){delete linhas[it.id];continue}
+      const {id,...v}=A.paraServidor(it);linhas[id]={...v,certeza:it.certeza||'',motivo:it.motivo||'',...(it.lojaDita?{lojaDita:true}:{})};
+    }
+    if(leuPublicado&&saidas)for(const id of pub.keys())linhas[id]={fora:1};
+    return linhas;
+  }
+  async function guardar(linhas){
+    if(lumeAcervo.principal)throw new Error('a lista é mudada na conta '+lumeAcervo.principal+'.');
+    lumeAcervo.conta.linhas=linhas;
+    const g=await window.desktop.contaCatalogo('rascunho',{linhas});
+    if(leuPublicado&&publicado.versao>0){await O.aplicar(publicado);if(typeof render==='function')render()}
+    return g;
+  }
+  async function salvarJa(){
+    clearTimeout(salvarT);salvarT=null;if(!rascunho)return;
+    idb.set('varreduras',Object.fromEntries(rascunho.itens.filter(it=>it.varredura).map(it=>[it.id,it.varredura]))).catch(()=>{});
+    try{await guardar(linhasDe(rascunho.itens))}catch(e){aviso('O rascunho não foi guardado: '+msgErro(e))}
+  }
+  const marcar=()=>{clearTimeout(salvarT);salvarT=setTimeout(salvarJa,600)};
 
   // ---------------------------------------------------------------- fontes de capa do dono ({codigo} {nome} {console})
   const FONTES_KEY='lume-admin-fontes-capa';
@@ -90,7 +115,7 @@
       :sit==='encontrado'?'<span class="oc-badge oc-com">ok</span>':sit==='sem resposta'?'<span class="oc-badge oc-sem">sem resposta</span>':sit==='erro'?'<span class="oc-badge oc-sem" title="'+esc(it.varredura?.erro||'')+'">erro</span>':'<span class="oc-badge adm-nao">não varrido</span>';
     return '<div class="adm-row'+(selecionados.has(it.id)?' adm-marcada':'')+'" data-id="'+esc(it.id)+'">'
       +'<input type="checkbox" class="adm-sel focusable"'+(selecionados.has(it.id)?' checked':'')+' aria-label="Selecionar">'
-      +(capa?'<img class="oc-thumb" loading="lazy" src="'+esc(capa)+'" alt="">':'<div class="oc-thumb oc-thumb-vazio">sem capa</div>')
+      +(capa?'<img class="oc-thumb" loading="lazy" src="'+esc(capaLocal(capa))+'" alt="">':'<div class="oc-thumb oc-thumb-vazio">sem capa</div>')
       +'<div class="oc-name"><b title="'+esc(it.nome)+'">'+esc(it.nome)+'</b><small title="'+esc(it.arquivo||it.link)+'">'+esc(it.arquivo||A.nomeDoLink(it.link)||it.link)+'</small>'
       +(it.grupo?'<button type="button" class="adm-card-tag focusable" data-a="grupo" title="Mostrar só os links deste card">Card: '+esc(it.grupoNome||it.nome)+' · '+((porGrupo.get(it.grupo)||[]).length||1)+' links</button>':'')+'</div>'
       +'<span class="adm-col">'+esc(String(it.console||'—').toUpperCase())+'</span>'
@@ -161,18 +186,44 @@
   const aviso=t=>{if(dlg)$('#admMsg',dlg).textContent=t};
 
   // ---------------------------------------------------------------- carregar
-  async function carregar(forcarServidor=false){
+  async function lerPublicado(){
+    try{publicado=await window.desktop.cloudCatalog('ler')||{versao:0,itens:[]};leuPublicado=true;return ''}
+    catch(e){return 'Sem conexão com o servidor: '+msgErro(e)}
+  }
+  let varreduras=null;
+  async function montarRascunho(){
+    if(!varreduras)try{varreduras=await idb.get('varreduras')||{}}catch{varreduras={}}
+    const mapa=new Map((publicado.itens||[]).map(it=>[it.id,{...A.corrigirPs4(it),certeza:'alta'}]));
+    for(const [id,v] of Object.entries(lumeAcervo.conta.linhas))if(v.fora)mapa.delete(id);else mapa.set(id,{...A.corrigirPs4(v),id});
+    for(const [id,v] of Object.entries(varreduras))if(mapa.has(id))mapa.get(id).varredura=v;
+    rascunho={itens:[...mapa.values()]};
+  }
+  // Rascunho que ficou só neste PC até a 2.9.14: vira diferenças na conta, uma vez. O original continua no IndexedDB, sem apagar.
+  // Se o publicado mudou desde aquele rascunho, não dá para saber o que o dono tinha tirado: o que falta nele não é tratado como remoção.
+  let migrando=null;
+  const migrar=()=>migrando||=(async()=>{
+    if(lumeAcervo.principal||await idb.get('rascunho-na-conta'))return '';      // conta ligada: o rascunho antigo espera a lista própria voltar
+    const velho=await idb.get('rascunho');
+    if(velho?.alterado&&velho.itens?.length){
+      if(!leuPublicado&&await lerPublicado())return migrando=null,'';
+      const mesmo=velho.base===publicado.versao,linhas={...linhasDe(velho.itens.map(A.corrigirPs4),{saidas:mesmo}),...lumeAcervo.conta.linhas};
+      await guardar(linhas);await idb.set('rascunho-na-conta',Date.now());
+      if(rascunho){await montarRascunho();pintar()}
+      return mesmo?'O rascunho deste PC agora fica na sua conta.':'O rascunho deste PC foi para a sua conta. O publicado tinha mudado desde então: o que faltava no rascunho não foi tirado. Confira antes de publicar.';
+    }
+    await idb.set('rascunho-na-conta',Date.now());return '';
+  })().catch(e=>{migrando=null;throw e});
+  async function carregar(descartar=false){
     aviso('Lendo o catálogo publicado…');
-    try{publicado=await window.desktop.cloudCatalog('ler')||{versao:0,itens:[]}}
-    catch(e){aviso('Sem conexão com o servidor: '+msgErro(e));publicado=publicado||{versao:0,itens:[]}}
-    let guardado=null;try{guardado=await idb.get('rascunho')}catch{}
-    if(forcarServidor||!guardado||!guardado.alterado){
-      rascunho={base:publicado.versao,alterado:false,itens:(publicado.itens||[]).map(it=>({...A.corrigirPs4(it),certeza:'alta'}))};
-      salvar();
-    }else rascunho={...guardado,itens:(guardado.itens||[]).map(A.corrigirPs4)};
-    aviso(guardado&&guardado.alterado&&!forcarServidor?(guardado.base!==publicado.versao?'Rascunho guardado neste PC (o publicado mudou desde então: publicar vai pedir para recarregar).':'Rascunho guardado neste PC, ainda não publicado.'):'');
+    const erro=await lerPublicado();let nota='';
+    if(descartar&&!erro)await guardar({});
+    else try{nota=await migrar()}catch(e){nota='O rascunho antigo deste PC continua guardado, mas não foi para a conta: '+msgErro(e)}
+    await montarRascunho();
+    aviso(erro||nota||(Object.keys(lumeAcervo.conta.linhas).length?'Há mudanças que ainda não foram publicadas para todos. Nos seus aparelhos elas já valem.':''));
     selecionados.clear();pintar();
   }
+  // chegaram mudanças do rascunho feitas em outro PC
+  async function atualizar(){if(!rascunho||salvarT)return;publicado=O.ultimo||publicado;await montarRascunho();pintar()}
 
   // ---------------------------------------------------------------- planilhas
   async function importarPlanilha(){
@@ -266,6 +317,7 @@
 
   // ---------------------------------------------------------------- publicar e histórico
   async function publicar(){
+    if(!lumeAcervo.podeMudar())return;
     const itens=rascunho.itens.map(A.paraServidor);
     const d=A.diferenca(publicado.itens,itens);
     if(!d.entram&&!d.saem&&!d.mudam){aviso('O rascunho é igual ao publicado.');return}
@@ -276,42 +328,59 @@
       +'\n\nDá para desfazer depois em "Histórico".'))return;
     aviso('Publicando…');
     try{
-      const r=await window.desktop.cloudCatalog('publicar',{base:rascunho.base,itens});
-      publicado={versao:r.versao,itens};
-      rascunho.base=r.versao;rascunho.alterado=false;salvar();
-      O.aplicar({versao:r.versao,itens});if(typeof render==='function')render();if(typeof renderSources==='function')renderSources();
-      aviso('Publicado: versão '+r.versao+' com '+r.total+' links. Os apps recebem na próxima abertura.');
+      clearTimeout(salvarT);salvarT=null;
+      const r=await window.desktop.cloudCatalog('publicar',{base:publicado.versao,itens});
+      publicado={versao:r.versao,itens};await guardar({});
+      if(typeof renderSources==='function')renderSources();
+      aviso('Publicado: versão '+r.versao+' com '+r.total+' links. Os aplicativos recebem na próxima abertura.');
     }catch(e){
-      aviso(e&&/409|mudou desde/.test(msgErro(e))?'O catálogo publicado mudou em outro lugar. Exporte o rascunho para planilha, clique em "Recarregar do servidor" e importe de novo.':'Não publicou: '+msgErro(e));
+      if(/409|mudou desde/.test(msgErro(e))){
+        // outro PC publicou antes: as diferenças deste rascunho são refeitas em cima do que está publicado agora
+        await guardar(linhasDe(rascunho.itens));const erro=await lerPublicado();await montarRascunho();
+        aviso(erro||'O catálogo foi publicado em outro lugar enquanto você editava. Já juntei as suas mudanças com ele: confira e clique em Publicar de novo.');
+      }else aviso('Não publicou: '+msgErro(e));
     }
     pintar();
   }
   // Zerar: publica um catálogo vazio. As fontes antigas saem de todos os apps e a Loja fica sem nada até a próxima publicação.
   async function zerar(){
+    if(!lumeAcervo.podeMudar())return;
     if(!confirm('Zerar a Loja para TODOS os usuários do Lume?\n\nAs fontes antigas e tudo o que estiver publicado saem dos apps. A Loja fica vazia até você publicar de novo.\n\nJá salvou a Loja atual em Excel ("Exportar Loja atual…")? Depois de zerar, ela não aparece mais para exportar.'))return;
     if(!confirm('Confirma? Isso vale para todo mundo na próxima vez que abrirem o app. (Dá para voltar em "Histórico / desfazer" se já houver versão publicada antes.)'))return;
     aviso('Zerando…');
     try{
       const r=await window.desktop.cloudCatalog('publicar',{base:publicado.versao,itens:[]});
       publicado={versao:r.versao,itens:[]};
-      if(!rascunho||!rascunho.alterado){rascunho={base:r.versao,alterado:false,itens:[]};salvar()}else{rascunho.base=r.versao;salvar()}
-      O.aplicar({versao:r.versao,itens:[]});if(typeof render==='function')render();if(typeof renderSources==='function')renderSources();
-      aviso('Loja zerada (versão '+r.versao+'). '+(rascunho.itens.length?'Seu rascunho continua aqui, sem publicar.':'Importe a planilha quando quiser e publique.'));
+      const mudancas=Object.keys(lumeAcervo.conta.linhas).length;
+      if(!rascunho||!mudancas)rascunho={itens:[]};
+      leuPublicado=true;await guardar(linhasDe(rascunho.itens));
+      if(typeof render==='function')render();if(typeof renderSources==='function')renderSources();
+      aviso('Loja zerada para todos (versão '+r.versao+'). '+(rascunho.itens.length?'Seu rascunho continua aqui e nos seus aparelhos, sem publicar.':'Importe a planilha quando quiser e publique.'));
     }catch(e){aviso(e&&/409|mudou desde/.test(msgErro(e))?'O catálogo publicado mudou em outro lugar. Clique em "Recarregar do servidor" e tente de novo.':'Não zerou: '+msgErro(e))}
     pintar();
+  }
+  // Janela simples que devolve a resposta (o Electron não tem prompt())
+  function janela(titulo,montarCorpo){
+    return new Promise(ok=>{
+      const d=document.createElement('dialog');d.className='dialog oc-dialog oc-pick';
+      d.innerHTML='<div class="oc-shell"><button type="button" class="dialog-close focusable" data-x aria-label="Fechar">×</button><h2></h2><div class="adm-form adm-janela"></div></div>';
+      let resposta=null;$('h2',d).textContent=titulo;$('[data-x]',d).onclick=()=>d.close();
+      d.onclose=()=>{d.remove();ok(resposta)};
+      montarCorpo($('.adm-janela',d),v=>{resposta=v;d.close()});document.body.append(d);d.showModal();
+    });
   }
   async function historico(){
     let h;try{h=await window.desktop.cloudCatalog('historico')}catch(e){aviso(msgErro(e));return}
     const versoes=h?.versoes||[];
     if(!versoes.length){aviso('Ainda não há versões anteriores guardadas.');return}
-    const lista=versoes.map(v=>'versão '+v.versao+' · '+v.total+' links · '+new Date(v.atualizado).toLocaleString('pt-BR')).join('\n');
-    const escolha=prompt('Versões guardadas (as 10 últimas):\n\n'+lista+'\n\nDigite o número da versão para voltar a ela (vira a versão nova para todos):');
-    const n=Number(String(escolha||'').trim());
+    const n=await janela('Versões guardadas',(corpo,pronto)=>{
+      corpo.append(Object.assign(document.createElement('p'),{className:'item-count',textContent:'Voltar a uma versão vale para todos os usuários. Ela vira a versão nova.'}));
+      for(const v of versoes){const b=document.createElement('button');b.type='button';b.className='ghost-button focusable';b.textContent='Versão '+v.versao+' · '+v.total+' links · '+new Date(v.atualizado).toLocaleString('pt-BR');b.onclick=()=>pronto(v.versao);corpo.append(b)}
+    });
     if(!n)return;
-    if(!versoes.some(v=>v.versao===n)){aviso('Versão '+n+' não está na lista.');return}
     if(!confirm('Voltar o catálogo de todos para a versão '+n+'?'))return;
     try{const r=await window.desktop.cloudCatalog('desfazer',{versao:n});aviso('Catálogo voltou para o conteúdo da versão '+n+' (agora versão '+r.versao+').');await carregar(true);
-      if(publicado.versao>0){O.aplicar(publicado);if(typeof render==='function')render()}}
+      if(publicado.versao>0){await O.aplicar(publicado);if(typeof render==='function')render()}}
     catch(e){aviso(msgErro(e))}
   }
 
@@ -349,7 +418,7 @@
   let capaDlg=null,capaItem=null;
   function grade(achados){
     const g=$('#admCapaGrade',capaDlg);g._achados=achados;
-    g.innerHTML=achados.length?achados.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" src="'+esc(c.url)+'" alt=""><span>'+esc(c.rotulo)+'</span></button>').join(''):'<p class="item-count">Nada encontrado. Tente outro nome, uma fonte de capa ou a imagem do PC.</p>';
+    g.innerHTML=achados.length?achados.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" src="'+esc(capaLocal(c.url))+'" alt=""><span>'+esc(c.rotulo)+'</span></button>').join(''):'<p class="item-count">Nada encontrado. Tente outro nome, uma fonte de capa ou a imagem do PC.</p>';
   }
   async function procurarCapa(){
     const it=capaItem,q=$('#admCapaBusca',capaDlg).value.trim()||it.nome;
@@ -367,7 +436,22 @@
     $('#admCapaMsg',capaDlg).textContent=achados.length?achados.length+' opções. Clique para usar.':'';
   }
   const doCard=it=>it.grupo?rascunho.itens.filter(x=>x.grupo===it.grupo):[it];
-  function usarCapa(url){for(const x of doCard(capaItem))x.capa=url;marcar();pintar();$('#admCapaAtual',capaDlg).src=O.capaCompleta(url);$('#admCapaMsg',capaDlg).textContent='Capa escolhida (vale para todos depois de publicar).'}
+  // A capa escolhida vale na hora em todos os aparelhos do dono (por cima do pacote de capas) e, depois de publicar, para todos.
+  const cardDaLoja=it=>state.items.filter(c=>c.id===A.ORIGEM+'::'+(it.grupo?'g-'+it.grupo:it.id));
+  // Capa trocada aqui é uma escolha do dono: a imagem vai para o servidor e passa a valer mais que a do pacote, para todos.
+  async function enviarCapa(url){
+    if(!/^https:/i.test(url)||url.includes('/catalog/capa/'))return url;
+    try{return (await window.desktop.cloudCatalog('capa',{url})).url||url}catch{return url}
+  }
+  async function usarCapa(url){
+    const it=capaItem,diz=t=>{if(capaItem===it)$('#admCapaMsg',capaDlg).textContent=t};
+    diz('Guardando a capa…');url=await enviarCapa(url);
+    for(const x of doCard(it))x.capa=url;marcar();pintar();$('#admCapaAtual',capaDlg).src=capaLocal(O.capaCompleta(url));
+    diz('Capa escolhida. Vale nos seus aparelhos agora e para todos depois de publicar.');
+    await salvarJa();
+    try{const c=cardDaLoja(it);if(c.length){await lumeAcervo.escolherCapa(c,{url});if(typeof render==='function')render()}}
+    catch(e){diz('A capa ficou no rascunho, mas a imagem não abriu: '+msgErro(e))}
+  }
   function abrirCapa(it){
     capaItem=it;
     if(!capaDlg){
@@ -383,7 +467,7 @@
       $('#admCapaBusca',capaDlg).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();procurarCapa()}};
       $('#admCapaGrade',capaDlg).onclick=e=>{const b=e.target.closest('.oc-card');if(!b)return;const c=$('#admCapaGrade',capaDlg)._achados[Number(b.dataset.i)];if(c)usarCapa(c.url)};
       $('#admCapaUsarLink',capaDlg).onclick=()=>{const u=$('#admCapaLink',capaDlg).value.trim();if(!/^https:\/\/\S+$/i.test(u)){$('#admCapaMsg',capaDlg).textContent='Use um link https://';return}usarCapa(u)};
-      $('#admCapaTirar',capaDlg).onclick=()=>{for(const x of doCard(capaItem))x.capa='';marcar();pintar();$('#admCapaAtual',capaDlg).removeAttribute('src');$('#admCapaMsg',capaDlg).textContent='Sem capa.'};
+      $('#admCapaTirar',capaDlg).onclick=()=>{for(const x of doCard(capaItem))x.capa='';marcar();pintar();lumeAcervo.porCapa(cardDaLoja(capaItem),'');$('#admCapaAtual',capaDlg).removeAttribute('src');$('#admCapaMsg',capaDlg).textContent='Sem capa.'};
       $('#admCapaPc',capaDlg).onclick=async()=>{
         try{
           const f=await window.desktop.adminCapaArquivo();if(!f||f.canceled)return;
@@ -395,12 +479,14 @@
     }
     $('#admCapaTitulo',capaDlg).textContent='Capa: '+(it.grupo?'card "'+(it.grupoNome||it.nome)+'" (vale para os '+doCard(it).length+' links)':it.nome);
     $('#admCapaBusca',capaDlg).value=it.grupo?it.grupoNome||it.nome:it.nome;$('#admCapaLink',capaDlg).value='';$('#admCapaMsg',capaDlg).textContent='';
-    const atual=capaDe(it);if(atual)$('#admCapaAtual',capaDlg).src=atual;else $('#admCapaAtual',capaDlg).removeAttribute('src');
+    const atual=capaDe(it);if(atual)$('#admCapaAtual',capaDlg).src=capaLocal(atual);else $('#admCapaAtual',capaDlg).removeAttribute('src');
     grade([]);capaDlg.showModal();procurarCapa();
   }
-  function editarFontesCapa(){
-    const atual=fontesCapa().join('\n');
-    const r=prompt('Fontes de capa (uma por linha). Use {codigo}, {nome} e {console}.\nEx.: https://example.com/capas/{codigo}.jpg',atual);
+  async function editarFontesCapa(){
+    const r=await janela('Fontes de capa',(corpo,pronto)=>{
+      corpo.innerHTML='<p class="item-count">Uma por linha. Use {codigo}, {nome} e {console}. Exemplo: https://example.com/capas/{codigo}.jpg</p><textarea class="focusable" rows="8"></textarea><button type="button" class="primary-button focusable">Guardar</button>';
+      const t=$('textarea',corpo);t.value=fontesCapa().join('\n');$('button',corpo).onclick=()=>pronto(t.value);
+    });
     if(r===null)return;
     const lista=r.split(/\r?\n|\s*;\s*/).map(s=>s.trim()).filter(s=>/^https:\/\/\S+$/i.test(s));
     localStorage.setItem(FONTES_KEY,JSON.stringify(lista));
@@ -471,7 +557,7 @@
     juntarDlg.onclose=()=>{
       if(juntarDlg.returnValue!=='ok')return;
       const link=$('#admJuntarLink',juntarDlg).value.trim();
-      if(link&&!/^https://S+$/i.test(link)){aviso('A foto precisa ser um link https://');return}
+      if(link&&!/^https:\/\/\S+$/i.test(link)){aviso('A foto precisa ser um link https://');return}
       const escolhida=$('.oc-card.adm-escolhida',juntarDlg);
       const capa=link||(escolhida?escolhida.dataset.c:principal.capa||'');
       const g=juntar(itens,{nome:$('#admJuntarNome',juntarDlg).value,capa});
@@ -520,7 +606,7 @@
       +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-ord="'+c+'" title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
       +'<div class="adm-lista" id="admLista"></div>'
       +'<div class="adm-rodape"><span id="admPagina" class="item-count"></span>'+op('admMais','Mostrar mais')+'</div>'
-      +'<p class="item-count oc-aviso">O rascunho fica só neste PC até você publicar. Publicar vale para todos os usuários do Lume (desktop e PS4). Não há limite de links.</p></div>';
+      +'<p class="item-count oc-aviso">O rascunho fica na sua conta e já vale nos seus aparelhos. "Publicar para todos" é o que muda o Lume das outras pessoas (desktop e PS4). Não há limite de links.</p></div>';
     // menus: abre um por vez e fecha ao escolher
     for(const d of $$('.adm-menu',dlg)){
       d.addEventListener('toggle',()=>{if(d.open)for(const o of $$('.adm-menu',dlg))if(o!==d)o.open=false});
@@ -538,7 +624,7 @@
     $('#admPublicar',dlg).onclick=publicar;
     $('#admHistorico',dlg).onclick=historico;
     $('#admZerar',dlg).onclick=zerar;
-    $('#admRecarregar',dlg).onclick=()=>{if(!rascunho.alterado||confirm('Descartar o rascunho deste PC e carregar o que está publicado?'))carregar(true)};
+    $('#admRecarregar',dlg).onclick=()=>{if(!Object.keys(lumeAcervo.conta.linhas).length||confirm('Descartar o que ainda não foi publicado e voltar ao catálogo publicado, em todos os seus aparelhos?'))carregar(true)};
     $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtrou()};
     $('#admSituacoes',dlg).onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;filtro.situacao=filtro.situacao===b.dataset.s?'':b.dataset.s;filtrou()};
     $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtrou()};
@@ -595,5 +681,5 @@
     const b=document.createElement('button');b.type='button';b.id='adminCatalogoAbrir';b.className='ghost-button focusable owner-only';b.textContent='Administração';
     b.onclick=abrir;barra.append(b);
   })();
-  window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,juntar,separar,ordenar,get ordem(){return ordem},get rascunho(){return rascunho},get publicado(){return publicado}};
+  window.lumeAdminUi={abrir,carregar,migrar,atualizar,salvarJa,publicar,linhasDe,aplicarVarredura,zerar,juntar,separar,ordenar,get ordem(){return ordem},get rascunho(){return rascunho},get publicado(){return publicado}};
 })();

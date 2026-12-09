@@ -30,7 +30,8 @@ async function rede(u){
 
   // ---------- PC: baixa uma vez e fica
   let hora=Date.now(),doPacote={};
-  const abre=()=>createCapasGuardadas({pasta:()=>path.join(T,'capas'),fetchImpl:rede,pacote:k=>doPacote[k]||'',agora:()=>hora});
+  const {createCapasFalhas}=require('../capas-falhas');let falhas=null;
+  const abre=()=>{falhas?.gravar();falhas=createCapasFalhas({arquivo:()=>path.join(T,'capas-falhas.json'),agora:()=>hora});return createCapasGuardadas({falhas,pasta:()=>path.join(T,'capas'),fetchImpl:rede,pacote:k=>doPacote[k]||'',agora:()=>hora})};
   let app=abre();
   const [x,y]=await Promise.all([app.pega(A),app.pega(A)]);
   assert.ok(x.equals(site[A])&&y.equals(site[A]));assert.deepStrictEqual(pedidos,[A],'dois cards com a mesma capa: um download');
@@ -50,6 +51,15 @@ async function rede(u){
   // o pacote do app vem antes da internet
   pedidos=[];const f=path.join(T,'pacote.jpg');fs.writeFileSync(f,png('do pacote'));doPacote={[K.url(SO)]:pathToFileURL(f).href};
   assert.ok((await abre().pega(SO)).equals(png('do pacote')));assert.deepStrictEqual(pedidos,[]);
+  // ---------- a capa é do jogo: outra lista, outro endereço, mesmo jogo
+  const OUTRO='https://outra-lista.test/mesmo-jogo.png',DONO='https://servidor.test/catalog/capa/'+'a'.repeat(64)+'.png';site[OUTRO]=png('de outra lista');site[DONO]=png('trocada na Administração');
+  doPacote={'ps4/CUSA90001':pathToFileURL(f).href};pedidos=[];
+  assert.ok((await abre().pega(OUTRO,'ps4/CUSA90001')).equals(png('do pacote')),'o pacote vem antes da capa da lista');assert.deepStrictEqual(pedidos,[]);
+  assert.ok((await abre().pega(A,'ps4/CUSA90002')).equals(site[A]));assert.ok((await abre().pega(OUTRO,'ps4/CUSA90002')).equals(site[A]),'mesmo jogo em outra lista: usa a já guardada');
+  assert.deepStrictEqual(pedidos,[],'nenhum pedido na segunda abertura, nem com outra lista');
+  doPacote={};for(const k of ['ps4/CUSA90002',''])assert.ok(await abre().pega(A,k));assert.deepStrictEqual(pedidos,[],'app atualizado com pacote menor: o que está no PC continua');
+  doPacote={'ps4/CUSA90001':pathToFileURL(f).href};assert.ok((await abre().pega(DONO,'ps4/CUSA90001')).equals(site[DONO]),'a que o dono trocou na Administração vence o pacote');
+  assert.ok((await abre().responde({url:'lume-capa://c/?k=ps4%2FCUSA90001&u='+encodeURIComponent(OUTRO)})).status===200);pedidos=[];doPacote={};
   // resposta para a tela
   const r=await app.responde({url:'lume-capa://c/?u='+encodeURIComponent(A)});assert.strictEqual(r.headers.get('content-type'),'image/png');
   assert.strictEqual((await app.responde({url:'lume-capa://c/?u='+encodeURIComponent('file:///c:/segredo.png')})).status,404);
@@ -72,6 +82,11 @@ async function rede(u){
   assert.strictEqual(db.itens['rom/snes/beta'].id,db.itens[K.url(SO)].id,'o item sem capa passa a usar a do catálogo');
   assert.ok(db.itens[K.url(W)].id,'webp é convertida');assert.ok(!db.itens['rom/snes/minha'].id,'a escolha manual não muda');
   d=dono();pedidos=[];await d.capasDoCatalogo(lista);assert.deepStrictEqual(pedidos,['https://exemplo.test/nada.png'],'a rodada seguinte só tenta o que falta');
+
+  // o dono trocou a capa na Administração: o endereço novo mostra a imagem nova, e o jogo passa a usá-la no pacote
+  pedidos=[];await d.capasDoCatalogo([{url:DONO,chave:'rom/snes/zeta',nome:'Zeta Teste'}]);db=await d.load();
+  assert.deepStrictEqual(pedidos,[DONO]);assert.notStrictEqual(db.itens[K.url(DONO)].id,id);assert.strictEqual(db.itens['rom/snes/zeta'].id,db.itens[K.url(DONO)].id);assert.strictEqual(db.itens['rom/snes/zeta'].dono,true);
+  pedidos=[];await d.capasDoCatalogo([{url:DONO,chave:'rom/snes/zeta'}]);assert.deepStrictEqual(pedidos,[]);
 
   const pak=path.join(T,'capas.pak');await d.exportar({alvo:'ps4',saida:pak});
   const b=fs.readFileSync(pak),n=b.readUInt32LE(4),hs=[];for(let i=0;i<n;i++)hs.push(b.readBigUInt64LE(16+i*16));

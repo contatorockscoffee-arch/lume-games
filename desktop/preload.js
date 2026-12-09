@@ -14,6 +14,14 @@ contextBridge.exposeInMainWorld('desktop',{
   // 2.5.0: perfil, Comunidade e mensagens; catálogo inventado dos testes
   cloudCommunity:(action,args)=>ipcRenderer.invoke('cloud-community',action,args||{}),
   cloudCatalog:(action,args)=>ipcRenderer.invoke('cloud-catalog',action,args||{}),
+  // lista do PC em arquivo e catálogo da conta (acervo.js e conta-catalogo.js)
+  acervoLer:()=>ipcRenderer.sendSync('acervo-ler'),
+  acervoGravar:texto=>ipcRenderer.invoke('acervo-gravar',texto),
+  acervoGravarJa:texto=>ipcRenderer.sendSync('acervo-gravar-ja',texto),
+  contaCatalogo:(acao,args)=>ipcRenderer.invoke('conta-catalogo',acao,args||{}),
+  onContaCatalogo:callback=>ipcRenderer.on('conta-catalogo',(_event,value)=>callback(value)),
+  onContaCatalogoAplicar:callback=>ipcRenderer.on('conta-catalogo-aplicar',(_event,value)=>callback(value)),
+  capasDiagnostico:()=>ipcRenderer.invoke('capas-diagnostico'),
   adminPlanilhaSalvar:dados=>ipcRenderer.invoke('admin-planilha-salvar',dados),
   adminPlanilhaAbrir:()=>ipcRenderer.invoke('admin-planilha-abrir'),
   adminVarrer:(link,opcoes)=>ipcRenderer.invoke('admin-varrer',link,opcoes||{}),
@@ -129,10 +137,7 @@ contextBridge.exposeInMainWorld('desktop',{
   accountInviteAuto:process.env.LUME_CONVITE_CONTA!=='0',
   onCloudStatus:callback=>ipcRenderer.on('cloud-status',(_event,value)=>callback(value)),
   onProgress:callback=>ipcRenderer.on('transfer-progress',(_event,value)=>callback(value)),
-  // 2.7.0: Loja — capas no PC, relatório e descrições curtas
-  lojaCoversKnown:()=>ipcRenderer.invoke('loja-covers-known'),
-  lojaCoversFill:(items,opts)=>ipcRenderer.invoke('loja-covers-fill',items,opts||{}),
-  lojaCoversCancel:()=>ipcRenderer.invoke('loja-covers-cancel'),
+  // 2.7.0: Loja — descrições curtas
   lojaInfoRead:()=>ipcRenderer.invoke('loja-info-read'),
   lojaInfoFill:(list,opts)=>ipcRenderer.invoke('loja-info-fill',list,opts||{}),
   lojaInfoCancel:()=>ipcRenderer.invoke('loja-info-cancel'),
@@ -140,9 +145,6 @@ contextBridge.exposeInMainWorld('desktop',{
   lojaInfoFolder:()=>ipcRenderer.invoke('loja-info-folder'),
   onLojaInfoFound:callback=>ipcRenderer.on('loja-info-found',(_event,value)=>callback(value)),
   onLojaInfoProgress:callback=>ipcRenderer.on('loja-info-progress',(_event,value)=>callback(value)),
-  lojaOpen:which=>ipcRenderer.invoke('loja-open',which),
-  onLojaCoverFound:callback=>ipcRenderer.on('loja-covers-found',(_event,value)=>callback(value)),
-  onLojaCoversProgress:callback=>ipcRenderer.on('loja-covers-progress',(_event,value)=>callback(value)),
   catalogValidationStart:list=>ipcRenderer.invoke('catalog-validation-start',list),
   catalogValidationPause:()=>ipcRenderer.invoke('catalog-validation-pause'),
   catalogValidationState:()=>ipcRenderer.invoke('catalog-validation-state'),

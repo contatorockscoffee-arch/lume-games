@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="density.css">
     <link rel="stylesheet" href="shell.css">
+    <link rel="stylesheet" href="conta-catalogo.css">
 </head>
 <body class="gate-on">
   <section id="loginGate" class="login-gate" aria-labelledby="gateTitle">
@@ -732,10 +733,8 @@
       </section>
       <p class="dialog-intro" id="coversIntro">As capas vêm da <strong>PlayStation Store</strong>, pelo código do jogo (CUSA). Sem esse código, o Lume procura na Wikipédia (ou no TheGamesDB, se você colocar a chave acima). "Sincronizar todas as capas" confere a lista inteira e preenche só as capas que estão faltando.</p>
       <p id="coverStats" class="cover-stats" aria-live="polite"></p>
-      <div class="progress-track cover-track" id="coverTrack" hidden><div id="coverBar"></div></div>
       <div class="dialog-button-row">
         <button type="button" id="bulkMetadata" class="primary-button">Sincronizar todas as capas</button>
-        <button type="button" id="stopCovers" class="ghost-button" hidden>Parar</button>
         <button type="button" id="exportCatalog" class="ghost-button">Exportar catálogo</button>
       </div>
       <p id="settingsStatus" role="status"></p>
@@ -758,6 +757,7 @@
   <script src="archive-volumes.js"></script>
   <script src="compactados.js"></script>
   <script src="agrupamento-codigo.js"></script>
+  <script src="acervo-tela.js"></script>
   <script src="app.js"></script>
   <script src="downloads.js"></script>
   <script src="queue-selection.js"></script>
@@ -789,5 +789,6 @@
   <script src="owner-capas.js"></script>
   <script src="admin-ui.js"></script>
   <script src="compactados-ui.js"></script>
+  <script src="conta-catalogo-ui.js"></script>
 </body>
 </html>

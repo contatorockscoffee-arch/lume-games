@@ -1,11 +1,8 @@
-const sourcesKey='meu-acervo-sources-v1';
 const sources=new Map();
-try{
-  for(const source of JSON.parse(localStorage.getItem(sourcesKey))||[]){
-    const id=gitCatalog.githubCatalogUrl(source.id)||source.id;
-    sources.set(id,{...source,id});
-  }
-}catch{}
+for(const source of lumeAcervo.fontes())if(source?.id){
+  const id=gitCatalog.githubCatalogUrl(source.id)||source.id;
+  sources.set(id,{...source,id});
+}
 
 function sourceId(item){return item.sourceId||item.archiveId||item.id}
 function sourceUrl(id){
@@ -22,16 +19,17 @@ for(const item of state.items){
 }
 if(state.items.some(item=>normalizedItems.get(item.id)!==item)){
   state.items=[...normalizedItems.values()];
-  try{saveItems()}catch{}
+  saveItems();
 }
 for(const item of state.items){
   const id=sourceId(item);
   if(!sources.has(id))sources.set(id,{id,title:item.virtual?id:item.title,type:'auto'});
 }
-function saveSources(){localStorage.setItem(sourcesKey,JSON.stringify([...sources.values()]))}
+function saveSources(){lumeAcervo.mudou()}
 
 function mergeSourceItem(previous,incoming){
   if(!previous)return incoming;
+  previous=lumeAcervo.despir(previous);      // a capa escolhida volta por cima depois (lumeAcervo.vestir)
   const byName=new Map((previous.files||[]).map(file=>[file.name,file]));
   for(const file of incoming.files)byName.set(file.name,file);
   const files=[...byName.values()];
@@ -60,11 +58,10 @@ async function synchronizeSource(id,type,{deferRender=false}={}){
       :jsonUrl
         ?gitCatalog.parseGitCatalog(await window.desktop.readGithubCatalog(jsonUrl),jsonUrl,type,{allowEmpty:source?.isDefault===true})
         :await fetchArchiveItem(id,type);
-    const incoming=(response.kind==='bundle'?response.items:[response]).filter(item=>lumeAgrupamento.temLink(item));
+    const incoming=(response.kind==='bundle'?response.items:[response]).filter(item=>lumeAgrupamento.temLink(item)&&!lumeAcervo.removido(item));
     const current=new Map(state.items.map(item=>[item.id,item]));
-    // 2.9.3: a fonte é a verdade. Ao sincronizar, tudo o que veio DESTA fonte antes sai da lista e só volta o que
-    // ela traz agora. Antes os itens velhos ficavam para sempre (ids mudavam, a entrada sumia da fonte…) e viravam
-    // cards repetidos ou cards sem link. O item anterior com o mesmo id continua servindo para o merge (capa, data).
+    // A fonte acrescenta e atualiza; nunca tira. Card que ela deixou de trazer continua na lista (só sai por "Remover").
+    // Exceção: o mesmo arquivo voltou com outro id, e aí o card velho seria repetido (2.9.3).
     const anteriores=new Map();
     if(response.kind==='bundle'&&incoming.length){
       current.delete(id);
@@ -76,16 +73,20 @@ async function synchronizeSource(id,type,{deferRender=false}={}){
       const legacy=current.get(legacyId);
       const sameVersion=legacy&&legacy.version===item.version&&Number(legacy.dlc||0)===Number(item.dlc||0);
       if(sameVersion)current.delete(legacyId);
-      current.set(item.id,mergeSourceItem(current.get(item.id)||(sameVersion?legacy:null),item));
+      current.set(item.id,lumeAcervo.vestir(mergeSourceItem(current.get(item.id)||(sameVersion?legacy:null),item)));
+    }
+    const chegou=new Set(incoming.flatMap(item=>(item.files||[]).map(f=>f.url)).filter(Boolean));
+    for(const [itemId,item] of anteriores){
+      const links=(item.files||[]).map(f=>f.url).filter(Boolean);
+      if(!current.has(itemId)&&links.length&&!links.every(u=>chegou.has(u)))current.set(itemId,item);
     }
     const items=[...current.values()].sort((a,b)=>b.addedAt-a.addedAt);
-    if(incoming.length){
-      localStorage.setItem(STORAGE_KEY,JSON.stringify(items));
-      state.items=items;
-    }
+    const sairam=incoming.length?state.items.filter(item=>!current.has(item.id)).map(item=>item.id):[];
+    if(incoming.length)state.items=items;
     sources.set(id,{...source,id,title:source?.isDefault?source.title:response.title||id,type,
       count:incoming.length,syncedAt:Date.now()});
     saveSources();
+    await lumeAcervo.retirar(sairam,source?.isDefault?'oficial':'fonte');
     if(!deferRender){render();renderSources()}
     return {count:incoming.length,skipped:response.skipped||0};
   }finally{sourceBusy=false}
@@ -182,7 +183,6 @@ function renderSources(){
       try{
         const {count,skipped}=await synchronizeSource(source.id,source.type);
         status.textContent=count+' opções lidas de '+source.title+'.'+(skipped?' '+skipped+' registros ou links inválidos ignorados.':'');
-        refreshMetadata();
       }catch(error){status.textContent=metadataError(error)}
       finally{button.disabled=false}
     };
@@ -200,20 +200,19 @@ async function syncDefaultSources(force=false){
   const button=$('#syncDefaultSources'),status=$('#sourceStatus');
   syncingDefaults=true;
   button.disabled=true;
-  let completed=0,failed=0;
+  let completed=0;const falhas=[];
   try{
     for(const source of registered){
       status.textContent='Consultando '+source.title+'…';
       try{await synchronizeSource(source.id,source.type,{deferRender:true});completed++}
-      catch{failed++}
+      catch(error){falhas.push(source.title+': '+metadataError(error))}
     }
-    status.textContent=completed+' fontes consultadas.'+(failed?' '+failed+' indisponíveis.':'');
+    status.textContent=completed+' fontes consultadas.'+(falhas.length?' Não deu para ler '+falhas.length+': '+falhas.join(' · '):'');
   }finally{
     syncingDefaults=false;
     button.disabled=false;
     render();
     renderSources();
-    refreshMetadata();
   }
 }
 // 2.9.3: muda quando a regra de limpeza muda; na primeira abertura com valor novo o app limpa a lista guardada
@@ -227,7 +226,7 @@ const FONTES_REMOVIDAS=new Set(['lume-v2-legacy']);
 const FONTES_EMBUTIDAS=[['Torrent — 769 links verificados','lume-v2-torrent-verificado','torrent-verificado'],['Archive — 802 itens verificados','lume-v2-archive-funcionando','archive-funcionando'],['Pegasus — 866 itens','lume-v2-pegasus','pegasus']];
 function limparListaGuardada(){
   const embutidas=new Set(FONTES_EMBUTIDAS.map(([,id])=>id));
-  const antes=state.items.length;
+  const antes=state.items;
   state.items=state.items.filter(item=>{
     const origem=sourceId(item);
     if(FONTES_REMOVIDAS.has(origem))return false;
@@ -235,7 +234,10 @@ function limparListaGuardada(){
     return lumeAgrupamento.temLink(item);
   });
   for(const id of FONTES_REMOVIDAS)sources.delete(id);
-  if(state.items.length!==antes){localStorage.setItem(STORAGE_KEY,JSON.stringify(state.items))}
+  if(state.items.length!==antes.length){
+    const ficam=new Set(state.items.map(item=>item.id));saveItems();
+    lumeAcervo.retirar(antes.filter(item=>!ficam.has(item.id)).map(item=>item.id),'oficial');
+  }
 }
 function registerDefaultSources(){
   const precisaRessincronizar=localStorage.getItem(CATALOG_SYNC_KEY)!==CATALOG_SYNC_VERSION;
@@ -252,7 +254,7 @@ function registerDefaultSources(){
     for(const source of sources.values())if(source.isDefault)delete source.syncedAt;
     localStorage.setItem(CATALOG_SYNC_KEY,CATALOG_SYNC_VERSION);
   }
-  try{saveSources()}catch{}
+  saveSources();
 }
 $('#syncDefaultSources').onclick=()=>syncDefaultSources(true);
 // 2.9.4: usado pelo workflow de capas (owner-capas.js → lumeCapasCi) para saber quando a Loja terminou de carregar
@@ -483,7 +485,7 @@ openDetails=function(id){
 // 2.5.0: nos testes/capturas (LUME_CATALOGO_TESTE) entra só o catálogo inventado; as fontes reais não são lidas.
 (async()=>{
   let test=null;try{test=await window.desktop.readTestCatalog?.()}catch{}
-  if(test){state.items=test;render();document.body.dataset.catalogoTeste='1';return}
+  if(test){lumeAcervo.parar();state.items=test;render();document.body.dataset.catalogoTeste='1';return}
   // 2.9.6: com catálogo oficial publicado pelo dono, as fontes padrão/embutidas não voltam (catalogo-oficial.js).
   let oficial=false;try{oficial=await window.lumeCatalogoOficial?.carregar()}catch{}
   if(oficial){limparListaGuardada();render();renderSources();return}
