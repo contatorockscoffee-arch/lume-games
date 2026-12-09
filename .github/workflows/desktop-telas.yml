@@ -24,6 +24,7 @@ jobs:
           # a mesma lista do desktop.yml, para não haver duas
           for t in $(grep -o "node test/[a-zA-Z0-9._/-]*js" ../.github/workflows/desktop.yml | cut -c6-); do echo "== $t"; node "$t" || exit 1; done
       - name: 7-Zip no lugar do kit
+        if: always()
         run: mkdir -p vendor/7zip-full && cp "/c/Program Files/7-Zip/"7z.* vendor/7zip-full/
       - name: Todas as telas só com o controle
         if: always()

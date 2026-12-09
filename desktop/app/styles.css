@@ -110,7 +110,7 @@ body:not(.abrindo) .abertura .cena{visibility:hidden}
 /* não coube numa linha (janela estreita, modo dono, aviso de atualização): as abas descem para a segunda (nav.js) */
 .topbar.duas-linhas{height:112px;flex-wrap:wrap;align-content:center;row-gap:4px;justify-content:space-between}
 .duas-linhas .nav{order:3;flex:1 0 100%;margin-left:-10px}
-@media(max-width:1000px){.duas-linhas .nav-link{padding:0 10px;font-size:15px}}
+@media(max-width:1000px){.duas-linhas .nav-link{padding:0 10px;font-size:15px}.duas-linhas .nav-link .nav-badge{position:relative;top:-1px}}
 
 /* ---------- página e títulos */
 main{display:contents}
@@ -147,7 +147,7 @@ body>footer{display:flex;justify-content:space-between;gap:8px 24px;flex-wrap:wr
 .dialog-button-row{display:flex;gap:10px;flex-wrap:wrap}
 .dialog-button-row>*{flex:1 1 180px}
 .dialog-button-row.centro{justify-content:center}.dialog-button-row.centro>*{flex:0 0 auto}
-:is(.ftp-tools,.ftp-path,.rp-toolbar,.mod-card footer,.emu-set-actions,.emu-btn-head,.scan-source-actions,.adm-acoes,.chat-head,.room-create,.ftp-state,.explorer-actions,.oc-row) :is(.primary-button,.ghost-button,.danger-button,.ps4-button){min-height:38px;padding:5px 14px;font-size:15px}
+:is(.ftp-tools,.ftp-path,.rp-toolbar,.mod-card footer,.emu-set-actions,.emu-btn-head,.scan-source-actions,.adm-acoes,.chat-head,.room-create,.ftp-state,.oc-row) :is(.primary-button,.ghost-button,.danger-button,.ps4-button){min-height:38px;padding:5px 14px;font-size:15px}
 
 /* ---------- campos */
 input:not([type=checkbox],[type=radio],[type=range]),select,textarea{min-width:0;min-height:44px;padding:8px 14px;border:1px solid var(--linha);border-radius:var(--r-campo);background:var(--carvao);color:var(--texto)}
@@ -187,11 +187,9 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(1) sepia(.2);opac
 .sort-pill{display:flex;align-items:center;gap:10px;margin-left:auto;color:var(--apoio);font-size:15px}
 .sort-pill select,.sort-pill .opcao{border-radius:var(--r-pilula)}
 .console-chips{margin-bottom:10px;max-height:92px;overflow-y:auto;scrollbar-width:none;padding:4px;margin-inline:-4px}
-.console-chips-label{display:none}
 .vazio,.empty-state{margin:24px 0;padding:48px 20px;border-radius:var(--r-painel);background:var(--chapa);color:var(--apoio);text-align:center}
 .empty-state h3{margin:0 0 6px;color:var(--texto);font-size:22px;font-weight:400}
 .empty-state p{margin:0 auto 18px;max-width:640px}.empty-state p:last-child{margin-bottom:0}
-.empty-icon{display:none}
 
 /* ---------- cartões: capa 3:4 e nome embaixo */
 .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--card-min,180px),1fr));gap:24px 20px;padding:6px 0}
@@ -199,6 +197,10 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(1) sepia(.2);opac
 .media-card:focus,.media-card:focus-visible,body.pad-mode .media-card:focus{outline:none}
 .card-cover{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:var(--r-capa);background:var(--chapa)}
 .card-gradient{display:none}
+/* nome por cima do desenho; some quando chega a foto */
+.arte-nome{position:absolute;left:0;right:0;bottom:54px;display:none;padding:9px 12px 11px;border-radius:0 0 var(--r-capa) var(--r-capa);background:color-mix(in srgb,var(--tom) 88%,transparent);color:var(--arte-letra);pointer-events:none}
+.arte-nome b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:14px;font-weight:600;line-height:18px}
+.card-cover[src^="data:image/svg"]+.arte-nome{display:block}
 .media-card:hover{transform:scale(1.02)}
 .media-card:focus-visible,body.pad-mode .media-card:focus{transform:scale(1.05);z-index:2}
 :is(.media-card:focus-visible,body.pad-mode .media-card:focus) .card-cover{outline:3px solid var(--luz);outline-offset:3px;box-shadow:0 0 42px var(--brasa-brilho)}
@@ -225,9 +227,6 @@ body.selecionando .queue-select{display:grid;opacity:1}
 .grade-virtual{position:relative;display:block;padding:0}
 .grade-virtual>.media-card{position:absolute;left:0;top:0}
 .catalog-pages{display:flex;justify-content:center;align-items:center;gap:16px;margin-top:24px}
-.catalog-summary:empty{display:none}
-.catalog-summary{margin:0 0 10px;color:var(--apoio);font-size:15px}
-.catalog-options{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
 .favorites-groups{display:grid;gap:32px}
 .favorite-group-heading{display:flex;align-items:baseline;gap:12px;margin:0 0 10px}
 .favorite-group-heading h3{margin:0;font-size:20px;font-weight:400}
@@ -249,7 +248,7 @@ body.rail-on :is(#library,#contentPage,#retroPage){padding-left:calc(var(--marge
 .emu-barra{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;margin-bottom:20px}
 
 /* ---------- estante (jogos.js). Medidas do modelo, em partes da altura da capa (--c) */
-.estante-pagina{--c:clamp(190px,calc((100vh - var(--topo-h) - 282px)*.72),560px);padding-top:0;padding-bottom:16px;display:flex;flex-direction:column;overflow:hidden}
+.estante-pagina{--c:clamp(170px,calc((100vh - var(--topo-h) - var(--estante-fora,282px))*.72),560px);padding-top:0;padding-bottom:16px;display:flex;flex-direction:column;overflow:hidden}
 .estante-filtros{flex:none;min-height:48px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:4px 24px;margin:0 -24px;mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 48px),transparent)}
 .estante-filtros .filter-chip{flex:none}
 .estante-corpo{flex:1;display:flex;flex-direction:column;justify-content:center;margin:0 calc(var(--margem)*-1)}
@@ -315,8 +314,6 @@ body.rail-on :is(#library,#contentPage,#retroPage){padding-left:calc(var(--marge
 .gaveta .filter-chips{gap:8px}
 .gaveta-fim{margin-top:auto;padding-top:14px}
 .gaveta .settings-check{min-height:40px}.gaveta select{width:100%}
-.density-control{display:flex;align-items:center;gap:14px}.density-control input{flex:1}.density-control output{min-width:52px;color:var(--apoio);text-align:right}
-.bulk-download-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* detalhes do jogo */
 .details-dialog{width:min(1040px,calc(100vw - 32px))}
@@ -475,7 +472,8 @@ body.gate-on>:is(.topbar,main,section:not(.login-gate),footer,.subnav,.letter-ra
 .linha span{margin-left:auto;min-width:0;color:var(--apoio);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .linha:hover,.linha:focus-visible{background:var(--chapa2)}.linha:focus-visible{transform:scale(1.008)}
 .settings-voltar{margin-right:14px;flex:none}
-.settings-page .section-heading,.section-heading:has(>[data-voltar-aparelhos]){justify-content:flex-start;flex-wrap:nowrap}
+.settings-page .section-heading{justify-content:flex-start;flex-wrap:nowrap}
+.section-heading:has(>.settings-voltar:not([hidden])){column-gap:10px}.section-heading>.settings-voltar:not([hidden])+div{flex:1 1 320px;min-width:0}
 .settings-columns,.settings-col{display:contents}
 #settingsColumns .source-settings{display:none}
 #settingsColumns .source-settings.aberto{display:grid;gap:10px;max-width:1080px}
@@ -521,8 +519,7 @@ body.gate-on>:is(.topbar,main,section:not(.login-gate),footer,.subnav,.letter-ra
 .account-device{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px 10px 22px;border-radius:var(--r-linha);background:var(--chapa)}
 .account-device div{display:grid;min-width:0;overflow-wrap:anywhere}.account-device small{color:var(--apoio)}
 #accountSignedIn,#accountSignedOut{display:grid;gap:10px;justify-items:start}:is(#accountSignedIn,#accountSignedOut)>*{margin:0}#accountDevices{width:100%}
-.account-devices-title{margin-top:12px!important;font-size:18px}
-.source-list{display:grid;gap:8px}.source-row{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
+.source-row{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
 
 /* ---------- FTP do PS4 */
 .ftp-connect,.rp-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:0 0 14px;padding:14px 18px;border-radius:var(--r-painel);background:var(--chapa)}
@@ -638,7 +635,7 @@ body[data-view="comunidade"]>footer{display:none}
 .emoji-picker{position:absolute;z-index:30;display:grid;grid-template-columns:repeat(8,38px);gap:2px;padding:10px;border-radius:var(--r-linha);background:var(--chapa2);box-shadow:var(--sombra)}
 .emoji-picker button{width:38px;height:38px;padding:0;border:0;border-radius:10px;background:none;font-size:20px}.emoji-picker button:hover{background:var(--linha)}
 .mod-tag{display:inline-block;margin-left:6px;padding:0 7px;border-radius:6px;background:var(--brasa);color:var(--sobre-brasa);font-size:12px;font-weight:600}
-@media(max-height:820px){#communityPage .section-heading p{display:none}}
+@media(max-height:820px){#communityPage .section-heading p{display:none}#communityPage:has(>.community-rules:not([hidden]))>.community-layout{display:none!important}}   /* janela baixa: regras ou conversa, as duas não cabem */
 @media(max-width:1280px){.community-layout{grid-template-columns:minmax(190px,220px) minmax(0,1fr);grid-template-rows:minmax(0,1.4fr) minmax(0,1fr)}.community-side{grid-area:1/1}.community-here{grid-area:2/1}.community-main{grid-area:1/2/3/3}}
 
 /* perfil, denúncia e moderação */
@@ -721,17 +718,6 @@ body[data-view="comunidade"]>footer{display:none}
 @media(max-width:1500px){.adm-row{grid-template-columns:22px 45px minmax(0,1fr) 130px 140px auto}.adm-row :is(.adm-col,.oc-badge){display:none}.adm-cab{display:flex;flex-wrap:wrap;gap:4px 14px}}
 @media(max-width:1080px){.adm-row{grid-template-columns:22px 45px minmax(0,1fr) 130px 140px}.adm-acoes{grid-column:3/-1;justify-content:flex-start;flex-wrap:wrap}}
 
-/* ---------- janela antiga do FTP (ainda abre quando a página não existe) */
-.ftp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.explorer-dialog{width:min(1100px,94vw);height:80vh;padding:20px}.explorer-dialog[open]{display:flex;flex-direction:column;gap:10px}
-.explorer-heading{display:flex;justify-content:space-between;gap:16px}.explorer-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#explorerAddressForm{display:flex;flex:1;gap:8px}#explorerAddress{flex:1}
-.explorer-layout{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:12px;flex:1;min-height:0}.explorer-layout>*{min-height:0;overflow:auto}.explorer-layout>section{display:flex;flex-direction:column;gap:8px}
-#explorerStatus[data-kind="error"]{color:var(--erro)}#explorerStatus[data-kind="ok"]{color:var(--ok)}
-.explorer-entries{flex:1;min-height:0;overflow:auto}
-.entry-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 140px;gap:10px;padding:8px 10px;border-radius:8px}.entry-row.selected,.tree-row.current{background:var(--chapa2)}
-.entry-text,.tree-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.entry-size,.entry-date,.explorer-empty{color:var(--apoio)}
-.tree-children{margin-left:14px}.tree-row{display:flex;gap:4px;padding:5px 6px;border-radius:8px}.tree-row.error{color:var(--erro)}.tree-twisty{width:24px;border:0;background:none}
 
 /* ---------- Big Picture: tela cheia (o zoom vem do main.js) e legenda dos botões com lugar reservado */
 .pb{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 8px;border-radius:14px;background:var(--botao);color:var(--texto);font-size:13px;font-weight:600;line-height:1;vertical-align:middle}
@@ -739,8 +725,8 @@ body[data-view="comunidade"]>footer{display:none}
 .pb.cross{color:var(--bx)}.pb.circle{color:var(--bo)}.pb.square{color:var(--bq)}.pb.triangle{color:var(--bt)}
 .pb:is(.cross,.circle,.square,.triangle){padding:0}
 .bp-hints{display:none}
-body.big-picture{padding-bottom:var(--dicas-h)}
-body.big-picture>footer,body.big-picture #relogio{display:inline}
+body.big-picture{padding-bottom:var(--dicas-h);--estante-fora:310px}
+body.big-picture>footer{display:none}body.big-picture #relogio{display:inline}
 body.big-picture .bp-hints{position:fixed;inset:auto 0 0;z-index:40;height:var(--dicas-h);display:flex;align-items:center;gap:clamp(10px,1.8vw,28px);padding:0 var(--margem);background:var(--carvao);color:var(--apoio);font-size:15px;white-space:nowrap;overflow:hidden}
 body.big-picture:is(.gate-on,.osk-on,.rp-full) .bp-hints{display:none}
 body.big-picture.rp-full{padding-bottom:0}

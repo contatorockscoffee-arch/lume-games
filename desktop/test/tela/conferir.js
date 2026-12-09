@@ -21,7 +21,7 @@ const CURTO=/^(estante|todos|favoritos|loja|downloads|downloads-.*|comunidade|co
         await p.ate("document.readyState==='complete'&&window.lumeNav&&!document.querySelector('#gateLoading:not([hidden])')",15000);
         await p.js(`lumeAbertura.pular();lumeTema.muda('${tema}');lumeFundo.liga(false);document.fonts.ready.then(()=>true)`);await dorme(500);
         await p.js(OLHOS+';window.olhar=olhar;0');
-        if(bp){await p.js("lumeShell.setBigPicture(true)");await dorme(400)}
+        if(bp){if(!await p.js("lumeShell.setBigPicture(true)"))throw new Error('O Big Picture não ligou.');await dorme(400)}
         const telas=cenario==='saiu'?[['entrar',"document.querySelector('[data-gate-tab=login]').click()"],['criar-conta',"document.querySelector('[data-gate-tab=register]').click()"]]:TELAS.filter(t=>(!t[2]?.so||t[2].so.includes(cenario))&&(cenario==='dono'||CURTO.test(t[0])));
         for(const [nome,abrir] of telas){
           if(quais&&!quais.includes(nome))continue;

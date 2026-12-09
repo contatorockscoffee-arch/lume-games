@@ -589,7 +589,7 @@
       +op('admJuntar','Juntar em um card…','pc-button',' title="Os links selecionados viram um card só na Loja"')
       +'<select id="admTipoSel" class="focusable" aria-label="Mudar tipo dos selecionados"><option value="">Mudar tipo para…</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
       +op('admRemoverSel','Remover','danger-button')+op('admSelLimpar','Cancelar seleção','link-button')+'</div>'
-      +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-esquerda data-ord="'+c+'" title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
+      +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-ord="'+c+'" data-esquerda title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
       +'<div class="adm-lista" id="admLista"></div>'
       +'<div class="adm-rodape"><span id="admPagina" class="item-count"></span>'+op('admMais','Mostrar mais')+'</div>'
       +'<p class="item-count oc-aviso">O rascunho fica na sua conta e já vale nos seus aparelhos. "Publicar para todos" é o que muda o Lume das outras pessoas (desktop e PS4). Não há limite de links.</p></div>';

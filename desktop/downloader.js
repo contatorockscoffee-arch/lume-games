@@ -151,7 +151,7 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
         const status=response.status;
         if(status===401&&isArchiveHost(host)){
           const message=await archiveConectado()
-            ?'O Internet Archive não liberou este arquivo para a sua conta (HTTP 401). Ele pode ser restrito, ou a sessão venceu: entre de novo em Configurações ou use outra opção de download do jogo.'
+            ?'O Internet Archive não liberou este arquivo para a sua conta (HTTP 401). Ele pode ser restrito, ou a sessão venceu: entre de novo em Ajustes, Internet Archive, ou use outra opção de download do jogo.'
             :ARCHIVE_PEDE_LOGIN+' Entre na sua conta (é gratuita) e o download continua.';
           throw new DownloadError(message,{host,status});
         }

@@ -55,13 +55,14 @@
   function guarda(no){try{if(no.matches(':popover-open'))no.hidePopover()}catch{}if(no.parentNode!==document.body)document.body.append(no)}
   // A janela fechou com o aviso dentro: o aviso continua na tela.
   document.addEventListener('close',e=>{
+    document.dispatchEvent(new Event('lume-janela'));
     const aviso=document.getElementById('toast');
     if(aviso&&e.target.contains?.(aviso)){if(aviso.classList.contains('show'))porCima(aviso);else guarda(aviso)}
   },true);
   // Ao abrir, o foco vai para a primeira ação da janela, não para o X.
   const abre=HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal=function(){
-    abre.call(this);
+    abre.call(this);document.dispatchEvent(new Event('lume-janela'));
     if(document.activeElement?.matches('.dialog-close')||document.activeElement===this)window.lumePad?.firstIn(this)?.focus({preventScroll:true});
   };
   window.lumeDialogo={confirmar,perguntar,escolher,porCima,guarda};

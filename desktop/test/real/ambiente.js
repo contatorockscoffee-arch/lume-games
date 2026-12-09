@@ -65,7 +65,7 @@ async function monta(pasta){
   const perfil=em('perfil'),roms=em('roms'),ps4=em('ps4'),pc=em('pc'),baixados=em('baixados'),externo=em('jogos-soltos');
   for(const d of [path.join(perfil,'retro'),path.join(roms,'nes'),path.join(ps4,'data','pkg'),path.join(ps4,'data','outra'),pc,baixados,externo])fs.mkdirSync(d,{recursive:true});
   // ---------- arquivos para baixar; /lento/ manda 1 MB/s e aceita retomada
-  const ARQ={'grande.pkg':pkg(14*MB,'grande'),'pequeno.pkg':pkg(300*KB,'pequeno'),'pequeno2.pkg':pkg(200*KB,'pequeno2'),'jogo-baixado.nes':romNes(),'pacote.zip':zip([['leia.txt',Buffer.from('arquivo inventado')],['dados/jogo.bin',bytes(50*KB,'zip')]])},pedidos=[];
+  const ARQ={'grande.pkg':pkg(14*MB,'grande'),'pequeno.pkg':pkg(300*KB,'pequeno'),'pequeno2.pkg':pkg(200*KB,'pequeno2'),'duplo.pkg':pkg(250*KB,'duplo'),'duplo-patch.pkg':pkg(120*KB,'patch'),'jogo-baixado.nes':romNes(),'pacote.zip':zip([['leia.txt',Buffer.from('arquivo inventado')],['dados/jogo.bin',bytes(50*KB,'zip')]])},pedidos=[];
   const servidor=http.createServer(async(req,res)=>{
     const nome=decodeURIComponent(new URL(req.url,'http://x').pathname).split('/').pop(),b=ARQ[nome],lento=req.url.includes('/lento/');pedidos.push([nome,req.headers.range||'']);
     if(!b){res.writeHead(404);return res.end('não tem')}
@@ -89,11 +89,12 @@ async function monta(pasta){
   const catalogo=[item('grande','AA Jogo Grande','PS4',[['grande.pkg',u('lento/grande.pkg'),14*MB]],{serial:'CUSA98001'}),item('pequeno','AA Jogo Pequeno','PS4',[['pequeno.pkg',u('pequeno.pkg'),300*KB]],{serial:'CUSA98002',detailsUrl:'https://example.com/jogo-pequeno'}),
     item('pequeno2','AA Jogo Segundo','PS4',[['pequeno2.pkg',u('pequeno2.pkg'),200*KB]],{serial:'CUSA98003'}),item('sumido','AA Jogo Sumido','PS4',[['sumido.pkg',u('sumido.pkg'),300*KB]],{serial:'CUSA98004'}),
     item('torrent','AA Jogo Torrent','PS4',[['torrent-teste.pkg',magnet||'magnet:?xt=urn:btih:'+'0'.repeat(40),6*MB]],{serial:'CUSA98005'}),item('zip','AA Pacote Compactado','PS2',[['pacote.zip',u('pacote.zip'),ARQ['pacote.zip'].length]]),
+    item('duplo','AB Jogo Duplo','PS4',[['duplo.pkg',u('duplo.pkg'),250*KB]],{serial:'CUSA98006',contentKind:'game'}),item('duplo-patch','AB Jogo Duplo','PS4',[['duplo-patch.pkg',u('duplo-patch.pkg'),120*KB]],{serial:'CUSA98006',version:'1.05',contentKind:'patch'}),
     item('rom','AA Rom Baixada','NES',[['jogo-baixado.nes',u('jogo-baixado.nes'),ARQ['jogo-baixado.nes'].length]]),...dados.catalogo(1400)];
   fs.writeFileSync(em('catalogo.json'),JSON.stringify(catalogo));
   // ---------- jogos, PC e PS4 de mentira
   fs.writeFileSync(path.join(perfil,'retro','config.json'),JSON.stringify({romRoot:roms,emulators:{ps2:{exe:process.execPath,args:['-e',"require('fs').writeFileSync(process.argv[1]+'.aberto','ok')",'{rom}']}}}));
-  fs.writeFileSync(path.join(perfil,'owner.json'),'{}');
+  fs.writeFileSync(path.join(perfil,'owner.json'),'{}');fs.writeFileSync(em('outro-emulador.exe'),'');
   fs.writeFileSync(path.join(roms,'nes','Vale das Mares.nes'),romNes());fs.writeFileSync(path.join(roms,'nes','Farol do Norte.nes'),Buffer.concat([romNes(),Buffer.from([1])]));
   fs.mkdirSync(path.join(roms,'ps2'),{recursive:true});fs.writeFileSync(path.join(roms,'ps2','Torre Sem Fim.iso'),bytes(3*MB,'ps2'));
   fs.writeFileSync(path.join(externo,'Nuvem Partida.nes'),Buffer.concat([romNes(),Buffer.from([2])]));fs.writeFileSync(path.join(externo,'coisa estranha.xyz'),'nada');

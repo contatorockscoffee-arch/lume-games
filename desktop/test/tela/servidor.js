@@ -81,7 +81,7 @@ async function cria({porta=0}={}){
       'loja-info-read':()=>({}),'loja-info-fill':()=>({total:0}),'loja-info-stats':()=>({prontas:12,traduzir:3,semFonte:4,retomaEm:0}),
       'catalog-validation-state':()=>({report:null,running:false,progress:null}),'capas-pacote-estado':()=>({ativo:false,dono:Boolean(c.dono),total:0}),'capas-lookup':()=>({}),
       'owner-status':()=>({owner:Boolean(c.dono),origem:c.dono?'conta':'',pasta:'C:\\Lume Teste\\capas',contagem:c.dono?{total:40,auto:30,manual:4,gerada:6,imagens:34}:null}),'owner-state':()=>({}),'owner-auto':()=>({total:0}),'owner-capas-catalogo':()=>({total:0}),
-      'owner-candidates':()=>({store:[],libretro:[],wiki:[]}),'big-picture':on=>Boolean(on),'download-file':()=>c.erros?falha('O servidor respondeu 404.'):new Promise(()=>{}),'download-extract':()=>({ok:true}),
+      'owner-candidates':()=>({store:[],libretro:[],wiki:[]}),'big-picture':on=>({on:Boolean(on)}),'download-file':()=>c.erros?falha('O servidor respondeu 404.'):new Promise(()=>{}),'download-extract':()=>({ok:true}),
       'cancel-download':()=>({ok:true}),'pause-download':()=>({ok:true}),'discard-partial':()=>({ok:true}),'open-external':()=>true,'admin-varrer':()=>({itens:[]}),'export-catalog':()=>({ok:true}),'export-ps4-catalog':()=>({ok:true})
     };
     Object.assign(simples,{'acervo-ler':()=>{const conta=lista.inicio();return {...acervo.ler(),conta}},'acervo-gravar':t=>acervo.gravar(t),'acervo-gravar-ja':t=>acervo.gravar(t),'conta-catalogo':(acao,a)=>acao==='responder'?lista.responder(a.escolha):lista.pedido(acao,a||{}),

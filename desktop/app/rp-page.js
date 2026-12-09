@@ -112,5 +112,7 @@
       window.desktop.rpSession().then(s=>{if(s.active)showSession(s.name,'');else search()});
     }
   }
+  // A imagem do PS4 é uma janela do Windows e cobriria as perguntas do Lume: some enquanto houver uma aberta.
+  document.addEventListener('lume-janela',()=>{if(active&&onPage){const livre=!document.querySelector('dialog[open]');window.desktop.rpVisible(livre);if(livre)sync()}});
   window.lumeRemotePlay={visible,search,start,get consoles(){return consoles},get active(){return active},get full(){return full}};
 })();

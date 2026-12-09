@@ -46,7 +46,7 @@
       }).catch(()=>pedidas.delete(id)).finally(()=>{buscando--;busca()});
     }
   }
-  const romCard=g=>'<button class="media-card retro-card focusable" data-retro-id="'+esc(g.id)+'" data-k="'+esc(g.id)+'" aria-label="Abrir '+esc(g.title)+'"><img class="card-cover" data-cover-for="'+esc(g.id)+'" src="'+esc(coverOf(g))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">'+esc(g.consoleLabel)+'</span><span class="card-info"><h3>'+esc(g.title)+'</h3><p>'+esc(subtitle(g))+'</p></span></button>';
+  const romCard=g=>'<button class="media-card retro-card focusable" data-retro-id="'+esc(g.id)+'" data-k="'+esc(g.id)+'" aria-label="Abrir '+esc(g.title)+'"><img class="card-cover" data-cover-for="'+esc(g.id)+'" src="'+esc(covers.get(g.id)||window.lumeTema.desenho(g.title))+'" alt="" decoding="async"><span class="arte-nome" style="--tom:'+window.lumeTema.tomDe(g.title)+'" aria-hidden="true"><b>'+esc(g.title)+'</b></span><span class="card-type">'+esc(g.consoleLabel)+'</span><span class="card-info"><h3>'+esc(g.title)+'</h3><p>'+esc(subtitle(g))+'</p></span></button>';
   const hbKey=d=>d.entry.id||d.entry.copy.path;
   const hbCard=x=>'<button class="media-card hb-card focusable" data-hb-id="'+esc(hbKey(x.d))+'" data-k="'+esc(hbKey(x.d))+'" aria-label="Abrir '+esc(x.title)+'"><img class="card-cover" src="'+esc(hbCover(x.d))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">Baixado</span><span class="card-info"><h3>'+esc(x.title)+'</h3><p>'+esc([x.d.entry.serial,bytes(x.d.entry.copy.size)].filter(Boolean).join(' · '))+'</p></span></button>';
   function aoDesenhar(cartoes){

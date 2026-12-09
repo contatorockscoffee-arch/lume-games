@@ -39,6 +39,13 @@
     if(prontas.size>3000)prontas.clear();
     prontas.set(chave,url);return url;
   }
+  // O mesmo desenho sem o nome: são só 15, então o navegador abre cada um uma vez. Nas grades grandes o nome vai por cima, em texto.
+  const desenhos=new Map();
+  function desenho(titulo){
+    const h=soma(titulo),n=h%5+1,k=n+'-'+h%3;
+    if(!desenhos.has(k))desenhos.set(k,'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400"><rect width="300" height="400" fill="'+cor('arte-'+n+'a')+'"/>'+FORMAS[h%3](cor('arte-'+n+'b'),cor('arte-'+n+'c'))+'</svg>'));
+    return desenhos.get(k);
+  }
   sistema.addEventListener('change',aplica);aplica();
-  window.lumeTema={OPCOES,muda,get escolha(){return escolha},get nome(){return OPCOES.find(([id])=>id===escolha)[1]},get claro(){return document.documentElement.classList.contains('claro')},cor,capa,tomDe:titulo=>cor('arte-'+(soma(titulo)%5+1)+'a')};
+  window.lumeTema={OPCOES,muda,get escolha(){return escolha},get nome(){return OPCOES.find(([id])=>id===escolha)[1]},get claro(){return document.documentElement.classList.contains('claro')},cor,capa,desenho,tomDe:titulo=>cor('arte-'+(soma(titulo)%5+1)+'a')};
 })();
