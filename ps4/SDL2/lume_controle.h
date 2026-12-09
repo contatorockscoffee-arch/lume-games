@@ -107,11 +107,17 @@ static void emuPress(int b) {
 }
 static void consolesPress(int b) {
     conLayout(); if (b == LB_SQUARE) { procuraJogos(); return; }
-    if (zone == Z_SECTION) { if (b == LB_CROSS) procuraJogos(); else if ((b == LB_DOWN || b == LB_CIRCLE) && nCon) zone = Z_GRID; return; }
+    if (!emuBannerVisivel()) emuBanner = false;
+    if (emuBanner) {   // banner do modo emulador: X entra; seta para cima ou Bola volta para os consoles
+        if (b == LB_CROSS) { emuBanner = false; emuModo = true; pushAction(LUME_ACT_EMU_MODO, 1); setTab(TAB_LIB); }
+        else if (b == LB_UP || b == LB_CIRCLE) { emuBanner = false; if (!nCon) zone = Z_SECTION; }
+        return;
+    }
+    if (zone == Z_SECTION) { if (b == LB_CROSS) procuraJogos(); else if ((b == LB_DOWN || b == LB_CIRCLE) && nCon) zone = Z_GRID; else if (b == LB_DOWN && emuBannerVisivel()) emuBanner = true; return; }
     int c = conSel % CON_COLS;
     if (b == LB_LEFT && c > 0) conSel--; else if (b == LB_RIGHT && c < CON_COLS - 1 && conSel + 1 < nCon) conSel++;
     else if (b == LB_UP) { if (conSel >= CON_COLS) conSel -= CON_COLS; else { zone = Z_SECTION; secFocus = 0; } }
-    else if (b == LB_DOWN) { if (conSel + CON_COLS < nCon) conSel += CON_COLS; else if (conSel / CON_COLS < (nCon - 1) / CON_COLS) conSel = nCon - 1; }
+    else if (b == LB_DOWN) { if (conSel + CON_COLS < nCon) conSel += CON_COLS; else if (conSel / CON_COLS < (nCon - 1) / CON_COLS) conSel = nCon - 1; else if (emuBannerVisivel()) emuBanner = true; }
     else if (b == LB_CROSS && nCon) { int s = conList[conSel]; if (sysCount[s]) openConsole(s); else toast("Coloque os jogos em /data/lume/roms/", SYS_FOLDER[s]); }
     else if (b == LB_TRIANGLE && nCon) menuConsole(conList[conSel]);
     else if (b == LB_CIRCLE && emuModo) { emuPergunta = emuSaindo = true; emuBtn = 0; }
@@ -186,7 +192,7 @@ static void press(int b) {
     if (b == LB_L1 || b == LB_R1) {
         actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; flOn = false; int d = b == LB_R1 ? 1 : -1, nova = navTabStep(tab, d);
         if (emuModo) emuPergunta = emuSaindo = true, emuBtn = 0;                       // tela única: L1/R1 perguntam se é para sair
-        else if (MODO_EMU && nova == TAB_LIB) emuPergunta = true, emuSaindo = false, emuBtn = 0, emuDir = d;
+        else if (MODO_EMU && nova == TAB_LIB) { emuBanner = false; setTab(nova); }   // 2.6.8: a aba abre normal; o banner do fim leva ao modo emulador
         else setTab(nova);
         return;
     }

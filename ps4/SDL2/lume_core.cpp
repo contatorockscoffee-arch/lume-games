@@ -97,6 +97,9 @@ static const int TAB_LOJA = LOJA_ROMS ? TAB_ROMS : TAB_HOME;
 static const bool MODO_EMU = !LOJA_ROMS;
 static bool apgOn = false; static int apgBtn = 1, apgGame = -1;   // 2.6.4: janela "Apagar do disco?" (foco começa em Cancelar)
 static bool emuModo = false, emuPergunta = false, emuSaindo = false; static int emuBtn = 0, emuDir = 1;
+// 2.6.8: a aba Emulador abre normal; entrar no modo emulador é pelo banner do fim da tela (seta para baixo e X).
+// Antes, passar pela aba com L1/R1 sempre abria a pergunta "Entrar ou Pular".
+static bool emuBanner = false;   // foco no banner
 static const int NAV_TAB_COUNT = sizeof(NAV_TABS) / sizeof(NAV_TABS[0]);
 static int navTabAt(int p) { return NAV_TABS[(p % NAV_TAB_COUNT + NAV_TAB_COUNT) % NAV_TAB_COUNT]; }
 static int navTabPos(int t) { for (int i = 0; i < NAV_TAB_COUNT; i++) if (NAV_TABS[i] == t) return i; return 0; }
@@ -299,6 +302,10 @@ static int primaryAction(int g) {
         default: return LUME_ACT_NONE;
     }
 }
+// 2.6.8: ROM que baixou, mas não extraiu (o compactado ficou no disco): "Tentar de novo" só descompacta, sem baixar.
+static bool soDescompactar(int q) {
+    return q >= 0 && queue[q].state == LUME_DL_FAILED && queue[q].game >= 0 && queue[q].game < nGames && games[queue[q].game].romDl && strstr(queue[q].note, "não extraiu");
+}
 static const char* actionLabel(int a, int g) {
     int q = queueFind(g);
     switch (a) {
@@ -306,7 +313,7 @@ static const char* actionLabel(int a, int g) {
         case LUME_ACT_DOWNLOAD: return "Baixar"; case LUME_ACT_CANCEL: return "Cancelar download"; case LUME_ACT_PAUSE: return "Pausar download"; case LUME_ACT_RESUME: return "Continuar download"; case LUME_ACT_INSTALL: return "Instalar";
         case LUME_ACT_DELETE_PKG: return (g >= 0 && g < nGames && games[g].romDl) ? "Excluir o arquivo" : "Excluir PKG da pasta";
         case LUME_ACT_FORGET: return "Remover do histórico";
-        case LUME_ACT_RETRY: return q >= 0 && queue[q].state == LUME_DL_DELETED ? "Baixar de novo" : "Tentar de novo";
+        case LUME_ACT_RETRY: return q >= 0 && queue[q].state == LUME_DL_DELETED ? "Baixar de novo" : soDescompactar(q) ? "Descompactar" : "Tentar de novo";
         default: return q >= 0 && queue[q].state == LUME_DL_INSTALLING ? "Instalando\xE2\x80\xA6" : (q >= 0 && queue[q].state == LUME_DL_INSTALLED ? "Instalado" : "Voltar");
     }
 }
@@ -316,7 +323,7 @@ static void requestAction(int a, int g) {
     switch (a) {
         case LUME_ACT_PLAY: modal = false; break;
         case LUME_ACT_LAUNCH: modal = false; toast("Abrindo ", games[g].title); break;
-        case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY: toast(games[g].title, " entrou na fila de download"); break;
+        case LUME_ACT_DOWNLOAD: case LUME_ACT_RETRY: toast(games[g].title, soDescompactar(queueFind(g)) ? " vai ser descompactado" : " entrou na fila de download"); break;
         case LUME_ACT_CANCEL: toast("Download cancelado: ", games[g].title); break;
         case LUME_ACT_PAUSE: toast("Download pausado: ", games[g].title); break;
         case LUME_ACT_RESUME: toast("Download retomado: ", games[g].title); break;

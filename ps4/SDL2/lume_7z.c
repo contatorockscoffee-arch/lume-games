@@ -457,7 +457,7 @@ static int decodeFolder(FILE* fp, const uint8_t* mem, size_t memLen, const Strea
     for (int i = nChain - 1; i >= 1; i--) { bcj[i] = (Bcj*)calloc(1, sizeof(Bcj)); if (!bcj[i]) { SZ_ERR("Sem memória"); return -1; } bcj[i]->next = out; bcj[i]->nctx = octx; out = bcjWrite; octx = bcj[i]; }
     const Coder7* c0 = &f->c[chain[0]];
     uint64_t outSize = f->unpack[chain[0]];
-    In7 in; uint8_t* ibuf = NULL; int r = -1;
+    In7 in; uint8_t* ibuf = NULL; uint8_t* tmp = NULL; int r = -1;
     if (fp) {
         ibuf = (uint8_t*)malloc(1 << 20);
         if (!ibuf || inOpenFile(&in, fp, s->packOff[f->firstPack], s->packSize[f->firstPack], ibuf, 1 << 20)) { SZ_ERR("Não deu para ler o .7z"); goto fim; }
@@ -467,10 +467,12 @@ static int decodeFolder(FILE* fp, const uint8_t* mem, size_t memLen, const Strea
         inOpenMem(&in, mem + off, (size_t)len);
     }
     if (isId(c0, ID_COPY, 1)) {
-        uint8_t tmp[1 << 16]; uint64_t left = outSize;
+        // 2.6.8: na memória comum, não na pilha. 64 KB na pilha estouravam a linha das ROMs no PS4 (fechava ao extrair .7z)
+        const size_t TMPN = 1 << 16; tmp = (uint8_t*)malloc(TMPN); uint64_t left = outSize;
+        if (!tmp) { SZ_ERR("Sem memória"); goto fim; }
         while (left) {
             if (cancel && *cancel) { SZ_ERR("Cancelado"); goto fim; }
-            size_t n = left < sizeof tmp ? (size_t)left : sizeof tmp;
+            size_t n = left < TMPN ? (size_t)left : TMPN;
             for (size_t i = 0; i < n; i++) tmp[i] = inByte(&in);
             if (in.eof) { SZ_ERR("O .7z está incompleto"); goto fim; }
             if (out(octx, tmp, n)) { SZ_ERR("Erro ao gravar (falta espaço?)"); goto fim; }
@@ -547,7 +549,7 @@ static int decodeFolder(FILE* fp, const uint8_t* mem, size_t memLen, const Strea
     if (r == 0) for (int i = 1; i < nChain; i++) if (bcjFinish(bcj[i])) { SZ_ERR("Erro ao gravar (falta espaço?)"); r = -1; break; }
 fim:
     for (int i = 0; i < MAXC; i++) free(bcj[i]);
-    free(ibuf);
+    free(ibuf); free(tmp);
     return r;
 }
 

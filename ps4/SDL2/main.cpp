@@ -257,6 +257,11 @@ struct Dl {
 static Dl dls[256]; static int nDl = 0;
 #define MAX_PKG_WAITING 20
 static SDL_mutex* dlMtx = nullptr;
+// 2.6.8: extrair .7z/.zip usa muita memória (janela do LZMA). Só uma extração por vez, e nenhum download
+// novo começa enquanto ela roda (os que já estão baixando seguem). lume_extracao.h tem a regra.
+#include "lume_extracao.h"
+static LumeExtracao extracao = LUME_EXTRACAO_INICIO;
+struct ExtraiVez { ExtraiVez() { lume_extracao_entra(&extracao); } ~ExtraiVez() { lume_extracao_sai(&extracao); } };
 static volatile int dlDirty = 0;   // histórico precisa ser salvo
 static long long pkgPartBytes(const char* p) { struct stat st; return stat(p, &st) == 0 ? (long long)st.st_size : -1; }
 // 2.4.3: tamanho do PARCIAL de um PKG (<caminho>.part). Antes o código passava o
@@ -1401,6 +1406,7 @@ static int dlWorker(void*) {
         // nunca baixam juntos; o segundo espera o primeiro sair de "baixando".
         static const char* busyFiles[256]; static int busy[256];
         for (int i = 0; i < nDl; i++) { busyFiles[i] = dls[i].file; busy[i] = !dls[i].removed && dls[i].state == LUME_DL_DOWNLOADING; }
+        if (lume_extracao_ocupada(&extracao)) { SDL_UnlockMutex(dlMtx); SDL_Delay(400); continue; }   // 2.6.8: espera a extração
         for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && !isRomDl(dls[i]) && !lume_dl_file_in_use(dls[i].file, i, busyFiles, busy, nDl)) next = &dls[i];
         if (next) {
             next->state = LUME_DL_DOWNLOADING;
@@ -2099,7 +2105,7 @@ static bool romFinish(Dl* d, int sys, char* note, int noteLen) {
         SDL_LockMutex(dlMtx); d->speed = 0; snprintf(d->note, sizeof d->note, "Extraindo o %s\xE2\x80\xA6", tipo); d->changed = true; SDL_UnlockMutex(dlMtx);
         char dir[400]; snprintf(dir, sizeof dir, "%s", path); dir[strlen(dir) - strlen(tipo)] = 0; // pasta com o nome do .zip/.7z
         char mainF[700] = "", why[300] = "";
-        int n;
+        int n; ExtraiVez vez;   // 2.6.8: uma extração por vez
         if (destino == LUME_ROM_7Z) {
             RomExtrai u = {d, sys}; LumeExtrair op; memset(&op, 0, sizeof op);
             op.accepts = romAceita7z; op.progress = romProgresso7z; op.user = &u; op.cancel = &d->cancel;
@@ -2144,6 +2150,7 @@ static int romWorker(void* soTorrent) {
     for (;;) {
         Dl* next = nullptr;
         SDL_LockMutex(dlMtx);
+        if (lume_extracao_ocupada(&extracao)) { SDL_UnlockMutex(dlMtx); SDL_Delay(400); continue; }   // 2.6.8: espera a extração
         for (int i = 0; i < nDl && !next; i++) if (!dls[i].removed && dls[i].state == LUME_DL_QUEUED && isRomDl(dls[i]) && (lume_rom_fonte(romUrl(dls[i])) == LUME_FONTE_TORRENT) == (soTorrent != nullptr)) next = &dls[i];
         if (next) { next->state = LUME_DL_DOWNLOADING; next->got = next->total = 0; next->speed = 0; next->eta = 0; next->cancel = 0; next->pause = 0; memset(&next->sw, 0, sizeof next->sw); snprintf(next->note, sizeof next->note, "Conectando\xE2\x80\xA6"); next->changed = true; dlDirty = 1; }
         SDL_UnlockMutex(dlMtx);
@@ -2312,11 +2319,13 @@ static int downloadComp(Dl* d, char* why, int whyLen) {
     SDL_LockMutex(dlMtx); d->speed = 0; d->eta = 0; snprintf(d->note, sizeof d->note, "Extraindo no PS4\xE2\x80\xA6"); d->changed = true; SDL_UnlockMutex(dlMtx);
     char mainF[700] = "", ewhy[300] = "";
     int n;
+    { ExtraiVez vez;   // 2.6.8: uma extração por vez
     if (is7z) {
         LumeExtrair op; memset(&op, 0, sizeof op);
         op.progress = compProgress; op.user = d; op.cancel = &d->cancel;
         n = lume_7z_all(arch, out, &op, mainF, sizeof mainF, ewhy, sizeof ewhy);
     } else n = lume_unzip_all(arch, out, nullptr, nullptr, mainF, sizeof mainF, ewhy, sizeof ewhy, &d->cancel);
+    }
     if (d->cancel) {   // cancelar apaga tudo: extração e o compactado
         removeTree(out); if (torrentRoot[0]) removeTree(torrentRoot); else remove(arch);
         return 1;
@@ -3564,8 +3573,9 @@ int main(int, char**) {
     if (!SDL_CreateThread(dlWorker, "lume-dl-2", nullptr)) printf("[lume] thread de download 2: %s\n", SDL_GetError());
     if (!SDL_CreateThread(dlWorker, "lume-dl-3", nullptr)) printf("[lume] thread de download 3: %s\n", SDL_GetError());
     if (!SDL_CreateThread(instWorker, "lume-inst", nullptr)) printf("[lume] thread de instalacao: %s\n", SDL_GetError());
-    if (!SDL_CreateThread(romWorker, "lume-rom", nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
-    if (!SDL_CreateThread(romWorker, "lume-rom-bt", (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
+    // 2.6.8: pilha de 1 MB (a padrão do PS4 é pequena e a extração de .7z/.zip roda aqui)
+    if (!SDL_CreateThreadWithStackSize(romWorker, "lume-rom", 1 << 20, nullptr)) printf("[lume] thread da fila de ROMs: %s\n", SDL_GetError());
+    if (!SDL_CreateThreadWithStackSize(romWorker, "lume-rom-bt", 1 << 20, (void*)1)) printf("[lume] thread dos torrents de ROM: %s\n", SDL_GetError());
     // Verifica o canal oficial em segundo plano; o PKG só fica disponível para
     // confirmação manual depois de passar por Content ID, tamanho e SHA-256.
 #ifdef LUME_LINUX
@@ -3670,6 +3680,7 @@ int main(int, char**) {
             else if (act == LUME_ACT_LAUNCH) launchApp(game);
             else if (act == LUME_ACT_APAGAR_ROM) {   // só dentro de ROMS_ROOT: a pasta da ROM extraída, ou o arquivo e os irmãos de mesmo nome
                 char alvo[400], nome[200]; snprintf(nome, sizeof nome, "%s", lume_game_title(game)); int tipo = lume_game_is_rom(game) ? lume_rom_alvo_apagar(ROMS_ROOT, lume_game_path(game), alvo, sizeof alvo) : LUME_APAGAR_NAO;
+                if (tipo == LUME_APAGAR_ESCONDER && !lume_retro_esconde_embutido(alvo)) tipo = LUME_APAGAR_NAO;   // Cave Story: sai da biblioteca
                 if (tipo == LUME_APAGAR_PASTA) removeTree(alvo);
                 else if (tipo == LUME_APAGAR_ARQUIVO) {
                     char dir[400]; snprintf(dir, sizeof dir, "%s", alvo); char* s = strrchr(dir, '/'); const char* base = s + 1; *s = 0; char so[200]; snprintf(so, sizeof so, "%s", base);
@@ -3677,7 +3688,8 @@ int main(int, char**) {
                     remove(alvo);
                 }
                 printf("[lume] apagar do disco: %s\n", tipo ? "ok" : "recusado (fora da pasta de ROMs)");
-                if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
+                if (tipo == LUME_APAGAR_ESCONDER) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "%s vem junto com o Lume: saiu da biblioteca.", nome); lume_toast(t); }
+                else if (tipo) { refreshLibrary(false); char t[300]; snprintf(t, sizeof t, "Apagado do disco: %s", nome); lume_toast(t); } else lume_toast("Este arquivo fica fora da pasta de ROMs e não foi apagado.");
                 played = true;
             }
             else if (act == LUME_ACT_EMU_MODO) {   // entrar: solta a Loja e o catálogo; sair: carrega a lista de novo
