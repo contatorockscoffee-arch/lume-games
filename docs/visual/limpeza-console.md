@@ -33,5 +33,6 @@ O que estava morto, repetido ou estranho na interface antiga (dívidas listadas 
 | "Falta a BIOS" no cartão do console | consertado | só aparecia como aviso rápido | `lume_system_warn` depois da falha, até um jogo do console abrir |
 | Código da Comunidade no PS4 | mantido | o PS4 não tem a aba, mas o código é o mesmo do Bartop | – |
 | Filtro PS5 na Loja | mantido | já existia, ainda sem itens | – |
-| Desenhos dos consoles e avatares | mantido | são os usados em Emuladores e no perfil | 39 de 39 imagens de console abrem |
+| Desenhos dos consoles e avatares | mantido | são os usados em Emuladores e no perfil | as imagens de `assets/consoles` abrem todas |
+| Consoles sem foto que o desktop tem (Nintendo 64, DS, PlayStation 2, Saturn, 32X, Jaguar, PC-FX, C64 e Amiga) | consertado | apareciam só com a sigla | mesmas fotos do desktop, reduzidas a 320x240, com os créditos |
 | `covers`, `covers-mini`, saves, estados, listas, histórico e ajustes | mantido | são da pessoa | nenhuma chave de `settings.txt` mudou de nome ou de ordem; só entraram novas |
