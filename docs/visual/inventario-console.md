@@ -432,6 +432,10 @@ Como foi conferido:
 **T** = executado num teste (navegação em `telas.cpp`, `linux/tests`, `ps4/tests`).
 **L** = só lido no código (compila no GitHub). **A** = precisa ser visto no aparelho.
 
+O `linux-app.yml` também usa o programa de verdade do Bartop em 800x600 e 1920x1080 (`linux/tests/app/roteiro.sh`), sem rede e com jogo inventado:
+abrir pela estante, menu do jogo, salvar e carregar estado, cancelar e confirmar Sair, passar por todas as abas, foto pela rede e medição de fluidez.
+O PS4 só é compilado e desenhado em teste; o programa dele não roda fora do console.
+
 ### 8.1 Contrato (parte 0)
 
 | Função | Onde fica agora | Conferido |
@@ -503,5 +507,5 @@ Como foi conferido:
 | [x] Os 14 itens e os submenus | painel à esquerda, com o jogo parado atrás | D L A |
 | [x] Salvar e carregar em 9 espaços | com foto do espaço (`/data/lume-retro/previas`, fora da nuvem); estados antigos aparecem sem foto | D T A |
 | [x] Efeito de imagem na hora | o jogo ao lado do painel muda | L A |
-| [x] Reiniciar e Sair | agora perguntam antes | D A |
+| [x] Reiniciar e Sair | agora perguntam antes | D A; Sair também T no Bartop |
 | [x] Contador, aviso e download da rede | iguais, com letras maiores | D A |
