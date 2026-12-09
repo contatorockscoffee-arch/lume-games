@@ -173,7 +173,7 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(1) sepia(.2);opac
 .filter-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
 .filter-chip,.chip,.opcao{min-height:40px;padding:5px 16px;border:0;border-radius:var(--r-pilula);background:none;color:var(--apoio);white-space:nowrap;transition:color var(--t-foco),transform var(--t-foco) var(--sai)}
 :is(.filter-chip,.chip):hover{color:var(--texto)}
-:is(.filter-chip span,.chip em){font-size:14px;line-height:1;margin-left:3px}
+:is(.filter-chip span,.chip em){font-size:14px;line-height:1;margin-left:3px}.chip em:empty{display:none}
 .filter-chip[aria-pressed="true"],.chip.active{background:var(--texto);color:var(--carvao);font-weight:500}
 .opcao,.gaveta .filter-chip,#emuSetControls .filter-chip,.emu-controls .filter-chip{background:var(--botao);color:var(--texto)}
 .opcao[aria-pressed="true"],.gaveta .filter-chip[aria-pressed="true"],#emuSetControls .filter-chip[aria-pressed="true"],.emu-controls .filter-chip[aria-pressed="true"]{background:var(--brasa);color:var(--sobre-brasa);font-weight:500}

@@ -5,7 +5,7 @@ const FECHA=`(async()=>{if(lumePad.keyboardOpen)lumePad.closeKeyboard();for(cons
 const ir=v=>`lumeNav.show('${v}')`,clique=s=>`document.querySelector(${JSON.stringify(s)}).click()`;
 const DEPOIS=(a,b,ms=250)=>`(async()=>{await (${a});await new Promise(r=>setTimeout(r,${ms}));await (${b});return true})()`;
 const EMU="lumeEmulacao.entrar({perguntar:false})";
-const ADMIN=`(async()=>{await lumeNav.show('admin');await new Promise(r=>setTimeout(r,500));if(!document.querySelector('#admLista .adm-row')){document.querySelector('#admTrazerLoja').click();await new Promise(r=>setTimeout(r,900));document.querySelector('dialog.pergunta .primary-button')?.click();await new Promise(r=>setTimeout(r,600))}return true})()`;
+const ADMIN=`(async()=>{await lumeNav.show('admin');for(let i=0;i<100&&!lumeAdminUi.rascunho;i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,500));if(!document.querySelector('#admLista .adm-row')){document.querySelector('#admTrazerLoja').click();await new Promise(r=>setTimeout(r,900));document.querySelector('dialog.pergunta .primary-button')?.click();await new Promise(r=>setTimeout(r,600))}return true})()`;
 const ajustes=['bigpicture','som','conta','atualizacoes','downloads','capas','emuladores','controles','archive'];
 const TELAS=[
   ['estante',ir('jogos')],['todos',ir('tudo')],['games',ir('games')],['roms',ir('roms')],['favoritos',DEPOIS(`(()=>{if(!lumeFavorites.records.size)for(const c of lumeRetroUi.library.games.slice(0,9))lumeFavorites.toggle(lumeFavorites.retroRecord(c))})()`,ir('favoritos'))],

@@ -524,6 +524,8 @@
       d.addEventListener('toggle',()=>{if(d.open)for(const o of $$('.adm-menu',dlg))if(o!==d)o.open=false});
       d.addEventListener('click',e=>{if(e.target.closest('.adm-pop button'))d.open=false});
     }
+    // enquanto o rascunho não chegou, nenhum botão tem no que mexer
+    if(!dlg.dataset.guarda){dlg.dataset.guarda='1';for(const tipo of ['click','change'])dlg.addEventListener(tipo,e=>{if(!rascunho&&e.target.closest('button,input,select')){e.preventDefault();e.stopPropagation();aviso('Ainda lendo o catálogo. Espere um pouco.')}},true)}
     const filtrou=()=>{mostrar=LOTE;pintar()};
     $('#admImportar',dlg).onclick=importarPlanilha;
     $('#admExportar',dlg).onclick=exportarRascunho;
