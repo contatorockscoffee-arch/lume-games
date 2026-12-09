@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------- medidas
 static bool estreita() { return SW < 1700; }                       // 4:3 (1440x1080)
-static int MX() { return estreita() ? 72 : 96; }                   // margem dos lados
+static int MX() { return estreita() ? 72 : 64; }                   // margem dos lados (2.6.3: 96 -> 64 na tela larga, para aproveitar a TV)
 static int LARG() { return SW - 2 * MX(); }
 static const int DICA_CY = 1022, CORPO_Y = 250, CORPO_FIM = 968;   // o corpo da tela nunca passa daqui: embaixo ficam as dicas e os avisos
 

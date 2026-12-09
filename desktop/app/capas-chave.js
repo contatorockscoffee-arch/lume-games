@@ -2,6 +2,7 @@
 // Formato completo: FORMATO-PACOTE-CAPAS.md (na raiz do projeto).
 //   ROM:                 rom/<console>/<nome normalizado>      <console> = id do retro-consoles.js (nes, snes, megadrive, ps1...)
 //   PS4/PKG:             ps4/<TITLE_ID>                         ex.: ps4/CUSA12345
+//   PS4 sem código:      rom/ps4/<nome normalizado>             3.1.2; o nome já passou por nomeDoJogo
 //   PS1/PS2 com serial:  serial/<SERIAL>                        maiúsculas, só A-Z0-9 (SLUS-00001 -> SLUS00001)
 //   homebrew/emulador:   hb/<slug>                              minúsculas, a-z0-9 e "-"
 //   capa do catálogo:    url/<FNV-1a 64 do endereço, 16 hex>    2.9.10; capa enviada ao servidor vale de /catalog/capa/ em diante
@@ -38,6 +39,8 @@
     if(/^CUSA\d{5}$/.test(s))return ps4(s);
     if(it.tipo==='rom')return rom(it.console||consoleOf(it.plataforma),it.nome);
     if(s&&['ps1','ps2'].includes(it.plataforma||it.console))return serial(s);
+    // 3.1.2: jogo de PS4 sem código nenhum (lista feita de arquivos): rom/ps4/<nome do jogo>; o PS4 procura a mesma (main.cpp capasKeys)
+    if(it.tipo==='jogo'&&!s&&(it.plataforma==='ps4'||it.console==='ps4'))return rom('ps4',it.nome);
     return rom(it.console||consoleOf(it.plataforma),it.nome);
   }
   // FNV-1a de 64 bits sobre os bytes UTF-8 da chave. Devolve BigInt.
@@ -58,7 +61,7 @@
   const EXTENSOES='pkg|iso|bin|cue|chd|cso|pbp|ecm|img|mdf|mds|nrg|ccd|zip|7z|rar|tar|gz|nes|fds|unf|sfc|smc|fig|swc|z64|n64|v64|gb|gbc|gba|nds|3ds|cia|cci|cxi|sms|gg|md|gen|smd|32x|pce|sgx|a26|a52|a78|lnx|ws|wsc|ngp|ngc|gdi|cdi|wbfs|wad|rvz|gcm|gcz|ciso|wia|xci|nsp|wud|wux|rpx|xiso|elf|self';
   const FIM=new RegExp('(?:\\.part\\d+\\.rar|\\.(?:zip|7z|rar)\\.\\d{3}|\\.r\\d{2}|\\.(?:'+EXTENSOES+'))$','i');
   // palavras que vêm do arquivo e não do nome do jogo (versão, região, formato, console)
-  const SOBRA=/(?<![A-Za-z0-9])(?:v\s?\d+(?:[.,]\d+)+[a-z]?|v\d{4}|a\d{4}|\d{2}\.\d{2}|fw\s?\d+(?:\.\d+)?|update|patch|backport(?:ed)?|fake|fpkg|pkg|ps[1-5]|psx|usa|eur|jpn|pal|ntsc(?:-[uj])?|multi\d*|repack|fixed|full|dlc|unlocked?)(?![A-Za-z0-9])/gi;
+  const SOBRA=/(?<![A-Za-z0-9])(?:v\s?\d+(?:[.,]\d+)+[a-z]?|v\d{4}|a\d{4}|\d{2}\.\d{2}|fw\s?\d+(?:\.\d+)?|update|patch|backport(?:ed)?|fake|fpkg|pkg|ps[1-5]|psx|usa|eur|jpn|pal|ntsc(?:-[uj])?|multi\d*|repack|fixed|full|dlc|unlock(?:ed)?)(?![A-Za-z0-9])/gi;
   function nomeDoJogo(raw){
     const original=String(raw==null?'':raw).trim();
     let s=original;

@@ -61,6 +61,7 @@
 #include "lume_rom_fonte.h"
 #include "lume_update.h"
 #include "lume_capas.h"
+#include "lume_nome_jogo.h"
 #include "lume_capas_rede.h"
 #include "lume_velocidade.h" // 2.4.9: reconexão quando a velocidade despenca (mesma regra do desktop)
 #include "lume_oficial.h"    // 2.4.9: catálogo oficial publicado pelo dono no desktop
@@ -287,7 +288,7 @@ static void systemPath(const Dl& d, char* out, int n) { if (isRomDl(d)) snprintf
 
 static void makeFileName(int game, char* out, int n) {
     char base[96]; int k = 0;
-    for (const char* p = lume_game_title(game); *p && k < 60; p++) {
+    for (const char* p = lume_game_orig(game);   /* 2.6.3: o nome de antes, para achar o download pela metade */ *p && k < 60; p++) {
         char c = *p;
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') base[k++] = c;
         else if (c == ' ' || c == '_' || c == '.') { if (k && base[k - 1] != '_') base[k++] = '_'; }
@@ -2613,8 +2614,11 @@ static int capasKeys(int g, uint64_t out[3]) {
         const char* con = lume_game_capa_console(g);
         char id[12]; int k = 0; for (const char* p = tid; *p && k < 9; p++) if ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) id[k++] = *p;   // CUSA90001_00, SLUS-900.01
         id[k] = 0;
+        if (!k) k = lume_serial_do_texto(lume_game_orig(g), id, sizeof id);   // 2.6.3: sem o campo, vale o código escrito no nome do arquivo
         if (k && lume_capas_make_key(*con && strncasecmp(id, "CUSA", 4) ? "serial" : "ps4", "", id, key, sizeof key)) out[n++] = lume_capas_hash(key);
         else if (!k && *con && lume_capas_make_key("rom", con, lume_game_title(g), key, sizeof key)) out[n++] = lume_capas_hash(key);
+        // 2.6.3: jogo de PS4 sem código nenhum: rom/ps4/<nome do jogo>, a chave que o desktop grava no pacote (capas-chave.js keyFor)
+        else if (!k && lume_game_is_ps4(g) && lume_capas_make_key("rom", "ps4", lume_game_title(g), key, sizeof key)) out[n++] = lume_capas_hash(key);
     }
     return n;
 }
