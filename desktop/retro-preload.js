@@ -2,6 +2,7 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('lumeRetro',{
   info:()=>ipcRenderer.invoke('retro-player-info'),
+  cover:()=>ipcRenderer.invoke('retro-player-cover'),
   readSram:()=>ipcRenderer.invoke('retro-sram-read'),
   writeSram:data=>ipcRenderer.invoke('retro-sram-write',data),
   readState:slot=>ipcRenderer.invoke('retro-state-read',slot),
