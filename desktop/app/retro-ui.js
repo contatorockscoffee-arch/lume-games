@@ -89,7 +89,7 @@
     consolesGrid.innerHTML=list.map(c=>{
       const n=countOf(c.id),[texto,falta]=situacao(c,n);
       const art=PHOTOS.has(c.id)?'<span class="ph"><img src="retro/consoles/'+esc(c.id)+'.png" alt="" decoding="async"></span>':'<span class="ph ph-text">'+esc(c.short)+'</span>';
-      return '<button type="button" class="console-card focusable'+(n?'':' empty')+(falta?' falta':'')+'" data-console="'+esc(c.id)+'" data-bloco style="--c:'+esc(c.color)+'" title="'+esc([c.name,c.maker,c.year].filter(Boolean).join(', '))+'">'+art+
+      return '<button type="button" class="console-card focusable'+(n?'':' empty')+(falta?' falta':'')+'" data-console="'+esc(c.id)+'" '+(PHOTOS.has(c.id)?'data-bloco':'data-sem-centro')+' style="--c:'+esc(c.color)+'" title="'+esc([c.name,c.maker,c.year].filter(Boolean).join(', '))+'">'+art+
         '<span class="name">'+esc(c.name)+'</span><span class="count">'+esc(texto)+'</span></button>';
     }).join('');
   }
@@ -320,7 +320,7 @@
     if(!list.childElementCount){
       try{
         const credits=await window.desktop.retroCredits();
-        list.innerHTML=credits.map(c=>'<li><img src="retro/consoles/'+esc(c.console)+'.png" alt=""><div><strong>'+esc(c.name)+'</strong><span>'+esc(c.artist||'Autor não informado')+' · '+esc(c.license)+'</span><button type="button" class="link-button focusable" data-credit-page="'+esc(c.page)+'">'+esc(c.file)+'</button></div></li>').join('');
+        list.innerHTML=credits.map(c=>'<li><img src="retro/consoles/'+esc(c.console)+'.png" alt=""><div><strong>'+esc(c.name)+'</strong><span>'+esc(c.artist||'Autor não informado')+' · '+esc(c.license)+'</span><button type="button" class="link-button focusable" data-esquerda data-credit-page="'+esc(c.page)+'">'+esc(c.file)+'</button></div></li>').join('');
       }catch{list.innerHTML='<li>Não foi possível ler os créditos.</li>'}
     }
     q('#creditsDialog').showModal();

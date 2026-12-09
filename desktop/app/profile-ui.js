@@ -133,7 +133,7 @@
     q('#roomHereCount').textContent=roomHere.length?'('+roomHere.length+')':'';
     q('#roomHere').innerHTML=roomHere.length?roomHere.map(personRow).join(''):'<p class="item-count">Só você por aqui agora.</p>';
   }
-  function personRow(u){return '<button type="button" class="person focusable" data-user="'+esc(u.id)+'" title="'+esc((u.bio||'')+(u.bio?' · ':'')+'Conversar no privado')+'"><span class="avatar-round">'+avatar(u.avatar,32)+(u.online?'<i class="online-dot"></i>':'')+'</span><span class="person-text"><strong class="nome-cor" style="--cor:'+esc(u.color||'var(--texto)')+'">'+esc(u.nickname)+(u.admin?' <span class="mod-tag">MOD</span>':'')+'</strong><small>'+esc(u.favorite||seen(u))+'</small></span></button>'}
+  function personRow(u){return '<button type="button" class="person focusable" data-bloco data-esquerda data-user="'+esc(u.id)+'" title="'+esc((u.bio||'')+(u.bio?' · ':'')+'Conversar no privado')+'"><span class="avatar-round">'+avatar(u.avatar,32)+(u.online?'<i class="online-dot"></i>':'')+'</span><span class="person-text"><strong class="nome-cor" style="--cor:'+esc(u.color||'var(--texto)')+'">'+esc(u.nickname)+(u.admin?' <span class="mod-tag">MOD</span>':'')+'</strong><small>'+esc(u.favorite||seen(u))+'</small></span></button>'}
   async function loadRoom(full){
     const id=room;
     try{
@@ -169,7 +169,7 @@
   }
   // ----- privado
   function renderConvs(){
-    q('#communityConvList').innerHTML=convs.length?convs.map(c=>'<button type="button" class="conv-item focusable'+(chatWith?.id===c.user.id?' on':'')+'" data-user="'+esc(c.user.id)+'"><span class="avatar-round">'+avatar(c.user.avatar,36)+(c.user.online?'<i class="online-dot"></i>':'')+'</span>'+
+    q('#communityConvList').innerHTML=convs.length?convs.map(c=>'<button type="button" class="conv-item focusable'+(chatWith?.id===c.user.id?' on':'')+'" data-bloco data-esquerda data-user="'+esc(c.user.id)+'"><span class="avatar-round">'+avatar(c.user.avatar,36)+(c.user.online?'<i class="online-dot"></i>':'')+'</span>'+
       '<span class="conv-text"><strong>'+esc(c.user.nickname)+'</strong><small>'+(c.mine?'Você: ':'')+esc(c.lastText)+'</small></span><span class="conv-side"><small>'+when(c.lastAt)+'</small>'+(c.unread?'<b class="nav-badge">'+c.unread+'</b>':'')+'</span></button>').join('')
       :'<p class="item-count">Nenhuma conversa privada ainda.</p>';
   }

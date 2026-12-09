@@ -11,7 +11,7 @@
 //   Analógico direito ............... rola a página ou a janela
 // O teclado na tela fica aberto até OK ou Bola, também por cima de uma janela.
 (function(){
-  const FOCUSABLE='button,a[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE='button,summary,a[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])';
   const TEXT_TYPES=new Set(['text','search','email','password','url','tel','number','']);
   const isText=el=>el&&((el.tagName==='INPUT'&&TEXT_TYPES.has((el.getAttribute('type')||'').toLowerCase()))||el.tagName==='TEXTAREA');
   const visible=el=>el.checkVisibility({visibilityProperty:true});

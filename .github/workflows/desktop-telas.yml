@@ -25,7 +25,11 @@ jobs:
           for t in $(grep -o "node test/[a-zA-Z0-9._/-]*js" ../.github/workflows/desktop.yml | cut -c6-); do echo "== $t"; node "$t" || exit 1; done
       - name: 7-Zip no lugar do kit
         run: mkdir -p vendor/7zip-full && cp "/c/Program Files/7-Zip/"7z.* vendor/7zip-full/
+      - name: Todas as telas só com o controle
+        if: always()
+        run: node test/tela/andar.js
       - name: Função por função
+        if: always()
         run: node test/real/funcoes.js "$RUNNER_TEMP/real"
       - name: Resumo
         if: always()

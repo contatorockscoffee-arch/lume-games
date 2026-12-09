@@ -12,7 +12,7 @@ globalThis.fetch=(u,o)=>{
   const alvo=new URL(u?.url||String(u));
   if(alvo.hostname==='arquivos.example.com')return busca(ARQUIVOS+alvo.pathname+alvo.search,o);
   if(daCasa(alvo.hostname))return busca(u,o);
-  cortados.add(alvo.hostname);return Promise.reject(Object.assign(new TypeError('fetch failed'),{cause:{code:'ENOTFOUND'}}));
+  cortados.add(alvo.hostname);return Promise.resolve(new Response('não tem',{status:404}));
 };
 app.on('session-created',s=>s.webRequest.onBeforeRequest((d,ok)=>{
   let h='';try{const u=new URL(d.url);if(!/^(https?|wss?):$/.test(u.protocol))return ok({});h=u.hostname}catch{}

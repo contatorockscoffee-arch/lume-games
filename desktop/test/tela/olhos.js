@@ -54,7 +54,7 @@ function olhar(){
   }
   // ---------- contorno do foco (3 px + folga de 3 px) cortado por quem está em volta
   for(const {e} of pecas.filter(p=>p.acao)){
-    if(e.disabled||e.tabIndex<0&&!e.matches('.focusable'))continue;
+    if(e.disabled||e.tabIndex<0&&!e.matches('.focusable')||e.matches('.estante'))continue;   // na estante o foco é o contorno da capa do meio
     const b=e.getBoundingClientRect(),fs=getComputedStyle(e);
     for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){
       const s=getComputedStyle(p);if(s.overflowX==='visible'&&s.overflowY==='visible'){if(s.position==='fixed')break;continue}
@@ -86,7 +86,7 @@ function olhar(){
   }
   const d=document.documentElement;if(d.scrollWidth>d.clientWidth+1)nota('página mais larga que a janela','html',d.scrollWidth-d.clientWidth);
   if(janela&&janela.scrollWidth>janela.clientWidth+1)nota('janela com rolagem de lado',nome(janela).split(' "')[0],janela.scrollWidth-janela.clientWidth);
-  const seletor='button,[role=button],summary,.pb,.nav-badge,.emu-set-tag,.rp-card-icon,.mod-tag,.mod-state,.oc-badge,.card-type,.card-transfer,.avatar-round,.dialog-close,a.ghost-button,a.primary-button';
+  const seletor='button,[role=button],summary,.ph-text,.pb,.nav-badge,.emu-set-tag,.rp-card-icon,.mod-tag,.mod-state,.oc-badge,.card-type,.card-transfer,.avatar-round,.dialog-close,a.ghost-button,a.primary-button';
   const c=conferirCentro({limite:1,raiz,seletor});for(const x of c.ruins)nota('fora do centro',x.onde,x.parte+' '+(x.altura!==undefined?'altura '+x.altura:'largura '+x.largura));
   return {pecas:pecas.length,centro:c.vistos,ruins};
 }

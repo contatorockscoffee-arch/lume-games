@@ -54,7 +54,7 @@ async function bartop(jpeg){
       for(;;)recebidos.push(await msg());
     }catch{s.destroy()}finally{clearInterval(relogio)}
   });
-  await new Promise(r=>s.listen(0,'127.0.0.1',r));
+  await new Promise(r=>s.listen(0,r));   // o app usa o endereço que respondeu, que pode ser o da placa de rede
   const u=dgram.createSocket('udp4');u.on('message',(m,de)=>{if(String(m)==='LUME-BARTOP?')u.send(JSON.stringify({lume:'bartop',id:ID.toString('hex'),versao:'1.1.0',porta:s.address().port}),de.port,de.address)});
   await new Promise((ok,nao)=>{u.once('error',nao);u.bind(8791,ok)});
   eu.fecha=()=>{u.close();s.close()};return eu;
@@ -86,7 +86,7 @@ async function monta(pasta){
   const item=(id,title,dica,arqs,mais={})=>({id:'real::'+id,sourceId:'teste-inventado.json',title,creator:mais.serial||'',serial:'',version:'',region:'',year:'2001',genre:'Ação',type:'jogos',contentKind:'',platformHints:dica,cover:'',description:'Jogo inventado.',
     files:arqs.map(([name,url,size=1])=>({name,url,size,source:'original'})),formats:[arqs[0][0].split('.').pop().toUpperCase()],totalSize:arqs[0][2]||1,addedAt:1800000000000,...mais});
   const u=n=>'https://arquivos.example.com/'+n;
-  const catalogo=[item('grande','AA Jogo Grande','PS4',[['grande.pkg',u('lento/grande.pkg'),14*MB]],{serial:'CUSA98001'}),item('pequeno','AA Jogo Pequeno','PS4',[['pequeno.pkg',u('pequeno.pkg'),300*KB]],{serial:'CUSA98002'}),
+  const catalogo=[item('grande','AA Jogo Grande','PS4',[['grande.pkg',u('lento/grande.pkg'),14*MB]],{serial:'CUSA98001'}),item('pequeno','AA Jogo Pequeno','PS4',[['pequeno.pkg',u('pequeno.pkg'),300*KB]],{serial:'CUSA98002',detailsUrl:'https://example.com/jogo-pequeno'}),
     item('pequeno2','AA Jogo Segundo','PS4',[['pequeno2.pkg',u('pequeno2.pkg'),200*KB]],{serial:'CUSA98003'}),item('sumido','AA Jogo Sumido','PS4',[['sumido.pkg',u('sumido.pkg'),300*KB]],{serial:'CUSA98004'}),
     item('torrent','AA Jogo Torrent','PS4',[['torrent-teste.pkg',magnet||'magnet:?xt=urn:btih:'+'0'.repeat(40),6*MB]],{serial:'CUSA98005'}),item('zip','AA Pacote Compactado','PS2',[['pacote.zip',u('pacote.zip'),ARQ['pacote.zip'].length]]),
     item('rom','AA Rom Baixada','NES',[['jogo-baixado.nes',u('jogo-baixado.nes'),ARQ['jogo-baixado.nes'].length]]),...dados.catalogo(1400)];

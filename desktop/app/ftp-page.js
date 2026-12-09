@@ -91,7 +91,7 @@
     }
     const head='<div class="ftp-row head" role="row"><span></span>'+COLS.map(([key,label])=>{
       const on=s.sort.key===key;
-      return '<button type="button" class="ftp-sort'+(on?' on':'')+'" data-sort="'+key+'" aria-sort="'+(on?(s.sort.dir>0?'ascending':'descending'):'none')+'" title="Ordenar por '+label.toLowerCase()+'">'+label+'<i>'+(on?(s.sort.dir>0?'▲':'▼'):'')+'</i></button>';
+      return '<button type="button" class="ftp-sort'+(on?' on':'')+'" data-sort="'+key+'" data-esquerda aria-sort="'+(on?(s.sort.dir>0?'ascending':'descending'):'none')+'" title="Ordenar por '+label.toLowerCase()+'">'+label+'<i>'+(on?(s.sort.dir>0?'▲':'▼'):'')+'</i></button>';
     }).join('')+'</div>';
     const rows=[];
     if(s.parent!==null&&s.parent!==undefined)rows.push('<div class="ftp-row up" data-up-row="1" role="row" title="Pasta acima (duplo clique ou Backspace)"><span class="ico">↩</span><span class="name">..</span><span></span><span></span></div>');

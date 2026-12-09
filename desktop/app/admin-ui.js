@@ -90,7 +90,7 @@
       :sit==='encontrado'?'<span class="oc-badge oc-com">ok</span>':sit==='sem resposta'?'<span class="oc-badge oc-sem">sem resposta</span>':sit==='erro'?'<span class="oc-badge oc-sem" title="'+esc(it.varredura?.erro||'')+'">erro</span>':'<span class="oc-badge adm-nao">não varrido</span>';
     return '<div class="adm-row'+(selecionados.has(it.id)?' adm-marcada':'')+'" data-id="'+esc(it.id)+'">'
       +'<input type="checkbox" class="adm-sel focusable"'+(selecionados.has(it.id)?' checked':'')+' aria-label="Selecionar">'
-      +(capa?'<img class="oc-thumb" loading="lazy" src="'+esc(capa)+'" alt="">':'<div class="oc-thumb oc-thumb-vazio">sem capa</div>')
+      +(capa?'<img class="oc-thumb" loading="lazy" src="'+esc(capa)+'" alt="" data-some>':'<div class="oc-thumb oc-thumb-vazio">sem capa</div>')
       +'<div class="oc-name"><b title="'+esc(it.nome)+'">'+esc(it.nome)+'</b><small title="'+esc(it.arquivo||it.link)+'">'+esc(it.arquivo||A.nomeDoLink(it.link)||it.link)+'</small>'
       +(it.grupo?'<button type="button" class="adm-card-tag focusable" data-a="grupo" title="Mostrar só os links deste card">Card: '+esc(it.grupoNome||it.nome)+' · '+((porGrupo.get(it.grupo)||[]).length||1)+' links</button>':'')+'</div>'
       +'<span class="adm-col">'+esc(String(it.console||'—').toUpperCase())+'</span>'
@@ -515,7 +515,7 @@
       +op('admJuntar','Juntar em um card…','pc-button',' title="Os links selecionados viram um card só na Loja"')
       +'<select id="admTipoSel" class="focusable" aria-label="Mudar tipo dos selecionados"><option value="">Mudar tipo para…</option>'+TIPOS.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>'
       +op('admRemoverSel','Remover','danger-button')+op('admSelLimpar','Cancelar seleção','link-button')+'</div>'
-      +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-ord="'+c+'" title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
+      +'<div class="adm-row adm-cab" id="admCab"><input type="checkbox" id="admTodos" class="focusable" title="Selecionar toda a lista filtrada">'+ORDEM_COLUNAS.map(([c,l])=>'<button type="button" class="adm-ord focusable" data-esquerda data-ord="'+c+'" title="Ordenar por '+l.toLowerCase()+'">'+l+'<i></i></button>').join('')+'<span></span></div>'
       +'<div class="adm-lista" id="admLista"></div>'
       +'<div class="adm-rodape"><span id="admPagina" class="item-count"></span>'+op('admMais','Mostrar mais')+'</div>'
       +'<p class="item-count oc-aviso">O rascunho fica só neste PC até você publicar. Publicar vale para todos os usuários do Lume (desktop e PS4). Não há limite de links.</p></div>';
@@ -547,6 +547,8 @@
     $('#admJuntar',dlg).onclick=abrirJuntar;
     $('#admGrupoSair',dlg).onclick=()=>{filtro.grupo='';filtrou()};
     $('#admMais',dlg).onclick=()=>{mostrar+=LOTE*5;pintar()};
+    // foto que não abre (link caiu) vira "sem capa" em vez de imagem quebrada
+    $('#admLista',dlg).addEventListener('error',e=>{if(e.target.matches?.('img[data-some]')){const v=document.createElement('div');v.className='oc-thumb oc-thumb-vazio';v.textContent='sem capa';e.target.replaceWith(v)}},true);
     $('#admCab',dlg).onclick=e=>{const b=e.target.closest('[data-ord]');if(!b)return;const c=b.dataset.ord;ordem=ordem.col===c?{col:c,dir:-ordem.dir}:{col:c,dir:c==='tamanho'||c==='capa'?-1:1};filtrou()};
     // rolou até o fim da lista: desenha mais sozinho
     let rolando=0;window.addEventListener('scroll',()=>{if(rolando)return;rolando=setTimeout(()=>{rolando=0;const b=$('#admMais',dlg);if(dlg.hidden||b.hidden)return;if(b.getBoundingClientRect().top<innerHeight+600){mostrar+=LOTE;pintar()}},80)},{passive:true});
