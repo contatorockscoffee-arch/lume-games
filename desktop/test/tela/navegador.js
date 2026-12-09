@@ -25,7 +25,9 @@ async function liga(wsUrl){
   // clique de mouse de verdade no meio do elemento: falha se outra coisa estiver por cima
   const clica=async sel=>{
     // espera a peça parar no lugar (rolagem e transições), senão o clique cai na vizinha
-    const p=await js(`(async()=>{const e=${sel.startsWith('(')||sel.startsWith('document')?sel:'document.querySelector('+JSON.stringify(sel)+')'};if(!e)return {erro:'não existe'};e.scrollIntoView({block:'nearest',inline:'nearest'});let r=e.getBoundingClientRect();for(let i=0,igual=0;i<40&&igual<2;i++){await new Promise(ok=>setTimeout(ok,40));const n=e.getBoundingClientRect();igual=Math.abs(n.x-r.x)+Math.abs(n.y-r.y)<.5?igual+1:0;r=n}if(!r.width)return {erro:'escondido'};const x=r.x+r.width/2,y=r.y+r.height/2,t=document.elementFromPoint(x,y);return t&&(e.contains(t)||t.contains(e)||e.labels&&[...e.labels].some(l=>l.contains(t)))?{x,y}:{erro:'coberto por '+(t?t.tagName+'#'+t.id+'.'+t.className:'nada')}})()`);
+    const acha=()=>js(`(async()=>{const e=${sel.startsWith('(')||sel.startsWith('document')?sel:'document.querySelector('+JSON.stringify(sel)+')'};if(!e)return {erro:'não existe'};e.scrollIntoView({block:'nearest',inline:'nearest'});let r=e.getBoundingClientRect();for(let i=0,igual=0;i<40&&igual<2;i++){await new Promise(ok=>setTimeout(ok,40));const n=e.getBoundingClientRect();igual=Math.abs(n.x-r.x)+Math.abs(n.y-r.y)<.5?igual+1:0;r=n}if(!r.width)return {erro:'escondido'};const x=r.x+r.width/2,y=r.y+r.height/2,t=document.elementFromPoint(x,y);return t&&(e.contains(t)||t.contains(e)||e.labels&&[...e.labels].some(l=>l.contains(t)))?{x,y}:{erro:'coberto por '+(t?t.tagName+'#'+t.id+'.'+t.className:'nada')}})()`);
+    // a tela rolou de volta ou a lista foi redesenhada no meio: procura de novo; coberta de verdade continua sendo erro
+    let p=await acha();for(let i=0;i<4&&p.erro&&p.erro!=='não existe';i++){await dorme(250);p=await acha()}
     if(p.erro)throw new Error('Clique em '+sel+': '+p.erro);
     for(const type of ['mouseMoved','mousePressed','mouseReleased'])await chama('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
   };
