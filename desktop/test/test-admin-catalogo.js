@@ -322,7 +322,8 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
     const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar: c => aplicados.push(c) },
         desktop: { contaCatalogo: async () => 0, cloudCatalog: async (acao, args) => { chamadas.push([acao, args]); return { versao: 1, total: 0 }; } } },
       document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: { open: () => ({}) }, localStorage: { getItem: () => null, setItem() {} },
-      confirm: () => respostas.shift(), setTimeout: () => 0, clearTimeout() {} };
+      setTimeout: () => 0, clearTimeout() {} };
+    ctx.window.lumeDialogo = { confirmar: async () => respostas.shift() };   // pergunta do Lume no lugar da caixa do Windows
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
     respostas = [true, false];
@@ -348,7 +349,7 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
   const adminUi = async (itens) => {
     const ctx = { window: { lumeAdminCatalogo: A, lumeCatalogoOficial: { capaCompleta: x => x, aplicar() {} }, desktop: { contaCatalogo: async () => 0, cloudCatalog: async () => ({ versao: 3, itens }) } },
       document: { querySelector: () => null, querySelectorAll: () => [] }, lumeAcervo: { conta: { linhas: {} }, podeMudar: () => true }, indexedDB: idbFalso(), localStorage: { getItem: () => null, setItem() {} },
-      setTimeout, clearTimeout, confirm: () => true };
+      setTimeout, clearTimeout };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'admin-ui.js'), 'utf8'), ctx);
     await ctx.window.lumeAdminUi.carregar(true);
@@ -458,7 +459,7 @@ const mag = (dn, n = 0) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0') 
   });
   await caso('o título da coluna é um botão clicável', () => {
     const s = ler('app/admin-ui.js');
-    assert.ok(/class="adm-ord focusable" data-ord="/.test(s), 'botões nos títulos');
+    assert.ok(/class="adm-ord focusable"[^>]* data-ord="/.test(s), 'botões nos títulos');
     for (const c of ['capa', 'nome', 'console', 'loja', 'tipo', 'codigo', 'tamanho', 'fonte', 'situacao']) assert.ok(s.includes("['" + c + "',"), c);
     assert.ok(/\$\('#admCab',dlg\)\.onclick=/.test(s), 'clique liga a ordem');
   });

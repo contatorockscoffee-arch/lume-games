@@ -1,6 +1,10 @@
-const {contextBridge,ipcRenderer,webUtils}=require('electron');
+const {contextBridge,ipcRenderer,webUtils,webFrame}=require('electron');
 contextBridge.exposeInMainWorld('desktop',{
   platform:'windows',
+  // Aparência (aparencia.js) e modo emulação (app/emulacao.js): solta da memória as imagens que ninguém mais usa
+  tema:escolha=>ipcRenderer.invoke('tema',escolha),
+  somMenu:som=>ipcRenderer.invoke('som-menu',som),
+  soltaMemoria:()=>webFrame.clearCache(),
   testFtp:config=>ipcRenderer.invoke('ftp-test',config),
   ftpmLocalList:dir=>ipcRenderer.invoke('ftpm-local-list',dir),
   ftpmLocalPlaces:()=>ipcRenderer.invoke('ftpm-local-places'),
@@ -31,10 +35,6 @@ contextBridge.exposeInMainWorld('desktop',{
   readTestCatalog:()=>ipcRenderer.invoke('read-test-catalog'),
   pathForFile:file=>{try{return webUtils.getPathForFile(file)||''}catch{return ''}},
   onFtpmQueue:callback=>ipcRenderer.on('ftpm-queue',(_event,value)=>callback(value)),
-  ftpList:(config,folder)=>ipcRenderer.invoke('ftp-explore-list',{config,folder}),
-  ftpEdit:(config,operation)=>ipcRenderer.invoke('ftp-explore-edit',{config,...operation}),
-  ftpUploadLocal:(config,folder,jobId)=>ipcRenderer.invoke('ftp-explore-upload',{config,folder,jobId}),
-  ftpDownloadLocal:(config,folder,name,jobId)=>ipcRenderer.invoke('ftp-explore-download',{config,folder,name,jobId}),
   download:(url,name,options)=>/^magnet:\?/i.test(String(url||''))
     ?ipcRenderer.invoke('torrent-add',{magnet:String(url),directory:options?.directory})
     :ipcRenderer.invoke('download-file',{url,name,...options}),
@@ -67,12 +67,10 @@ contextBridge.exposeInMainWorld('desktop',{
   cancelDownload:jobId=>ipcRenderer.invoke('cancel-download',jobId),
   discardPartial:options=>ipcRenderer.invoke('discard-partial',options),
   pauseDownload:jobId=>ipcRenderer.invoke('pause-download',jobId),
-  updateDownload:()=>ipcRenderer.invoke('app-update-download'),
   updateInstall:()=>ipcRenderer.invoke('app-update-install'),
   updateCheck:()=>ipcRenderer.invoke('app-update-check'),
   updateState:()=>ipcRenderer.invoke('app-update-state'),
   bigPicture:on=>ipcRenderer.invoke('big-picture',on),
-  chiakiLaunch:options=>ipcRenderer.invoke('chiaki-launch',options||{}),
   // 2.2.0: Remote Play dentro do Lume
   btProcurar:o=>ipcRenderer.invoke('bt-procurar',o),
   btAutorizar:o=>ipcRenderer.invoke('bt-autorizar',o),
@@ -133,8 +131,6 @@ contextBridge.exposeInMainWorld('desktop',{
   cloudSync:()=>ipcRenderer.invoke('cloud-sync'),
   cloudDevices:()=>ipcRenderer.invoke('cloud-devices'),
   cloudRevoke:id=>ipcRenderer.invoke('cloud-revoke',id),
-  // Convite da conta ao abrir (LUME_CONVITE_CONTA=0 desliga, só para os testes automáticos).
-  accountInviteAuto:process.env.LUME_CONVITE_CONTA!=='0',
   onCloudStatus:callback=>ipcRenderer.on('cloud-status',(_event,value)=>callback(value)),
   onProgress:callback=>ipcRenderer.on('transfer-progress',(_event,value)=>callback(value)),
   // 2.7.0: Loja — descrições curtas

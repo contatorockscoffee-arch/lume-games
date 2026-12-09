@@ -1,18 +1,21 @@
-// 1.9.0: controle e teclado, igual ao PS4.
+// Controle e teclado.
 //   Direcional/analógico ou setas ... anda entre os itens da tela (nunca entra no cabeçalho)
 //   Cruz/A ou Enter ................. abre / confirma (num campo de texto, abre o teclado na tela)
-//   Bola/B ou Esc ................... volta (fecha janela, teclado, sai do console no modo emulação)
-//   Quadrado/X ou Ctrl+F ............ busca da aba
-//   Triângulo/Y ..................... em listas de opção, volta o valor; no teclado na tela, espaço
+//   Bola/B ou Esc ................... volta (fecha janela, teclado, sai do console)
+//   Quadrado/X ou Ctrl+F ............ busca da tela
+//   Triângulo/Y ..................... opções do jogo (no mouse, botão direito); em listas de opção, volta o valor
 //   L1/R1 ou Ctrl+Shift+Tab/Ctrl+Tab  troca de aba
 //   L2/R2 ou Page Up/Page Down ...... pula de letra (A–Z)
+//   Share/Back ...................... Aparelhos (FTP, PS4, Bartop); também no alto da tela, com "para cima"
 //   Options/Start ou F11 ............ entra/sai do modo Big Picture
-// O teclado na tela (como o do PS4) não some depois da primeira letra: fica aberto até OK ou Bola.
+//   Analógico direito ............... rola a página ou a janela
+// O teclado na tela fica aberto até OK ou Bola, também por cima de uma janela.
 (function(){
-  const FOCUSABLE='button,a[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE='button,summary,a[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])';
   const TEXT_TYPES=new Set(['text','search','email','password','url','tel','number','']);
   const isText=el=>el&&((el.tagName==='INPUT'&&TEXT_TYPES.has((el.getAttribute('type')||'').toLowerCase()))||el.tagName==='TEXTAREA');
-  const visible=el=>{if(!el.getClientRects().length)return false;const s=getComputedStyle(el);return s.visibility!=='hidden'&&s.display!=='none'};
+  const visible=el=>el.checkVisibility({visibilityProperty:true});
+  const som=nome=>window.lumeSom?.toca(nome);
 
   // ---------------------------------------------------------------- área ativa e navegação espacial
   function scope(){
@@ -24,23 +27,49 @@
     return document.body;
   }
   function candidates(root){
-    return [...root.querySelectorAll(FOCUSABLE)].filter(el=>!el.disabled&&!el.closest('.topbar,#letterRail,[hidden],dialog:not([open])')&&
+    return [...root.querySelectorAll(FOCUSABLE)].filter(el=>!el.disabled&&!el.closest('.topbar,#letterRail,.favorite-toggle,.queue-select,[hidden],[inert],dialog:not([open])')&&
       (root===oskEl||!el.closest('#osk'))&&(root!==document.body||!el.closest('#loginGate'))&&visible(el));
   }
   function focusEl(el){
     if(!el)return;
     el.focus({preventScroll:true});
-    el.scrollIntoView({block:'nearest',inline:'nearest'});
+    window.lumeRolagem.mostra(el);
     document.dispatchEvent(new CustomEvent('lume-focus',{detail:el}));
   }
   function firstIn(root){
     const list=candidates(root);if(!list.length)return null;
-    const prefer=list.find(el=>el.matches('.media-card,.console-card,.retro-card,.osk-key'));
-    if(prefer&&root===document.body)return prefer;
+    if(root===document.body){const prefer=list.find(el=>el.matches('.estante'))||list.find(el=>el.matches('.media-card,.console-card,.linha'));if(prefer)return prefer}
+    else if(root.tagName==='DIALOG'){const dentro=list.filter(el=>!el.matches('.dialog-close'));if(dentro.length)return dentro[0]}
     return list.sort((a,b)=>{const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return (ra.top-rb.top)||(ra.left-rb.left)})[0];
   }
+  // O que o próprio item faz com a direção antes de o foco sair dele. undefined = nada, segue a navegação normal.
+  function dentro(cur,dir){
+    const lado=dir==='left'?-1:dir==='right'?1:0;
+    if(cur.matches('.estante')&&lado)return window.lumeJogos.passo(lado);
+    if(cur.dataset?.passo!==undefined&&lado){cur.dispatchEvent(new CustomEvent('lume-passo',{bubbles:true,detail:lado}));return true}
+    if(cur.tagName==='INPUT'&&cur.type==='range'&&lado){nudge(cur,lado);return true}
+    if(cur.matches('.ftp-table')&&!lado){                    // lista de arquivos: o direcional anda nela; no começo e no fim, sai
+      const s=window.lumeFtpPage?.sides[cur.id==='ftpLocalTable'?'local':'remote'],n=s?.entries.length||0;
+      if(n&&(dir==='down'?s.cursor<n-1:s.cursor>0)){tecla(cur,dir==='down'?'ArrowDown':'ArrowUp');return true}
+    }
+    const perto=window.lumeGrade.vizinho(cur,dir);
+    if(perto){focusEl(perto);return true}
+  }
+  const tecla=(el,key)=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  // Botões do alto à direita (Buscar, Aparelhos, Big Picture, perfil): chega com "para cima" no alto da tela.
+  let antesDoTopo=null;
+  const doTopo=()=>[...document.querySelectorAll('.top-actions button')].filter(el=>!el.disabled&&visible(el));
+  function noTopo(cur,dir){
+    const lista=doTopo(),i=lista.indexOf(cur);
+    if(dir==='left'||dir==='right'){const el=lista[i+(dir==='left'?-1:1)];if(el)focusEl(el);return Boolean(el)}
+    if(dir==='up')return false;
+    focusEl(antesDoTopo?.isConnected&&visible(antesDoTopo)?antesDoTopo:firstIn(document.body));return true;
+  }
   function move(dir){
-    const root=scope(),list=candidates(root),cur=document.activeElement;
+    const root=scope(),cur=document.activeElement;
+    if(cur&&cur!==document.body&&root.contains(cur)&&(root===document.body||!cur.closest('.topbar'))){const r=dentro(cur,dir);if(r!==undefined)return r}
+    if(root===document.body&&cur?.closest('.top-actions'))return noTopo(cur,dir);
+    const list=candidates(root);
     if(!cur||cur===document.body||!list.includes(cur)){focusEl(firstIn(root));return true}
     const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
     let best=null,bestScore=Infinity;
@@ -63,6 +92,7 @@
       if(score<bestScore){bestScore=score;best=el}
     }
     if(best){focusEl(best);return true}
+    if(dir==='up'&&root===document.body){const el=document.getElementById('openAparelhos');if(el&&visible(el)){antesDoTopo=cur;focusEl(el);return true}}
     return false;
   }
 
@@ -73,7 +103,7 @@
   oskEl.innerHTML='<div class="osk-head"><span class="osk-label"></span><div class="osk-preview"><span class="osk-text"></span><i class="osk-caret"></i></div></div>'+
     ROWS.map(r=>'<div class="osk-row">'+r.map(k=>'<button type="button" class="osk-key" data-key="'+k+'">'+k+'</button>').join('')+'</div>').join('')+
     '<div class="osk-row"><button type="button" class="osk-key wide" data-act="shift">Maiúsc.</button><button type="button" class="osk-key" data-key="_">_</button><button type="button" class="osk-key space" data-act="space">Espaço</button><button type="button" class="osk-key wide" data-act="back">Apagar</button><button type="button" class="osk-key wide" data-act="clear">Limpar</button><button type="button" class="osk-key ok" data-act="ok">OK</button></div>'+
-    '<p class="osk-help">Cruz/A digita · Quadrado/X apaga · Triângulo/Y espaço · Bola/B ou OK fecha</p>';
+    '<p class="osk-help"><span><b class="pb cross"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></b> Digitar</span><span><b class="pb square"><svg viewBox="0 0 24 24"><path d="M5 5H19V19H5Z"/></svg></b> Apagar</span><span><b class="pb triangle"><svg viewBox="0 0 24 24"><path d="M12 4.500 21 19.500H3Z"/></svg></b> Espaço</span><span><b class="pb circle"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b> Fechar</span></p>';
   document.body.append(oskEl);
   const osk={open:false,input:null,shift:false};
   function oskRefresh(){
@@ -91,13 +121,15 @@
     osk.input=input;osk.open=true;osk.shift=false;
     const label=input.getAttribute('aria-label')||input.closest('label')?.querySelector('span')?.textContent||input.placeholder||'Digite';
     oskEl.querySelector('.osk-label').textContent=label;
-    oskEl.hidden=false;document.body.classList.add('osk-on');oskRefresh();
-    input.scrollIntoView({block:'center'});
+    oskEl.hidden=false;document.body.classList.add('osk-on');oskRefresh();window.lumeDialogo.porCima(oskEl);
+    // o campo sobe para a parte da tela que o teclado não cobre
+    const campo=input.getBoundingClientRect(),teclado=oskEl.getBoundingClientRect();
+    if(campo.bottom>teclado.top-12)input.scrollIntoView({block:'start'});
     focusEl(oskEl.querySelector('[data-key="a"]'));
   }
   function closeKeyboard(){
     if(!osk.open)return;
-    osk.open=false;oskEl.hidden=true;document.body.classList.remove('osk-on');
+    osk.open=false;window.lumeDialogo.guarda(oskEl);oskEl.hidden=true;document.body.classList.remove('osk-on');
     const input=osk.input;osk.input=null;
     if(input){input.dispatchEvent(new Event('change',{bubbles:true}));focusEl(input)}
   }
@@ -131,6 +163,7 @@
       const cancel=new Event('cancel',{cancelable:true});d.dispatchEvent(cancel);if(!cancel.defaultPrevented)d.close();
       return true;
     }
+    if(document.activeElement?.closest('.top-actions'))return noTopo(document.activeElement,'down');
     return Boolean(shell().back?.());
   }
   function accept(){
@@ -140,6 +173,8 @@
     if(isText(el)){openKeyboard(el);return}
     if(el.tagName==='SELECT'){cycle(el,1);return}
     if(el.tagName==='INPUT'&&el.type==='range'){nudge(el,1);return}
+    if(el.matches('.estante')){window.lumeJogos.joga();return}
+    if(el.matches('.ftp-table')){tecla(el,'Enter');return}
     el.click();
   }
   function alternate(){
@@ -147,6 +182,8 @@
     if(osk.open){oskSet((osk.input?.value||'')+' ');return}
     if(el?.tagName==='SELECT')cycle(el,-1);
     else if(el?.tagName==='INPUT'&&el.type==='range')nudge(el,-1);
+    else if(el?.dataset?.passo!==undefined)el.dispatchEvent(new CustomEvent('lume-passo',{bubbles:true,detail:-1}));
+    else if(!document.querySelector('dialog[open]'))window.lumeOpcoes?.abrir(el);
   }
   function cycle(select,dir){
     const n=select.options.length;if(!n)return;
@@ -164,27 +201,32 @@
   }
 
   // ---------------------------------------------------------------- teclado físico
+  const bloqueia=()=>document.body.classList.contains('gate-on')||document.querySelector('dialog[open]');
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented)return;
     const el=document.activeElement,typing=isText(el);
-    if(event.key==='Tab'&&event.ctrlKey){event.preventDefault();if(!document.body.classList.contains('gate-on'))window.lumeNav?.step(event.shiftKey?-1:1);return}
+    if(event.key==='Tab'&&event.ctrlKey){event.preventDefault();if(!bloqueia()){window.lumeNav?.step(event.shiftKey?-1:1)}return}
     if(event.key==='F11'){event.preventDefault();shell().toggleBigPicture?.();return}
     if((event.key==='f'||event.key==='F')&&event.ctrlKey){event.preventDefault();shell().search?.();return}
     if(osk.open){
       if(event.key==='Escape'){event.preventDefault();closeKeyboard();return}
     }
-    if((event.key==='PageUp'||event.key==='PageDown')&&!typing&&el?.tagName!=='SELECT'){
-      if(shell().jumpLetter?.(event.key==='PageDown'?1:-1))event.preventDefault();
+    if((event.key==='PageUp'||event.key==='PageDown')&&!typing&&el?.tagName!=='SELECT'&&!bloqueia()){
+      if(shell().jumpLetter?.(event.key==='PageDown'?1:-1)){event.preventDefault();som('mover')}
       return;
     }
-    if(event.key==='Escape'&&!document.querySelector('dialog[open]')){if(shell().back?.())event.preventDefault();return}
+    if(event.key==='Escape'&&!document.querySelector('dialog[open]')){if(shell().back?.()){event.preventDefault();som('voltar')}return}
+    if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){if(!bloqueia()&&window.lumeOpcoes?.abrir(el))event.preventDefault();return}
+    if(event.key==='Enter'&&el?.matches?.('.estante')){event.preventDefault();window.lumeJogos.joga();return}
     const dirs={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
     const dir=dirs[event.key];
     if(!dir||event.altKey||event.ctrlKey||event.metaKey)return;
     if(el?.tagName==='SELECT'||(el?.tagName==='INPUT'&&el.type==='range'))return;
     if(typing&&(dir==='left'||dir==='right'))return;
-    if(el?.closest?.('.ftp-table,.explorer-entries,[role=tree]'))return;
-    if(move(dir))event.preventDefault();
+    if(typing&&el.tagName==='TEXTAREA'&&el.value)return;
+    if(el?.closest?.('.ftp-table'))return;
+    const andou=move(dir);if(andou)event.preventDefault();
+    som(andou?'mover':'limite');
   });
 
   // ---------------------------------------------------------------- controle (Gamepad API)
@@ -193,19 +235,23 @@
   let padActive=false;
   const held=new Map();
   const REPEAT={dir:[360,95],trigger:[360,160]};
+  let repetindo=false;
   function action(name){
+    window.lumeSom?.agiu();
+    if(window.lumeAbertura?.pular())return;
     padActive=true;document.body.classList.add('pad-mode');
     const gate=document.body.classList.contains('gate-on');
     switch(name){
-      case 'up':case 'down':case 'left':case 'right':move(name);break;
-      case 'a':accept();break;
-      case 'b':back();break;
+      case 'up':case 'down':case 'left':case 'right':{const andou=move(name);if(andou||!repetindo)som(andou?'mover':'limite');break}
+      case 'a':if(document.activeElement&&document.activeElement!==document.body)som('confirmar');accept();break;
+      case 'b':som(back()?'voltar':'limite');break;
       case 'x':square();break;
       case 'y':alternate();break;
       case 'l1':if(!gate&&!osk.open&&!document.querySelector('dialog[open]'))window.lumeNav?.step(-1);break;
       case 'r1':if(!gate&&!osk.open&&!document.querySelector('dialog[open]'))window.lumeNav?.step(1);break;
-      case 'l2':if(!osk.open)shell().jumpLetter?.(-1);break;
-      case 'r2':if(!osk.open)shell().jumpLetter?.(1);break;
+      case 'l2':if(!osk.open&&!bloqueia())som(shell().jumpLetter?.(-1)?'mover':'limite');break;
+      case 'r2':if(!osk.open&&!bloqueia())som(shell().jumpLetter?.(1)?'mover':'limite');break;
+      case 'share':if(!osk.open&&!bloqueia()){som('confirmar');shell().aparelhos?.()}break;
       case 'start':if(osk.open)closeKeyboard();else if(!document.querySelector('dialog[open]'))shell().toggleBigPicture?.();break;
     }
   }
@@ -213,20 +259,29 @@
     const b=i=>{const x=pad.buttons[i];return Boolean(x&&(x.pressed||x.value>.5))};
     const ax=pad.axes[0]||0,ay=pad.axes[1]||0;
     return {up:b(12)||ay<-.6,down:b(13)||ay>.6,left:b(14)||ax<-.6,right:b(15)||ax>.6,
-      a:b(0),b:b(1),x:b(2),y:b(3),l1:b(4),r1:b(5),l2:b(6),r2:b(7),start:b(9)};
+      a:b(0),b:b(1),x:b(2),y:b(3),l1:b(4),r1:b(5),l2:b(6),r2:b(7),share:b(8),start:b(9)};
+  }
+  let ultimoQuadro=0;
+  function rolaDireito(y,ms){
+    const raiz=scope();let no=raiz===document.body?null:raiz;
+    for(let p=document.activeElement;p&&p!==document.body;p=p.parentElement)if(p.scrollHeight>p.clientHeight+1&&/auto|scroll/.test(getComputedStyle(p).overflowY)){no=p;break}
+    no=no||[...document.querySelectorAll('.chat-messages')].find(visible)||document.scrollingElement;
+    window.lumeRolagem.para();no.scrollTop+=y*ms*1.4;
   }
   function poll(now){
     requestAnimationFrame(poll);
     if(!document.hasFocus()||window.lumeBartop?.controla)return;   // conectado ao Bartop: o controle é dele
     const pads=navigator.getGamepads?.()||[];
-    const pressed={};
-    for(const pad of pads){if(!pad||!pad.connected)continue;const s=readPad(pad);for(const k in s)if(s[k])pressed[k]=true}
-    for(const name of ['up','down','left','right','a','b','x','y','l1','r1','l2','r2','start']){
+    const pressed={};let rola=0;
+    for(const pad of pads){if(!pad||!pad.connected)continue;const s=readPad(pad);for(const k in s)if(s[k])pressed[k]=true;const y=pad.axes[3]||0;if(Math.abs(y)>.25)rola=y}
+    if(rola)rolaDireito(rola,Math.min(50,now-ultimoQuadro));
+    ultimoQuadro=now;
+    for(const name of ['up','down','left','right','a','b','x','y','l1','r1','l2','r2','share','start']){
       const on=Boolean(pressed[name]),h=held.get(name);
-      if(on&&!h){held.set(name,{since:now,next:now+(['up','down','left','right'].includes(name)?REPEAT.dir[0]:REPEAT.trigger[0])});action(name)}
+      if(on&&!h){held.set(name,{since:now,next:now+(['up','down','left','right'].includes(name)?REPEAT.dir[0]:REPEAT.trigger[0])});repetindo=false;action(name)}
       else if(on&&h){
         const rep=['up','down','left','right'].includes(name)?REPEAT.dir:(name==='l2'||name==='r2')?REPEAT.trigger:null;
-        if(rep&&now>=h.next){h.next=now+rep[1];action(name)}
+        if(rep&&now>=h.next){h.next=now+rep[1];repetindo=true;action(name)}
       }else if(!on&&h)held.delete(name);
     }
   }
@@ -234,5 +289,5 @@
   window.addEventListener('mousemove',()=>{if(padActive){padActive=false;document.body.classList.remove('pad-mode')}},{passive:true});
   window.addEventListener('blur',()=>held.clear());
 
-  window.lumePad={move,focusEl,firstIn:()=>firstIn(scope()),openKeyboard,closeKeyboard,back,get keyboardOpen(){return osk.open},get active(){return padActive},_action:action};
+  window.lumePad={move,focusEl,firstIn:raiz=>firstIn(raiz||scope()),openKeyboard,closeKeyboard,back,get keyboardOpen(){return osk.open},get active(){return padActive},_action:action};
 })();

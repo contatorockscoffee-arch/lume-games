@@ -31,3 +31,5 @@ jobs:
         run: node test-archive-queda.mjs
       - name: Versões do PS4 e do Bartop (assinatura e servidor)
         run: node test-release.mjs
+      - name: Página de vincular aparelho (/vincular)
+        run: node test-vincular.mjs

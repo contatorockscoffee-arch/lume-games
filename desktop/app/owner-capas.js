@@ -233,7 +233,7 @@
   async function refresh(){
     let on=false;try{on=Boolean((await window.desktop.ownerStatus())?.owner)}catch{}
     const changed=on!==owner;owner=on;
-    document.body.classList.toggle('owner-on',owner);
+    document.body.classList.toggle('owner-on',owner);window.lumeNav?.ajeitaTopo();window.lumeAjustes?.pinta();
     window.lumeCapasTexto?.(owner);
     if(changed){window.lumeLoja?.ownerChanged?.();if(owner){setTimeout(()=>levarEscolhas().catch(()=>{}),9000);window.lumeAdminUi?.migrar?.().catch(()=>{})}}
     else if(!owner)window.lumeLoja?.reloadPack?.();
@@ -264,9 +264,5 @@
     const catalogo=r.canceled?null:await window.desktop.ownerCapasCatalogo(capasDoCatalogo());
     return {ok:true,itens:lista.length,...r,catalogo};
   };
-  (function markOwnerOnly(){
-    const intro=$$('#settingsDialog p.dialog-intro').find(p=>/^As capas vêm da/.test(p.textContent.trim()));
-    for(const node of [$('#gamesKey')?.closest('label'),intro,$('#coverStats'),$('#bulkMetadata'),$('#settingsStatus')])node?.classList.add('owner-only');
-  })();
   refresh();
 })();

@@ -91,7 +91,7 @@
     }
     const head='<div class="ftp-row head" role="row"><span></span>'+COLS.map(([key,label])=>{
       const on=s.sort.key===key;
-      return '<button type="button" class="ftp-sort'+(on?' on':'')+'" data-sort="'+key+'" aria-sort="'+(on?(s.sort.dir>0?'ascending':'descending'):'none')+'" title="Ordenar por '+label.toLowerCase()+'">'+label+'<i>'+(on?(s.sort.dir>0?'▲':'▼'):'')+'</i></button>';
+      return '<button type="button" class="ftp-sort'+(on?' on':'')+'" data-sort="'+key+'" data-esquerda aria-sort="'+(on?(s.sort.dir>0?'ascending':'descending'):'none')+'" title="Ordenar por '+label.toLowerCase()+'">'+label+'<i>'+(on?(s.sort.dir>0?'▲':'▼'):'')+'</i></button>';
     }).join('')+'</div>';
     const rows=[];
     if(s.parent!==null&&s.parent!==undefined)rows.push('<div class="ftp-row up" data-up-row="1" role="row" title="Pasta acima (duplo clique ou Backspace)"><span class="ico">↩</span><span class="name">..</span><span></span><span></span></div>');
@@ -227,15 +227,21 @@
       if(!local&&!connected){notify('Conecte ao PS4 primeiro.');return}
       if(local&&!s.folder){notify('Abra uma pasta do PC primeiro.');return}
       if(what.endsWith('mkdir')){
-        const name=prompt('Nome da nova pasta:');if(!name)return;
+        const name=await window.lumeDialogo.perguntar('Nova pasta',{dica:'Nome da pasta',ok:'Criar'});if(!name)return;
         local?await window.desktop.ftpmLocalEdit({folder:s.folder,action:'mkdir',name}):await window.desktop.ftpmRemoteEdit(formConfig(),{folder:s.folder,action:'mkdir',name});
+      }else if(what==='remote-move'){
+        if(!items.length){notify('Escolha o que você quer mover.');return}
+        const destino=await window.lumeDialogo.perguntar('Mover para qual pasta?\nDigite o caminho no PS4, começando com /.',{valor:s.folder,ok:'Mover'});
+        if(!destino||destino.trim()===s.folder)return;
+        for(const e of items)await window.desktop.ftpmRemoteEdit(formConfig(),{folder:s.folder,action:'move',name:e.name,destination:destino.trim()});
+        notify(items.length===1?'"'+items[0].name+'" foi movido.':items.length+' itens movidos.');
       }else if(what.endsWith('rename')){
         if(items.length!==1){notify('Selecione um item para renomear.');return}
-        const next=prompt('Novo nome:',items[0].name);if(!next||next===items[0].name)return;
+        const next=await window.lumeDialogo.perguntar('Novo nome',{valor:items[0].name,ok:'Renomear'});if(!next||next===items[0].name)return;
         local?await window.desktop.ftpmLocalEdit({folder:s.folder,action:'rename',name:items[0].name,nextName:next}):await window.desktop.ftpmRemoteEdit(formConfig(),{folder:s.folder,action:'rename',name:items[0].name,nextName:next});
       }else if(what==='local-trash'){
         if(!items.length)return;
-        if(!confirm('Mandar '+items.length+' item(ns) para a Lixeira do Windows?'))return;
+        if(!await window.lumeDialogo.confirmar('Mandar '+items.length+' item(ns) para a Lixeira do Windows?',{ok:'Mandar para a Lixeira',perigo:true}))return;
         for(const e of items)await window.desktop.ftpmLocalEdit({folder:s.folder,action:'trash',name:e.name});
       }else if(what==='local-open'){
         if(!items.length){notify('Selecione um item.');return}
@@ -243,7 +249,7 @@
       }else if(what==='remote-delete'){
         if(!items.length)return;
         const folders=items.filter(e=>e.type==='folder').length;
-        if(!confirm('Excluir do PS4 '+items.length+' item(ns)'+(folders?' (as pastas com tudo o que tem dentro)':'')+'? Isso não tem como desfazer.'))return;
+        if(!await window.lumeDialogo.confirmar('Excluir do PS4 '+items.length+' item(ns)?\n'+(folders?'As pastas saem com tudo o que tem dentro. ':'')+'Isso não tem como desfazer.',{ok:'Excluir',perigo:true}))return;
         for(const e of items)await window.desktop.ftpmRemoteEdit(formConfig(),{folder:s.folder,action:e.type==='folder'?'delete-folder':'delete-file',name:e.name});
       }
       await list(side,s.folder);
@@ -252,31 +258,20 @@
   for(const b of qa('#ftpPage [data-do]'))b.addEventListener('click',()=>doAction(b.dataset.do));
 
   // ---------- fila
-  const STATUS={fila:'Na fila',transferindo:'Transferindo',ok:'Concluído',pulado:'Já existia (pulado)',erro:'Erro',cancelado:'Cancelado'};
+  // Cada transferência aparece em Downloads (uma área só de andamento); aqui fica o resumo.
   let lastQueue=[];
   function renderQueue(items){
     lastQueue=items;
-    const box=q('#ftpQueueList');
-    const files=items.filter(i=>!/\(pasta\)$/.test(i.name));
-    const active=files.filter(i=>i.status==='fila'||i.status==='transferindo').length,done=files.filter(i=>i.status==='ok').length;
-    q('#ftpQueueSummary').textContent=files.length?active+' pendente(s) · '+done+' concluído(s)':'';
-    if(!items.length){box.innerHTML='<p class="item-count">Nada na fila.</p>';return}
-    box.innerHTML=items.filter(i=>!/\(pasta\)$/.test(i.name)||i.status==='erro').map(i=>{
-      const pct=i.size?Math.round(i.done/i.size*100):i.status==='ok'?100:0;
-      return '<div class="ftp-job '+i.status+'"><span class="dir">'+(i.direction==='up'?'PC → PS4':'PS4 → PC')+'</span><span class="name" title="'+esc(i.local||'')+'">'+esc(i.name)+'</span>'+
-        '<span class="bar"><i style="width:'+pct+'%"></i></span><span class="pct">'+pct+'%</span><span class="speed">'+(i.status==='transferindo'&&i.speed?size(i.speed)+'/s':size(i.size))+'</span>'+
-        '<span class="st" title="'+esc(i.error||'')+'">'+STATUS[i.status]+(i.error?': '+esc(i.error):'')+'</span>'+
-        (i.status==='fila'||i.status==='transferindo'?'<button type="button" class="ghost-button" data-cancel="'+i.id+'">Cancelar</button>':'<span></span>')+'</div>';
-    }).join('');
+    const files=items.filter(i=>!/\(pasta\)$/.test(i.name)),conta=(...st)=>files.filter(i=>st.includes(i.status)).length;
+    const faltam=conta('fila','transferindo'),ok=conta('ok'),pulados=conta('pulado'),erros=items.filter(i=>i.status==='erro').length;
+    q('#ftpQueueSummary').textContent=[faltam&&(faltam===1?'Falta 1 arquivo':'Faltam '+faltam+' arquivos'),ok&&ok+(ok===1?' pronto':' prontos'),pulados&&pulados+' já existiam',erros&&erros+(erros===1?' com erro':' com erros')].filter(Boolean).join(', ')||'Nada sendo transferido.';
   }
   window.desktop.onFtpmQueue(items=>{
     const before=lastQueue.filter(i=>i.status==='transferindo').length;
     renderQueue(items);
     if(before&&!items.some(i=>i.status==='transferindo'||i.status==='fila')){if(connected)list('remote',sides.remote.folder,{keepSelection:true});if(sides.local.folder)list('local',sides.local.folder,{keepSelection:true})}
   });
-  q('#ftpQueueList').addEventListener('click',e=>{const b=e.target.closest('[data-cancel]');if(b)window.desktop.ftpmCancel(b.dataset.cancel)});
-  q('#ftpCancelAll').addEventListener('click',()=>window.desktop.ftpmCancel('todos'));
-  q('#ftpClearDone').addEventListener('click',()=>window.desktop.ftpmClear());
+  q('#ftpVerDownloads').addEventListener('click',()=>{window.lumeNav.show('downloads');setDownloadTab('progress')});
 
   // ---------- atalhos
   async function places(){
@@ -296,5 +291,6 @@
       if(loadConfig().host)connect();
     }
   }
+  window.lumeEmulacao.peca({solta(){for(const s of Object.values(sides))s.table.replaceChildren()},volta(){if(sides.local.folder||connected)for(const s of Object.keys(sides))render(s)}});
   window.lumeFtpPage={enter,connect,list,transfer,doAction,open,setSort,sides,get connected(){return connected},get queue(){return lastQueue}};
 })();

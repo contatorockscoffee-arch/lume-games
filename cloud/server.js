@@ -327,24 +327,64 @@ async function latestRelease(canal){
   return c.pending;
 }
 
-function linkPage(code){const c=cleanCode(code).slice(0,6);return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conectar aparelho — Lume Games</title>
-<style>body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0d0b24;color:#eef;display:flex;min-height:100vh;align-items:center;justify-content:center}main{width:min(460px,92vw);background:#1a1740;border:1px solid #3b3480;border-radius:18px;padding:28px}h1{font-size:22px;margin:0 0 6px}h2{font-size:18px;margin:24px 0 6px}p{color:#b9b6e0;font-size:15px;line-height:1.45}label{display:block;font-size:13px;color:#b9b6e0;margin:14px 0 6px}input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #4a43a0;background:#0f0d2c;color:#fff;font-size:16px}#code{font-size:26px;letter-spacing:6px;text-align:center;text-transform:uppercase}button{width:100%;margin-top:20px;padding:14px;border:0;border-radius:12px;background:#26e4f5;color:#081028;font-weight:700;font-size:16px}button.secondary{background:#302b62;color:#eef}a{color:#26e4f5}.msg{margin-top:16px;font-size:15px}.ok{color:#7ff0a8}.err{color:#ff8a9a}.panel{border-top:1px solid #3b3480;margin-top:24px;padding-top:4px}</style></head>
-<body><main><h1>Conectar aparelho</h1><p>Digite o código que aparece na tela do PS4 e entre na sua conta Lume. Os saves e os downloads autorizados passam a funcionar nesse aparelho.</p>
-<form id="f"><label for="code">Código do aparelho</label><input id="code" maxlength="7" autocomplete="off" value="${c}" required>
+function linkPage(code){const c=cleanCode(code).slice(0,6);return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#0f0d0b" media="(prefers-color-scheme:dark)"><meta name="theme-color" content="#f3f1ee" media="(prefers-color-scheme:light)"><title>Conectar aparelho — Lume</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23ff7a1f'/%3E%3Cg transform='translate(42 66) scale(4)'%3E%3Cpath d='M27 17V57A21 21 0 0 0 48 78H49' fill='none' stroke='%231c0d02' stroke-width='22' stroke-linecap='round'/%3E%3Ccircle cx='80' cy='78' r='11' fill='%23fff3e4'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* Visual do Lume (docs/visual/README.md): carvão e brasa, tema escuro ou claro conforme o aparelho. Só os valores mudam entre os temas. */
+:root{color-scheme:dark light;--carvao:#0f0d0b;--chapa:#1b1815;--chapa2:#2a2520;--linha:#3a332c;--texto:#f6f0e8;--apoio:#b5aa9d;--brasa:#ff7a1f;--luz:#ffc48a;--sobre-brasa:#1c0d02;--ok:#86cf93;--erro:#ff7466;--msg:#2a2520;--brilho:rgba(255,122,31,.14);--fonte:Hind,"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif}
+@media(prefers-color-scheme:light){:root{--carvao:#f3f1ee;--chapa:#ffffff;--chapa2:#e6e1da;--linha:#d8d2ca;--texto:#1b1714;--apoio:#655b51;--luz:#d95300;--ok:#207a37;--erro:#c22d20;--msg:#ffffff;--brilho:rgba(255,122,31,.16)}}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px 16px;background:var(--carvao) radial-gradient(70% 50% at 50% 0,var(--brilho),transparent) no-repeat;color:var(--texto);font:400 16px/1.5 var(--fonte)}
+main{width:100%;max-width:440px;background:var(--chapa);border:1px solid var(--linha);border-radius:24px;padding:28px 24px 24px}
+.marca{display:flex;align-items:center;gap:12px;font-weight:500;font-size:28px;line-height:1;margin-bottom:28px}
+.marca svg{width:34px;height:38px;flex:none}.mL{fill:none;stroke:var(--brasa);stroke-width:22;stroke-linecap:round}.mP{fill:var(--luz)}
+h1{font-weight:300;font-size:32px;line-height:1.15;margin-bottom:10px}
+h2{font-weight:500;font-size:20px;line-height:1.2;margin-bottom:6px}
+p{color:var(--apoio)}
+form{display:grid;gap:6px;margin-top:22px}
+label{font-weight:500;margin-top:10px}
+input{width:100%;height:52px;padding:0 16px;border-radius:16px;border:1.5px solid var(--apoio);background:var(--carvao);color:var(--texto);font:400 16px/1.2 var(--fonte)}
+input:focus-visible,.botao:focus-visible,a:focus-visible{outline:3px solid var(--luz);outline-offset:3px}
+input:focus-visible{border-color:var(--luz)}
+#code{height:64px;font-size:30px;font-weight:500;letter-spacing:.28em;text-indent:.28em;text-align:center;text-transform:uppercase}
+.dica{font-size:14px;color:var(--apoio)}
+.botao{display:flex;align-items:center;justify-content:center;width:100%;height:56px;margin-top:18px;padding:0 24px;border:0;border-radius:28px;background:var(--brasa);color:var(--sobre-brasa);font:500 17px/1 var(--fonte);text-align:center;cursor:pointer;transition:transform 160ms cubic-bezier(.2,.8,.2,1)}
+@supports(text-box:trim-both cap alphabetic){.botao{text-box:trim-both cap alphabetic}}
+.botao:hover{transform:scale(1.02)}.botao:active{transform:scale(.97)}
+.botao:disabled{opacity:.6;cursor:progress;transform:none}
+.botao.sec{background:var(--chapa2);color:var(--texto)}
+a{color:var(--texto);font-weight:500;text-decoration:underline;text-decoration-color:var(--brasa);text-decoration-thickness:2px;text-underline-offset:4px;border-radius:6px}
+.troca{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 6px;margin-top:10px;min-height:44px;text-align:center}
+.troca a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.msg{margin-top:16px;padding:12px 16px;border-radius:16px;border:1px solid var(--linha);background:var(--msg);color:var(--texto);overflow-wrap:anywhere}
+.msg:empty{display:none}
+.msg.ok{color:var(--ok);border-color:var(--ok);font-weight:500}
+.msg.err{color:var(--erro);border-color:var(--erro);font-weight:500}
+.painel{margin-top:24px;padding-top:24px;border-top:1px solid var(--linha)}
+.painel form{margin-top:16px}
+@media(max-width:380px){main{padding:24px 18px 20px;border-radius:20px}h1{font-size:28px}#code{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body><main>
+<div class="marca"><svg viewBox="16 6 75 83" aria-hidden="true" focusable="false"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17"/><circle class="mP" cx="80" cy="78" r="11"/></svg>Lume</div>
+<h1 id="titulo">Conectar aparelho</h1><p id="intro">Digite o código que aparece na tela do aparelho e entre na sua conta Lume. Seus saves e downloads passam a funcionar nele.</p>
+<form id="f"><label for="code">Código do aparelho</label><input id="code" maxlength="7" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="dica" value="${c}" required><span class="dica" id="dica">São 6 letras e números.</span>
 <label for="email">E-mail da conta Lume</label><input id="email" type="email" autocomplete="username" required>
 <label for="pass">Senha da conta Lume</label><input id="pass" type="password" autocomplete="current-password" minlength="8" required>
-<button id="go">Entrar e conectar</button></form>
-<p style="margin-top:14px;font-size:14px">Ainda não tem conta? <a href="#" id="toggle">Criar conta agora</a></p><div id="msg" class="msg"></div>
-<section id="archive" class="panel" hidden><h2>Internet Archive</h2><p>Opcional: entre aqui com sua conta do Internet Archive para liberar itens que exigem autenticação. A senha é usada somente nesta requisição e não é salva pelo Lume.</p>
-<form id="af"><label for="aemail">E-mail do Archive</label><input id="aemail" type="email" autocomplete="username" required><label for="apass">Senha do Archive</label><input id="apass" type="password" autocomplete="current-password" required><button id="ago">Salvar sessão do Archive</button></form><div id="amsg" class="msg"></div><button id="skip" class="secondary" type="button">Concluir sem configurar agora</button></section></main>
+<button id="go" class="botao">Entrar e conectar</button></form>
+<p class="troca" id="troca"><span id="tl">Ainda não tem conta?</span> <a href="#" id="toggle">Criar conta agora</a></p><div id="msg" class="msg" role="status" aria-live="polite"></div>
+<section id="archive" class="painel" hidden><h2>Internet Archive</h2><p>Opcional. Entre com sua conta do Internet Archive para liberar itens que pedem login. A senha é usada só agora e não fica salva no Lume.</p>
+<form id="af"><label for="aemail">E-mail do Archive</label><input id="aemail" type="email" autocomplete="username" required><label for="apass">Senha do Archive</label><input id="apass" type="password" autocomplete="current-password" required><button id="ago" class="botao">Salvar sessão do Archive</button></form><div id="amsg" class="msg" role="status" aria-live="polite"></div><button id="skip" class="botao sec" type="button">Concluir sem configurar agora</button></section></main>
 <script>let register=false,lumeToken='';const $=id=>document.getElementById(id);
-$('toggle').onclick=e=>{e.preventDefault();register=!register;$('go').textContent=register?'Criar conta e conectar':'Entrar e conectar';$('toggle').textContent=register?'Já tenho conta':'Criar conta agora';$('pass').autocomplete=register?'new-password':'current-password'};
+$('toggle').onclick=e=>{e.preventDefault();register=!register;$('go').textContent=register?'Criar conta e conectar':'Entrar e conectar';$('toggle').textContent=register?'Entrar':'Criar conta agora';$('tl').textContent=register?'Já tem conta?':'Ainda não tem conta?';$('pass').autocomplete=register?'new-password':'current-password'};
 $('f').onsubmit=async e=>{e.preventDefault();const msg=$('msg');msg.className='msg';msg.textContent='Conectando…';$('go').disabled=true;
 try{const r=await fetch(register?'/auth/register':'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:$('email').value,password:$('pass').value})});const a=await r.json();if(!r.ok)throw new Error(a.error||'Não deu para entrar.');lumeToken=a.token;
 const p=await fetch('/device/approve',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({code:$('code').value})});const b=await p.json();if(!p.ok)throw new Error(b.error||'Código inválido.');
-msg.className='msg ok';msg.textContent='Aparelho "'+b.device+'" conectado à conta '+a.user.email+'.';$('f').style.display='none';$('toggle').style.display='none';$('archive').hidden=false}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('go').disabled=false}};
-$('af').onsubmit=async e=>{e.preventDefault();const msg=$('amsg');msg.className='msg';msg.textContent='Autenticando no Archive…';$('ago').disabled=true;try{const r=await fetch('/archive/login',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({email:$('aemail').value,password:$('apass').value})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Não foi possível entrar no Archive.');$('apass').value='';msg.className='msg ok';msg.textContent='Sessão do Archive salva. Você pode voltar ao PS4.';$('af').style.display='none'}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('ago').disabled=false}};
-$('skip').onclick=()=>{$('archive').hidden=true;$('msg').textContent+=' Pode voltar ao PS4.'};</script></body></html>`}
+msg.className='msg ok';msg.textContent='Aparelho "'+b.device+'" conectado à conta '+a.user.email+'.';$('f').style.display='none';$('toggle').style.display='none';$('troca').hidden=true;$('intro').hidden=true;$('titulo').textContent='Aparelho conectado';$('archive').hidden=false}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('go').disabled=false}};
+$('af').onsubmit=async e=>{e.preventDefault();const msg=$('amsg');msg.className='msg';msg.textContent='Autenticando no Archive…';$('ago').disabled=true;try{const r=await fetch('/archive/login',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({email:$('aemail').value,password:$('apass').value})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Não foi possível entrar no Archive.');$('apass').value='';msg.className='msg ok';msg.textContent='Sessão do Archive salva. Você pode voltar ao aparelho.';$('af').style.display='none'}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('ago').disabled=false}};
+$('skip').onclick=()=>{$('archive').hidden=true;$('msg').textContent+=' Pode voltar ao aparelho.'};</script></body></html>`}
 
 const server=http.createServer(async(req,res)=>{try{
   const url=new URL(req.url,'http://localhost'),db=readDb();

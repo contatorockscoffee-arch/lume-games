@@ -32,35 +32,73 @@ function preferredDownloadDirectory(){
   }catch{return undefined}
 }
 
-// A fila de torrents é independente da fila HTTP/PKG e recebe eventos do processo principal.
-let torrentJobs=[];
-function torrentBytes(value){return formatBytes(Number(value)||0)}
-function renderTorrentQueue(){
-  const container=$('#torrentQueueCards'),empty=$('#torrentQueueEmpty');if(!container||!empty)return;
-  container.replaceChildren();empty.hidden=torrentJobs.length>0;
-  for(const job of torrentJobs){
-    const card=document.createElement('article');card.className='torrent-card';
-    const heading=document.createElement('div');heading.className='torrent-card-heading';
-    const title=document.createElement('h4');title.textContent=job.name||'Obtendo metadados…';heading.append(title);
-    const badge=document.createElement('span');badge.className='torrent-badge';badge.textContent=job.error?'Erro':job.extractState==='extraindo'?'Extraindo':job.extractState==='extraido'?'Extraído':job.extractState==='erro'?'Erro ao extrair':job.done?'Concluído':job.paused?'Pausado':(job.total?'Baixando':'Aguardando peers');heading.append(badge);card.append(heading);
-    const track=document.createElement('div');track.className='progress-track';const bar=document.createElement('div');const pct=Math.max(0,Math.min(100,(Number(job.progress)||0)*100));bar.style.width=pct+'%';track.append(bar);card.append(track);
-    const metrics=document.createElement('div');metrics.className='queue-metrics';const percent=document.createElement('strong');percent.textContent=job.total?progressLabel(pct):(job.error?'Falhou':'—');const bytes=document.createElement('span');bytes.textContent=job.total?`${torrentBytes(job.downloaded)} / ${torrentBytes(job.total)}`:torrentBytes(job.downloaded);const speed=document.createElement('span');speed.textContent=job.speed?torrentBytes(job.speed)+'/s':'';const peers=document.createElement('span');peers.textContent=`${Number(job.peers)||0} peers`;metrics.append(percent,bytes,speed,peers);card.append(metrics);
-    if(job.error){const error=document.createElement('p');error.className='torrent-error';error.textContent=job.error;card.append(error)}
-    // 2.9.7: compactado com "Extrair ao terminar"
-    const extractNote=job.extractState==='erro'?'Não foi possível extrair: '+job.extractError+' Os arquivos baixados continuam na pasta.':job.extractState==='extraindo'?'Extraindo com 7-Zip…':job.extractState==='extraido'?'Extraído em '+job.extractPath:job.extractState==='nada'?'Nada para extrair: o torrent não tem arquivo compactado.':(job.extract&&!job.done&&!job.error)?'Extrai sozinho ao terminar o download.':'';
-    if(extractNote){const note=document.createElement('p');note.className=job.extractState==='erro'?'torrent-error':'torrent-note';note.textContent=extractNote;card.append(note)}
-    const actions=document.createElement('div');actions.className='queue-actions';
-    if(!job.done&&!job.error){const toggle=document.createElement('button');toggle.className='ghost-button';toggle.dataset.torrentAction=job.paused?'resume':'pause';toggle.dataset.torrentId=job.id;toggle.textContent=job.paused?'Continuar':'Pausar';actions.append(toggle)}
-    if(job.extractState==='extraido'){const open=document.createElement('button');open.className='ghost-button';open.dataset.torrentAction='open-extracted';open.dataset.torrentId=job.id;open.textContent='Abrir pasta extraída';actions.append(open)}
-    const remove=document.createElement('button');remove.className='danger-button';remove.dataset.torrentAction='remove';remove.dataset.torrentId=job.id;remove.textContent=job.done?'Remover':'Cancelar';actions.append(remove);card.append(actions);container.append(card);
+// ---------------------------------------------------------------- a lista de Em andamento
+// Uma área só: fila de downloads, torrents, envio direto ao PS4, extração e a fila do FTP aparecem na mesma lista.
+const listaAndamento=window.lumeListaDownloads.criar($('#downloadsAndamento')),listaBaixados=window.lumeListaDownloads.criar($('#downloadLibrary')),listaHistorico=window.lumeListaDownloads.criar($('#downloadHistory'));
+const conselho=window.lumeListaDownloads.conselho;
+let torrentJobs=[],filaFtp=[];
+const torrentItens=new Map();                      // id do torrent → {item, directory, refaz}: nome e capa certos na lista
+const capasDaLista=new Map();
+function capaGuardada(item){                       // procurar no catálogo inteiro a cada novidade pesaria: guarda por item
+  if(!item?.id)return '';
+  if(!capasDaLista.get(item.id)){
+    const atual=state.items.find(entry=>entry.id===item.id),capa=atual?.cover||item.cover||'';
+    capasDaLista.set(item.id,capa&&!capa.startsWith('data:')?atual?.cover?capaDoItem(atual):capaLocal(capa):'');
   }
+  return capasDaLista.get(item.id);
 }
-async function refreshTorrentQueue(){try{torrentJobs=await window.desktop.torrentList();renderTorrentQueue()}catch(error){console.warn('Fila de torrents indisponível',error)}}
-function updateTorrentJob(snapshot){const index=torrentJobs.findIndex(job=>job.id===snapshot.id);if(snapshot.removed){if(index>=0)torrentJobs.splice(index,1)}else if(index<0)torrentJobs.push(snapshot);else torrentJobs[index]=snapshot;renderTorrentQueue()}
-$('#torrentQueueCards')?.addEventListener('click',async event=>{const button=event.target.closest('[data-torrent-action]');if(!button||button.disabled)return;const id=button.dataset.torrentId;if(button.dataset.torrentAction==='open-extracted'){window.desktop.torrentOpenExtracted?.(id);return}/* 2.3.0: resposta imediata ao clique */button.disabled=true;button.textContent={pause:'Pausando…',resume:'Retomando…'}[button.dataset.torrentAction]||'Removendo…';try{if(button.dataset.torrentAction==='pause')await window.desktop.torrentPause(id);else if(button.dataset.torrentAction==='resume')await window.desktop.torrentResume(id);else await window.desktop.torrentRemove(id);await refreshTorrentQueue()}catch(error){showToast(error.message||'Não foi possível atualizar o torrent.',true)}});
-$('#refreshTorrentQueue')?.addEventListener('click',refreshTorrentQueue);
+function tipoDoItem(item,rom){
+  if(!item)return '';
+  const c=typeof catalogPlatforms!=='undefined'?catalogPlatforms.classify(item):null;
+  const nome=c?.platforms?.length?catalogPlatforms.labels?.[c.platforms[0]]||'':'';
+  return [nome,rom||c?.kind==='rom'?'ROM':item.type==='filmes'?'Filme':''].filter(Boolean).join(' · ');
+}
+const PC='para este PC',PS4='para o PS4';
+function parDeBytes(feito,total){                   // "1,2 de 3,0 GB": a unidade aparece uma vez se for a mesma
+  if(!total)return feito?formatBytes(feito):'';
+  const a=feito?formatBytes(feito):'0',b=formatBytes(total),u=b.split(' ')[1];
+  return (a.endsWith(' '+u)?a.slice(0,-u.length-1):a)+' de '+b;
+}
+function linhaTorrent(job){
+  const dados=torrentItens.get(job.id)||{},erro=job.error||(job.extractState==='erro'?'Não foi possível extrair: '+job.extractError:'');
+  const pct=Math.max(0,Math.min(100,(Number(job.progress)||0)*100)),extraindo=job.extractState==='extraindo',pronto=job.done&&!extraindo;
+  const fase=erro?erro:extraindo?'Extraindo os arquivos…':job.extractState==='extraido'?'Pronto. Extraído em '+job.extractPath:job.extractState==='nada'?'Pronto. Não havia arquivo compactado para extrair.'
+    :job.done?'Pronto':job.paused?'Pausado':job.total?'Baixando de '+(Number(job.peers)||0)+(job.peers===1?' pessoa':' pessoas')+(job.extract?'. Extrai sozinho ao terminar.':''):'Procurando quem tem o arquivo…';
+  const acoes=[];
+  if(!job.done&&!job.error)acoes.push(['alterna',job.mexendo||(job.paused?'Continuar':'Pausar'),()=>acaoTorrent(job.paused?'resume':'pause',job),{ocupado:Boolean(job.mexendo)}]);
+  if(job.error&&dados.refaz)acoes.push(['alterna','Tentar de novo',()=>acaoTorrent('retry',job),{classe:'primary-button'}]);
+  if(job.extractState==='extraido')acoes.push(['abre','Abrir pasta',()=>window.desktop.torrentOpenExtracted?.(job.id),{classe:'primary-button'}]);
+  acoes.push(['cancela',job.saindo?'Removendo…':job.done||job.error?'Tirar da lista':'Cancelar',()=>acaoTorrent('remove',job),{ocupado:Boolean(job.saindo),classe:job.done||job.error?'ghost-button':'danger-button'}]);
+  return {chave:'t:'+job.id,nome:dados.item?.title||job.name||'Torrent',capa:capaGuardada(dados.item),tipo:[tipoDoItem(dados.item),'torrent'].filter(Boolean).join(', '),destino:PC,pasta:dados.directory,
+    fase,estado:erro?'erro':pronto?'pronto':job.paused?'espera':'ativo',dica:erro?(job.error?conselho(erro):'Os arquivos baixados continuam na pasta.'):'',
+    pct:job.total&&!pronto&&!job.error?pct:null,bytes:parDeBytes(job.downloaded,job.total),velocidade:!job.done&&!job.paused&&job.speed?formatBytes(job.speed)+'/s':'',
+    falta:!job.done&&!job.paused&&job.speed&&job.total?formatEta((job.total-job.downloaded)/job.speed):'',acoes};
+}
+async function acaoTorrent(acao,job){
+  // a resposta ao clique é na hora; o motor confirma depois
+  if(acao==='remove')job.saindo=true;else job.mexendo=acao==='pause'?'Pausando…':'Retomando…';
+  renderDesktopQueue();
+  try{
+    if(acao==='pause')await window.desktop.torrentPause(job.id);else if(acao==='resume')await window.desktop.torrentResume(job.id);
+    else{const dados=torrentItens.get(job.id);await window.desktop.torrentRemove(job.id);torrentItens.delete(job.id);if(acao==='retry')await dados.refaz()}
+  }catch(error){showToast(metadataError(error)||'Não foi possível mexer neste torrent.',true)}
+  await refreshTorrentQueue();
+}
+async function refreshTorrentQueue(){try{torrentJobs=await window.desktop.torrentList()}catch(error){console.warn('Fila de torrents indisponível',error)}renderDesktopQueue()}
+function updateTorrentJob(snapshot){
+  const index=torrentJobs.findIndex(job=>job.id===snapshot.id),antes=torrentJobs[index];
+  if(snapshot.removed){if(index>=0)torrentJobs.splice(index,1);renderDesktopQueue();return}
+  if(index<0)torrentJobs.push(snapshot);else torrentJobs[index]=snapshot;
+  // muita novidade por segundo: se só os números mudaram, pinta só esta linha, no próximo quadro
+  const igual=antes&&['paused','done','error','extractState'].every(k=>antes[k]===snapshot[k]);
+  if(igual)pintaLogo('t:'+snapshot.id,()=>linhaTorrent(torrentJobs.find(j=>j.id===snapshot.id)||snapshot));else renderDesktopQueue();
+}
+const aPintar=new Map();let quadroPintar=0;
+function pintaLogo(chave,linha){
+  aPintar.set(chave,linha);
+  if(!quadroPintar)quadroPintar=requestAnimationFrame(()=>{quadroPintar=0;if(!$('#downloadsPage').hidden)for(const f of aPintar.values())listaAndamento.uma(f());aPintar.clear()});
+}
 window.desktop.onTorrentProgress?.(updateTorrentJob);
-refreshTorrentQueue();
 
 function saveDesktopQueue(){try{localStorage.setItem(desktopQueueKey,JSON.stringify(desktopQueue.slice(0,MAX_QUEUE_ITEMS)))}catch{}}
 function queueJobs(){return desktopQueue.filter(job=>['queued','active','paused'].includes(job.status))}
@@ -78,36 +116,86 @@ function queueLibraryKind(job){
   const type=String(job?.item?.type||job?.item?.category||'').toLowerCase();
   return type==='homebrew'||type==='apps'||type==='app'?'homebrew':'pkg';
 }
-function renderDesktopQueue(){
-  const container=$('#desktopQueueCards');if(!container)return;
-  const jobs=queueJobs();container.replaceChildren();
-  $('#downloadsEmpty').hidden=jobs.length>0||!$('#transferCard').hidden;
-  $('#downloadIndicator').hidden=jobs.length===0&&!activeTransfer;
-  for(const job of jobs){
-    const card=document.createElement('article');card.className='queue-card';
-    const title=document.createElement('h3');title.textContent=(job.status==='active'?'Baixando ':job.status==='queued'?'Na fila ':job.status==='paused'?'Pausado ':'')+queueTitle(job);card.append(title);
-    const source=document.createElement('p');source.textContent=transferSourceText(job)||'Preparando origem…';card.append(source);
-    const destination=document.createElement('p');destination.className='item-count';destination.textContent='Destino: '+(job.directory||'Downloads do Windows');card.append(destination);
-    const phase=document.createElement('p');phase.textContent=job.message||({active:'Baixando arquivo…',queued:'Aguardando vaga na fila…',paused:'Pausado.'}[job.status]||'');card.append(phase);
-    const track=document.createElement('div');track.className='progress-track';const bar=document.createElement('div');bar.style.width=queuePercent(job)+'%';track.append(bar);card.append(track);
-    const metrics=document.createElement('div');metrics.className='queue-metrics';const percent=document.createElement('strong');percent.textContent=job.total?progressLabel(queuePercent(job)):(job.status==='queued'?'Fila':'—');const bytes=document.createElement('span');bytes.textContent=[formatBytes(job.done),job.total?formatBytes(job.total):''].filter(Boolean).join(' / ');const speed=document.createElement('span');speed.textContent=job.speed?formatBytes(job.speed)+'/s':'';const eta=document.createElement('span');eta.textContent=job.total&&job.speed?formatEta((job.total-job.done)/job.speed):'';metrics.append(percent,bytes,speed,eta);card.append(metrics);
-    const actions=document.createElement('div');actions.className='queue-actions';
-    if(job.archiveLogin&&job.status==='paused'){const entrar=document.createElement('button');entrar.className='primary-button';entrar.dataset.queueAction='archive-login';entrar.dataset.jobId=job.id;entrar.textContent='Entrar no Archive';actions.append(entrar)}
-    if(job.status==='active'||job.status==='paused'){
-      const pause=document.createElement('button');pause.className='ghost-button';pause.dataset.queueAction=job.status==='active'?'pause':'resume';pause.dataset.jobId=job.id;
-      pause.disabled=Boolean(job.cancelRequested||job.pauseRequested);
-      pause.textContent=job.pauseRequested?'Pausando…':(job.status==='active'?'Pausar':'Continuar');actions.append(pause)
-    }
-    const cancel=document.createElement('button');cancel.className='danger-button';cancel.dataset.queueAction='cancel';cancel.dataset.jobId=job.id;cancel.disabled=Boolean(job.cancelRequested);cancel.textContent=job.cancelRequested?'Cancelando…':'Cancelar';actions.append(cancel);card.append(actions);container.append(card);
-  }
+function linhaDaFila(job){
+  const erro=job.status==='error',ativo=job.status==='active',acoes=[];
+  if(job.archiveLogin&&job.status==='paused')acoes.push(['login','Entrar no Archive',()=>queueAction('archive-login',job.id),{classe:'primary-button'}]);
+  if(ativo||job.status==='paused')acoes.push(['alterna',job.pauseRequested?'Pausando…':ativo?'Pausar':'Continuar',()=>queueAction(ativo?'pause':'resume',job.id),{ocupado:Boolean(ativo&&(job.cancelRequested||job.pauseRequested))}]);
+  if(erro)acoes.push(['alterna','Tentar de novo',()=>queueAction('retry',job.id),{classe:'primary-button'}]);
+  if(job.status==='queued'&&desktopQueue.find(entry=>entry.status==='queued')!==job)acoes.push(['alterna','Passar na frente',()=>passaNaFrente(job)]);
+  if(erro&&state.items.some(i=>i.id===job.item?.id))acoes.push(['loja','Ver opções',()=>openDetails(job.item.id)]);
+  acoes.push(['cancela',job.cancelRequested?'Cancelando…':erro?'Tirar da lista':'Cancelar',()=>queueAction('cancel',job.id),{ocupado:Boolean(job.cancelRequested&&ativo),classe:erro?'ghost-button':'danger-button'}]);
+  return {chave:'f:'+job.id,nome:job.item?.title||queueTitle(job),capa:capaGuardada(job.item),tipo:tipoDoItem(job.item,isRomJob(job)),destino:PC,pasta:job.directory,
+    fase:job.message||({active:'Baixando',queued:'Esperando a vez na fila',paused:'Pausado'}[job.status]||''),estado:erro?'erro':ativo?'ativo':'espera',
+    dica:erro||job.archiveLogin?conselho(job.message):transferSourceText(job),pct:job.total&&(job.done||ativo)&&!erro?queuePercent(job):null,bytes:parDeBytes(job.done,job.total),
+    velocidade:ativo&&job.speed?formatBytes(job.speed)+'/s':'',falta:ativo&&job.total&&job.speed?formatEta((job.total-job.done)/job.speed):'',acoes};
 }
+function passaNaFrente(job){
+  desktopQueue=desktopQueue.filter(entry=>entry!==job);
+  const i=desktopQueue.findIndex(entry=>entry.status==='queued');desktopQueue.splice(i<0?desktopQueue.length:i,0,job);
+  saveDesktopQueue();renderDesktopQueue();showToast('"'+(job.item?.title||queueTitle(job))+'" é o próximo da fila.');
+}
+// Pausar tudo também segura quem está na fila; Continuar tudo solta todos.
+function pausaTudo(){
+  const andando=desktopQueue.some(job=>['active','queued'].includes(job.status))||torrentJobs.some(job=>!job.done&&!job.error&&!job.paused);
+  for(const job of [...desktopQueue]){
+    if(andando&&job.status==='queued'){job.status='paused';job.message='Pausado'}
+    else if(andando?job.status==='active':job.status==='paused'&&!job.archiveLogin)queueAction(andando?'pause':'resume',job.id);
+  }
+  for(const job of torrentJobs)if(!job.done&&!job.error&&job.paused!==andando)acaoTorrent(andando?'pause':'resume',job);
+  saveDesktopQueue();renderDesktopQueue();
+}
+$('#downloadsPausar').addEventListener('click',pausaTudo);
+// O envio direto ao PS4 e o "baixar e extrair": um por vez (startTransfer).
+let envio=null;
+function linhaEnvio(){
+  const e=envio,ativo=e.estado==='ativo',parado=e.estado==='espera',acoes=[];
+  if(parado||(ativo&&!e.semPausa))acoes.push(['alterna',e.mexendo||(parado?'Continuar':'Pausar'),pausaOuContinua,{ocupado:Boolean(e.mexendo)}]);
+  if(e.estado==='erro'&&e.refazer)acoes.push(['alterna','Tentar de novo',()=>{const f=e.refazer;envio=null;f()},{classe:'primary-button'}]);
+  if(e.oficial)acoes.push(['oficial',e.oficial[0],e.oficial[1]]);
+  if(e.enviarExtraidos&&!ativo)acoes.push(['envia','Enviar ao PS4',e.enviarExtraidos,{classe:'primary-button'}]);
+  acoes.push(['cancela',e.cancelando?'Cancelando…':ativo||parado?'Cancelar':'Tirar da lista',cancelaOuTira,{ocupado:Boolean(e.cancelando),classe:ativo?'danger-button':'ghost-button'}]);
+  return {chave:'envio',nome:e.nome,capa:capaGuardada(e.item),tipo:tipoDoItem(e.item),destino:e.destino,fase:e.fase,estado:e.estado,dica:e.estado==='erro'?conselho(e.fase):e.origem,
+    pct:ativo||parado?e.pct:null,bytes:e.bytes,velocidade:ativo?e.velocidade:'',falta:ativo?e.falta:'',acoes};
+}
+function linhaFtp(i){
+  const anda=i.status==='transferindo',fim=!anda&&i.status!=='fila',erro=i.status==='erro';
+  return {chave:'p:'+i.id,nome:i.name,capa:'',tipo:'FTP',destino:i.direction==='up'?PS4:PC,pasta:i.direction==='up'?i.remote:i.local,
+    fase:erro?i.error||'Não foi possível transferir.':{fila:'Esperando a vez na fila',transferindo:i.direction==='up'?'Enviando ao PS4':'Baixando do PS4',ok:'Pronto',pulado:'Já existia, não foi enviado de novo',cancelado:'Cancelado'}[i.status]||'',
+    estado:erro?'erro':anda?'ativo':fim?'pronto':'espera',dica:erro?conselho('FTP '+i.error):'',pct:anda?(i.size?i.done/i.size*100:0):null,bytes:anda?parDeBytes(i.done,i.size):i.size?formatBytes(i.size):'',
+    velocidade:anda&&i.speed?formatBytes(i.speed)+'/s':'',falta:anda&&i.speed&&i.size?formatEta((i.size-i.done)/i.speed):'',acoes:fim?[]:[['cancela','Cancelar',()=>window.desktop.ftpmCancel(i.id),{classe:'danger-button'}]]};
+}
+const ORDEM={ativo:0,erro:1,espera:2,pronto:3};
+let segurando=false;
+function renderDesktopQueue(){
+  const jobs=queueJobs(),falhas=desktopQueue.filter(job=>job.status==='error');
+  const linhas=[...(envio?[linhaEnvio()]:[]),...jobs.map(linhaDaFila),...falhas.map(linhaDaFila),...torrentJobs.map(linhaTorrent),...filaFtp.filter(i=>!/\(pasta\)$/.test(i.name)||i.status==='erro').map(linhaFtp)];
+  linhas.sort((a,b)=>ORDEM[a.estado]-ORDEM[b.estado]);
+  if(!$('#downloadsPage').hidden)listaAndamento.mostra(linhas);
+  $('#downloadsEmpty').hidden=linhas.length>0;
+  const andando=linhas.filter(l=>l.estado==='ativo').length,falta=linhas.filter(l=>l.estado==='espera').length;
+  $('#downloadsResumo').textContent=linhas.length?[andando+' em andamento',falta?falta+' na espera':''].filter(Boolean).join(' · '):'';
+  $('#downloadIndicator').hidden=!andando&&!jobs.some(job=>job.status==='queued');
+  const soltos=desktopQueue.some(job=>['active','queued'].includes(job.status))||torrentJobs.some(job=>!job.done&&!job.error&&!job.paused),parados=desktopQueue.some(job=>job.status==='paused'&&!job.archiveLogin)||torrentJobs.some(job=>!job.done&&!job.error&&job.paused);
+  $('#downloadsPausar').hidden=!soltos&&!parados;$('#downloadsPausar').textContent=soltos?'Pausar tudo':'Continuar tudo';
+  $('#downloadsLimpar').hidden=!linhas.some(l=>l.estado==='pronto');
+  $('#downloadsCancelarFtp').hidden=filaFtp.filter(i=>i.status==='fila'||i.status==='transferindo').length<2;
+  // com algo andando, o Windows não dorme (a tela pode apagar)
+  window.lumeEmulacao?.pintaAndamento();
+  if(segurando!==andando>0){segurando=andando>0;window.desktop.queueActivity?.(segurando)}
+}
+window.lumeDownloads={ativos(){
+  const ativo=job=>job.status==='active'||job.status==='queued',envia=filaFtp.filter(i=>i.status==='fila'||i.status==='transferindo').length;
+  return {baixando:desktopQueue.filter(ativo).length+torrentJobs.filter(j=>!j.done&&!j.error&&!j.paused).length+(envio?.estado==='ativo'&&envio.destino===PC?1:0),enviando:envia+(envio?.estado==='ativo'&&envio.destino!==PC?1:0)};
+}};
+window.lumeEmulacao?.peca({solta(){for(const l of [listaAndamento,listaBaixados,listaHistorico])l.mostra([])}});
 function newQueueId(){return 'job-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8)}
 function enqueueDesktopDownload(item,file,options={}){
-  if(queueJobs().length>=MAX_QUEUE_ITEMS){if(!options.quiet)showToast('A fila já tem o limite de '+MAX_QUEUE_ITEMS+' downloads.');return false}
+  if(queueJobs().length>=MAX_QUEUE_ITEMS){if(!options.quiet)showToast('A fila já tem o limite de '+MAX_QUEUE_ITEMS+' downloads.',true);return false}
   const duplicate=queueJobs().find(job=>job.item?.id===item.id&&job.file?.name===file.name);if(duplicate){if(!options.quiet){showDownloads(true);showToast('Esse arquivo já está na fila.')}return false}
   let requestedHost='';try{requestedHost=new URL(fileUrl(item,file)).hostname}catch{}
   const rom=typeof catalogPlatforms!=='undefined'&&catalogPlatforms.classify(item).kind==='rom';
-  const job={id:newQueueId(),title:'Baixando '+file.name,startedAt:Date.now(),status:'queued',item,file,rom,directory:preferredDownloadDirectory(),requestedHost,catalog:file?.source==='official'?'Versão oficial':item.sourceId?'GitHub':'Internet Archive',done:0,total:Number(file.size)||0,message:'Aguardando vaga na fila…'};
+  const job={id:newQueueId(),title:'Baixando '+file.name,startedAt:Date.now(),status:'queued',item,file,rom,directory:preferredDownloadDirectory(),requestedHost,catalog:file?.source==='official'?'Versão oficial':item.sourceId?'GitHub':'Internet Archive',done:0,total:Number(file.size)||0,message:'Esperando a vez na fila'};
+  desktopQueue=desktopQueue.filter(velho=>!(velho.status==='error'&&velho.item?.id===item.id&&velho.file?.name===file.name));
   desktopQueue.push(job);saveDesktopQueue();renderDesktopQueue();syncTransferCards();pumpDesktopQueue();if(!options.quiet)showToast('Adicionado à fila.');return true;
 }
 function pumpDesktopQueue(){
@@ -126,17 +214,18 @@ function pumpDesktopQueue(){
   renderDesktopQueue();syncTransferCards();
 }
 async function runDesktopJob(job){
-  job.status='active';job.pauseRequested=false;job.cancelRequested=false;job.message='Baixando arquivo…';job.startedAt=Date.now();saveDesktopQueue();renderDesktopQueue();syncTransferCards();
+  job.status='active';job.pauseRequested=false;job.cancelRequested=false;job.message='Baixando';job.startedAt=Date.now();saveDesktopQueue();renderDesktopQueue();syncTransferCards();
   try{const result=await window.desktop.download(fileUrl(job.item,job.file),job.file.name,{jobId:job.id,directory:job.directory,titleId:job.item?.serial,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''});if(result.canceled){job.status='canceled';job.message='Cancelado.'}else{job.status='done';job.message='Arquivo salvo em '+result.path;recordLocalCopy(job.item,job.file,result);downloadHistory.unshift({...job,status:'done'});downloadHistory=downloadHistory.slice(0,30)}}
-  catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado. O arquivo parcial foi mantido.'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else if(pedeLoginArchive(error)){job.status='paused';job.archiveLogin=true;job.message=metadataError(error);showToast('O Internet Archive pede login. Veja em Downloads.')}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
+  catch(error){if(job.pauseRequested){job.status='paused';job.message='Pausado'}else if(job.cancelRequested){job.status='canceled';job.message='Cancelado.'}else if(pedeLoginArchive(error)){job.status='paused';job.archiveLogin=true;job.message=metadataError(error);showToast('O Internet Archive pede login. Veja em Downloads.')}else{job.status='error';job.message=metadataError(error);downloadHistory.unshift({...job,status:'error'});downloadHistory=downloadHistory.slice(0,30)}}
   finally{job.pauseRequested=false;job.cancelRequested=false}   // 2.9.4: o pedido terminou; não deixa o card travado
+  desktopQueue=desktopQueue.filter(entry=>entry.status!=='done'&&entry.status!=='canceled');
   saveDesktopQueue();saveDownloadHistory();renderDownloadHistory();renderDesktopQueue();syncTransferCards();pumpDesktopQueue();
 }
 const pedeLoginArchive=error=>/O Internet Archive pede login/.test(String(error?.message||''));   // frase de downloader.js
 // Entrou no Archive: os downloads que esperavam o login voltam para a fila.
 function retomarDepoisDoLogin(){
   let mudou=false;
-  for(const job of desktopQueue)if(job.archiveLogin&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Aguardando vaga na fila…';mudou=true}
+  for(const job of desktopQueue)if(job.archiveLogin&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Esperando a vez na fila';mudou=true}
   if(mudou){saveDesktopQueue();pumpDesktopQueue()}
 }
 async function queueAction(action,id){
@@ -145,13 +234,20 @@ async function queueAction(action,id){
   if(job.status==='active'&&(job.cancelRequested||(job.pauseRequested&&action!=='cancel')))return;
   if(action==='pause'&&job.status==='active'){job.pauseRequested=true;job.message='Pausando…';saveDesktopQueue();renderDesktopQueue();window.desktop.pauseDownload(job.id).catch(()=>{})}
   if(action==='archive-login'){await entrarNoArchive();return}
-  if(action==='resume'&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Aguardando vaga na fila…';saveDesktopQueue();pumpDesktopQueue()}
+  if(action==='retry'&&job.status==='error'){job.status='queued';job.message='Esperando a vez na fila';saveDesktopQueue();pumpDesktopQueue();return}
+  if(action==='resume'&&job.status==='paused'){job.archiveLogin=false;job.status='queued';job.message='Esperando a vez na fila';saveDesktopQueue();pumpDesktopQueue()}
   if(action==='cancel'){job.cancelRequested=true;if(job.status==='active'){job.message='Cancelando…';saveDesktopQueue();renderDesktopQueue();window.desktop.cancelDownload(job.id).catch(()=>{})}else{
     // 2.8.5: cancelar um item pausado/na fila também apaga o parcial dele.
     if(job.file?.name&&!/^magnet:\?/i.test(String(fileUrl(job.item,job.file)||'')))window.desktop.discardPartial?.({name:job.file.name,directory:job.directory,libraryKind:queueLibraryKind(job),consoleId:job.item?.consoleId||job.item?.console||job.item?.platformId||job.item?.platform||''}).catch(()=>{});
     desktopQueue=desktopQueue.filter(entry=>entry!==job);saveDesktopQueue();renderDesktopQueue();pumpDesktopQueue()}}
 }
-$('#desktopQueueCards').addEventListener('click',event=>{const button=event.target.closest('[data-queue-action]');if(button)queueAction(button.dataset.queueAction,button.dataset.jobId)});
+$('#downloadsLimpar').addEventListener('click',async()=>{
+  if(envio?.estado==='pronto')envio=null;
+  for(const job of torrentJobs.filter(job=>job.done&&job.extractState!=='extraindo'))try{await window.desktop.torrentRemove(job.id)}catch{}
+  window.desktop.ftpmClear?.();refreshTorrentQueue();
+});
+$('#downloadsCancelarFtp').addEventListener('click',()=>window.desktop.ftpmCancel('todos'));
+window.desktop.onFtpmQueue?.(items=>{filaFtp=items;renderDesktopQueue()});
 
 function saveDownloadHistory(){
   try{localStorage.setItem(downloadHistoryKey,JSON.stringify(downloadHistory.slice(0,30)))}catch{}
@@ -160,22 +256,21 @@ function saveDownloadHistory(){
 const downloadStatus={done:'Concluído',error:'Falhou',interrupted:'Interrompido'};
 function renderDownloadHistory(){
   const finished=downloadHistory.filter(entry=>entry.status!=='active');
-  const list=$('#downloadHistory');
-  list.replaceChildren();
-  for(const entry of finished){
-    const row=document.createElement('li');
-    const title=document.createElement('strong');
-    title.textContent=entry.title;
-    const details=document.createElement('small');
-    details.textContent=[downloadStatus[entry.status],new Date(entry.startedAt).toLocaleString('pt-BR'),transferSourceText(entry),
-      entry.message].filter(Boolean).join(' · ');
-    row.append(title,details);
-    list.append(row);
-  }
-  $('#downloadHistorySection').hidden=!finished.length;
-  $('#downloadHistoryEmpty').hidden=Boolean(finished.length);
-  $('#downloadsEmpty').hidden=!$('#transferCard').hidden;
+  $('#downloadHistoryEmpty').hidden=Boolean(finished.length);$('#downloadHistoryClear').hidden=!finished.length;
+  if($('#downloadsPage').hidden||currentDownloadTab!=='history')return;
+  listaHistorico.mostra(finished.map(entry=>{
+    const item=entry.item,naLoja=item&&state.items.some(i=>i.id===item.id),refaz=entry.resume||(entry.file?{item,file:entry.file}:null),falhou=entry.status!=='done',acoes=[];
+    if(falhou&&refaz?.file&&!entry.local)acoes.push(['refaz','Tentar de novo',()=>{setDownloadTab('progress');downloadDesktop(refaz.item,refaz.file)},{classe:'primary-button'}]);
+    if(naLoja)acoes.push(['loja','Ver na Loja',()=>openDetails(item.id)]);
+    acoes.push(['tira','Tirar da lista',()=>{downloadHistory=downloadHistory.filter(e=>e!==entry);saveDownloadHistory();renderDownloadHistory()}]);
+    return {chave:(entry.id||'')+':'+entry.startedAt,nome:item?.title||entry.title,capa:capaGuardada(item),tipo:downloadStatus[entry.status],destino:new Date(entry.startedAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}),
+      fase:entry.message||'',estado:falhou?'erro':'pronto',dica:entry.status==='error'?conselho(entry.message):transferSourceText(entry),acoes};
+  }));
 }
+$('#downloadHistoryClear').addEventListener('click',async()=>{
+  if(!await window.lumeDialogo.confirmar('Limpar o histórico?\nSó a lista some. Os arquivos baixados continuam no PC.',{ok:'Limpar'}))return;
+  downloadHistory=downloadHistory.filter(entry=>entry.status==='active');saveDownloadHistory();renderDownloadHistory();
+});
 
 function setDownloadTab(tab){
   currentDownloadTab=tab;
@@ -185,7 +280,7 @@ function setDownloadTab(tab){
   for(const button of $$('[data-download-tab]')){
     button.setAttribute('aria-pressed',String(button.dataset.downloadTab===tab));
   }
-  if(tab==='library')showLocalLibrary();
+  if(tab==='library')showLocalLibrary();else if(tab==='history')renderDownloadHistory();else renderDesktopQueue();
 }
 
 function recordLocalCopy(item,file,result){
@@ -205,76 +300,39 @@ async function allowRepeatDownload(item){
   try{
     const states=await window.desktop.checkLocalCopies(matches.map(entry=>entry.copy));
     const existing=matches[states.indexOf(true)];
-    return !existing||confirm('Você já baixou “'+item.title+'”.\n'+existing.copy.path+'\n\nBaixar novamente?');
+    return !existing||await window.lumeDialogo.confirmar('Baixar de novo?\nVocê já tem “'+item.title+'” neste PC:\n'+existing.copy.path,{ok:'Baixar de novo'});
   }catch{return true}
 }
 
 async function showLocalLibrary(){
   const revision=++libraryRevision;
-  const status=$('#downloadLibraryStatus'),list=$('#downloadLibrary');
-  const entries=localLibrary.slice();
-  if(!entries.length){status.textContent='Nenhum arquivo baixado por esta versão.';list.replaceChildren();return}
-  status.textContent='Conferindo as cópias salvas…';
+  const status=$('#downloadLibraryStatus'),entries=localLibrary.slice();
+  $('#downloadLibraryEmpty').hidden=entries.length>0;
+  if(!entries.length){status.textContent='';listaBaixados.mostra([]);return}
+  if(!listaBaixados.linhas.size)status.textContent='Conferindo os arquivos…';
   let states;
   try{states=await window.desktop.checkLocalCopies(entries.map(entry=>entry.copy))}
-  catch{if(revision===libraryRevision)status.textContent='Não foi possível conferir as cópias locais.';return}
+  catch{if(revision===libraryRevision)status.textContent='Não foi possível conferir os arquivos. Saia desta tela e volte para tentar de novo.';return}
   if(revision!==libraryRevision)return;
-  list.replaceChildren();
-  for(const [index,entry] of entries.entries()){
-    const row=document.createElement('li');
-    const title=document.createElement('strong');
-    title.textContent=entry.title;
-    const detail=document.createElement('small');
-    detail.textContent=(states[index]?'Baixado':'Arquivo ausente · disponível para baixar novamente')+' · '+entry.copy.path;
-    row.append(title,detail);
-    const item=state.items.find(candidate=>candidate.id===entry.id)||
-      state.items.find(candidate=>sameGame(entry,candidate));
-    const official=item?officialPackage(item):null;
-    const file=item?.files?.find(candidate=>candidate.name===entry.filename)||
-      (official?.name===entry.filename?official:null)||
-      (item?.id===entry.id?item.files?.[0]:null);
-    if(item&&!states[index]){
-      const button=document.createElement('button');
-      button.type='button';
-      button.className='ghost-button focusable';
-      button.textContent=file?'Baixar novamente':'Ver opções de download';
-      button.onclick=()=>{
-        if(file)downloadDesktop(item,file);
-        else openDetails(item.id);
-      };
-      row.append(button);
-    }
-    list.append(row);
-  }
-  status.textContent=states.filter(Boolean).length+' de '+entries.length+' cópias no local salvo.';
+  const porId=new Map(state.items.map(item=>[item.id,item]));
+  listaBaixados.mostra(entries.map((entry,index)=>{
+    const item=porId.get(entry.id)||state.items.find(candidate=>sameGame(entry,candidate)),official=item?officialPackage(item):null,temArquivo=states[index],acoes=[];
+    const file=item?.files?.find(candidate=>candidate.name===entry.filename)||(official?.name===entry.filename?official:null)||(item?.id===entry.id?item.files?.[0]:null);
+    if(temArquivo){
+      acoes.push(['abre','Abrir pasta',async()=>{if(!await window.desktop.showLocalCopy(entry.copy)){showToast('O arquivo não está mais no lugar salvo.',true);showLocalLibrary()}},{classe:'primary-button'}]);
+      acoes.push(['envia','Enviar ao PS4',()=>window.lumeRetroUi.sendLocalCopy(entry)]);
+      if(item)acoes.push(['loja','Ver na Loja',()=>openDetails(item.id)]);
+    }else if(item)acoes.push(['refaz',file?'Baixar de novo':'Ver opções de download',()=>{if(file)downloadDesktop(item,file);else openDetails(item.id)},{classe:'primary-button'}]);
+    return {chave:entry.copy.path,nome:entry.title,capa:capaGuardada(item||entry),tipo:tipoDoItem(item),destino:entry.copy.path,fase:temArquivo?'':'O arquivo não está mais nesta pasta.',estado:temArquivo?'pronto':'erro',bytes:entry.copy.size?formatBytes(entry.copy.size):'',acoes};
+  }));
+  const quantos=states.filter(Boolean).length;
+  status.textContent=quantos===entries.length?quantos+(quantos===1?' arquivo no PC':' arquivos no PC'):quantos+' de '+entries.length+' arquivos no PC';
 }
 
-function showDownloads(visible,focus=false){
-  $('#inicio').hidden=visible;
-  $('#downloadsPage').hidden=!visible;
-  $('#openDownloads').setAttribute('aria-pressed',String(visible));
-  if(focus)(visible?$('#backToCatalog'):$('#openDownloads')).focus();
-  if(visible){
-    renderDownloadHistory();
-    if(currentDownloadTab==='library')showLocalLibrary();
-  }
-}
+function showDownloads(visible){window.lumeNav?.show(visible?'downloads':'loja')}
 
-function setTransferProgress(percent,bytes='',label=''){
-  const track=$('#transferTrack');
-  const valid=Number.isFinite(percent);
-  if(valid){
-    const value=Math.max(0,Math.min(100,percent));
-    track.setAttribute('aria-valuenow',String(value));
-    $('#transferBar').style.width=value+'%';
-  }else{
-    track.removeAttribute('aria-valuenow');
-    $('#transferBar').style.width='12%';
-  }
-  $('#transferPercent').textContent=label||(valid?progressLabel(percent):'Em andamento');
-  $('#transferBytes').textContent=bytes;
-}
-function formatEta(seconds){if(!Number.isFinite(seconds)||seconds<0)return '';seconds=Math.ceil(seconds);const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?`${h}h ${m}min restantes`:m?`${m}min ${s}s restantes`:`${s}s restantes`}
+function setTransferProgress(percent,bytes=''){if(envio){envio.pct=Number.isFinite(percent)?percent:null;envio.bytes=bytes}}
+function formatEta(seconds){if(!Number.isFinite(seconds)||seconds<0)return '';seconds=Math.ceil(seconds);const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60);return h?'faltam '+h+' h '+m+' min':m?'faltam '+m+' min':seconds===1?'falta 1 s':'faltam '+seconds+' s'}
 
 function progressLabel(percent){
   if(percent>0&&percent<1)return '<1%';
@@ -293,12 +351,7 @@ function transferSourceText(entry){
   ].filter(Boolean).join(' · ');
 }
 
-function renderTransferSource(entry){
-  const source=$('#transferSource');
-  const text=transferSourceText(entry);
-  if(source.textContent!==text)source.textContent=text;
-  source.hidden=!text;
-}
+function renderTransferSource(entry){if(envio)envio.origem=transferSourceText(entry)}
 
 function transferCardLabel(entry){
   if(entry.phase==='extract')return 'Extraindo';
@@ -332,10 +385,10 @@ function syncTransferCards(){
   }
 }
 
-function startTransfer(title,message='Preparando arquivo…',{item,file,local=false}={}){
+function startTransfer(title,message='Preparando arquivo…',{item,file,local=false,destino='',refazer=null}={}){
   if(activeTransfer){
     showDownloads(true);
-    showToast('Já existe uma transferência em andamento.');
+    showToast('Já existe uma transferência em andamento.',true);
     return false;
   }
   let requestedHost='';
@@ -346,16 +399,9 @@ function startTransfer(title,message='Preparando arquivo…',{item,file,local=fa
     resume:item&&file?{item,file}:null};
   downloadHistory=[activeTransfer,...downloadHistory].slice(0,30);
   saveDownloadHistory();
-  $('#transferCard').hidden=false;
-  $('#downloadIndicator').hidden=false;
-  $('#extractedActions').hidden=true;
-  $('#downloadRecovery').hidden=true;
-  $('#downloadRecovery').replaceChildren();
-  $('#transferTitle').textContent=title;
-  $('#transferPhase').textContent=message;
+  envio={nome:title,item,fase:message,estado:'ativo',pct:0,bytes:'',velocidade:'',falta:'',semPausa:local,destino:destino||(local?PS4:PC),refazer:refazer||(item&&file?()=>downloadDesktop(item,file):null)};
   renderTransferSource(activeTransfer);
-  setTransferProgress(0);
-  $('#transferSpeed').textContent='';$('#transferEta').textContent='';
+  renderDesktopQueue();
   syncTransferCards();
   renderDownloadHistory();
   showToast('Transferência iniciada. Acompanhe na aba Downloads.');
@@ -370,23 +416,43 @@ function endTransfer(status,message){
   activeTransfer=null;
   syncTransferCards();
   saveDownloadHistory();
-  $('#downloadIndicator').hidden=true;
-  $('#transferPhase').textContent=message;
-  $('#transferCard').hidden=status==='canceled';
-  setTransferProgress(status==='done'?100:0,'',downloadStatus[status]);
-  renderDownloadHistory();
+  if(status==='canceled')envio=null;
+  else if(envio)Object.assign(envio,{estado:status==='done'?'pronto':'erro',fase:message,pct:null,bytes:'',mexendo:'',cancelando:false});
+  renderDesktopQueue();renderDownloadHistory();
   if($('#downloadsPage').hidden&&status!=='canceled'){
-    showToast(status==='done'?'Transferência concluída. Veja em Downloads.':'A transferência falhou. Veja em Downloads.');
+    showToast(status==='done'?'Transferência concluída. Veja em Downloads.':'A transferência falhou. Veja o que fazer em Downloads.',status!=='done');
   }
 }
 
 function finishTransfer(message){endTransfer('done',message)}
-function failTransfer(error){endTransfer('error',metadataError(error))}
+function failTransfer(error){
+  if(activeTransfer?.pauseRequested){activeTransfer.pauseRequested=false;pauseTransfer();return}   // o "erro" é a própria pausa
+  endTransfer('error',metadataError(error));
+}
 function cancelTransfer(){endTransfer('canceled','Transferência cancelada.')}
-function pauseTransfer(){if(!activeTransfer)return;activeTransfer.status='paused';activeTransfer.message='Pausado. O arquivo parcial foi mantido para continuar depois.';activeTransfer.phase='paused';saveDownloadHistory();$('#transferPhase').textContent=activeTransfer.message;$('#pauseDownload').textContent='Continuar';$('#pauseDownload').disabled=false;showToast('Download pausado.');}
-async function resumeTransfer(){if(!activeTransfer||activeTransfer.status!=='paused'||!activeTransfer.resume)return;const pending=activeTransfer.resume;downloadHistory=downloadHistory.filter(entry=>entry!==activeTransfer);saveDownloadHistory();activeTransfer=null;$('#pauseDownload').disabled=true;await downloadDesktop(pending.item,pending.file)}
-$('#cancelDownload').onclick=async()=>{if(!activeTransfer)return;$('#cancelDownload').disabled=true;try{await window.desktop.cancelDownload();cancelTransfer()}catch{failTransfer(new Error('Não foi possível cancelar a transferência.'))}finally{$('#cancelDownload').disabled=false}};
-$('#pauseDownload').onclick=async()=>{if(!activeTransfer)return;if(activeTransfer.status==='paused'){await resumeTransfer();return}activeTransfer.pauseRequested=true;window.__lumePauseRequested=true;$('#pauseDownload').disabled=true;try{await window.desktop.pauseDownload()}catch{window.__lumePauseRequested=false;$('#pauseDownload').disabled=false;failTransfer(new Error('Não foi possível pausar a transferência.'))}};
+function pauseTransfer(){
+  if(!activeTransfer)return;
+  activeTransfer.status='paused';activeTransfer.message='Pausado';activeTransfer.phase='paused';saveDownloadHistory();
+  if(envio)Object.assign(envio,{estado:'espera',fase:activeTransfer.message,mexendo:''});
+  renderDesktopQueue();showToast('Download pausado.');
+}
+async function pausaOuContinua(){
+  if(!activeTransfer)return;
+  if(activeTransfer.status==='paused'){
+    const continua=envio?.refazer;if(!continua)return;
+    downloadHistory=downloadHistory.filter(entry=>entry!==activeTransfer);saveDownloadHistory();activeTransfer=null;envio=null;
+    await continua();return;
+  }
+  activeTransfer.pauseRequested=true;envio.mexendo='Pausando…';renderDesktopQueue();
+  try{await window.desktop.pauseDownload()}
+  catch{if(activeTransfer)activeTransfer.pauseRequested=false;if(envio)envio.mexendo='';renderDesktopQueue();showToast('Não foi possível pausar.',true)}
+}
+async function cancelaOuTira(){
+  if(!activeTransfer){envio=null;renderDesktopQueue();return}
+  if(activeTransfer.status==='paused'){cancelTransfer();return}
+  envio.cancelando=true;renderDesktopQueue();
+  try{await window.desktop.cancelDownload();cancelTransfer()}catch{failTransfer(new Error('Não foi possível cancelar a transferência.'))}
+}
 
 window.desktop.onProgress(progress=>{
   const queued=desktopQueue.find(job=>job.id===progress.jobId);
@@ -395,8 +461,8 @@ window.desktop.onProgress(progress=>{
     if(progress.host)queued.actualHost=progress.host;
     if(queued.baseDone==null||queued.baseAt!==queued.startedAt){queued.baseDone=queued.done;queued.baseAt=queued.startedAt}const elapsed=Math.max(.2,(Date.now()-queued.startedAt)/1000);queued.speed=Math.max(0,queued.done-queued.baseDone)/elapsed;
     queued.message=progress.retry?progress.message+' '+progress.retry.reason+' Nova tentativa em '+progress.retry.waitSeconds+' s.'
-      :progress.phase==='download'?'Baixando arquivo…'+(progress.note?' '+progress.note:''):progress.phase||'Em andamento…';
-    saveDesktopQueue();renderDesktopQueue();syncTransferCards();return;
+      :progress.phase==='download'?'Baixando'+(progress.note?'. '+progress.note:''):progress.phase||'Em andamento…';
+    guardaFilaLogo();pintaLogo('f:'+queued.id,()=>linhaDaFila(queued));marcaCartoesLogo();return;
   }
   if(!activeTransfer)return;
   activeTransfer.phase=progress.phase;
@@ -409,38 +475,38 @@ window.desktop.onProgress(progress=>{
     :progress.phase==='extract'?'Extraindo com 7-Zip…'
     :progress.operation?.startsWith('extract-')?'Baixando volume '+progress.operation.slice(8)
     :progress.retry?progress.message+' '+progress.retry.reason+' Nova tentativa em '+progress.retry.waitSeconds+' s.'
-    :'Baixando arquivo…'+(progress.note?' '+progress.note:'');
-  if($('#transferPhase').textContent!==phase)$('#transferPhase').textContent=phase;
+    :'Baixando'+(progress.note?'. '+progress.note:'');
+  if(!envio)return;
+  if(!envio.mexendo)envio.fase=phase;
   const bytes=progress.phase==='extract'?'':[
     formatBytes(progress.done),progress.total?formatBytes(progress.total):''
-  ].filter(Boolean).join(' / ');
-  setTransferProgress(progress.percent,bytes,progress.phase==='extract'?'Extraindo':'');
+  ].filter(Boolean).join(' de ');
+  setTransferProgress(progress.percent,bytes);
   if(progress.phase==='download'&&progress.done>0){
     // 2.8.7: a velocidade conta só o que foi baixado nesta sessão (não o .part retomado).
     if(activeTransfer.baseDone==null)activeTransfer.baseDone=progress.done;
     const elapsed=Math.max(.2,(Date.now()-activeTransfer.startedAt)/1000);
     const speed=Math.max(0,progress.done-activeTransfer.baseDone)/elapsed;
-    $('#transferSpeed').textContent='· '+formatBytes(speed)+'/s';
-    if(progress.total&&speed>0)$('#transferEta').textContent='· '+formatEta((progress.total-progress.done)/speed);
+    envio.velocidade=formatBytes(speed)+'/s';
+    envio.falta=progress.total&&speed>0?formatEta((progress.total-progress.done)/speed):'';
   }
+  pintaLogo('envio',()=>envio?linhaEnvio():{chave:''});
   const label=transferCardLabel(activeTransfer);
   for(const badge of $$('.card-transfer',el.grid))if(badge.textContent!==label)badge.textContent=label;
 });
 
-$('#openDownloads').onclick=()=>{
-  if(activeTransfer)setDownloadTab('progress');
-  showDownloads(true,true);
-};
-$('#backToCatalog').onclick=()=>showDownloads(false,true);
+// O andamento chega várias vezes por segundo: grava e atualiza os selos da Loja só de vez em quando.
+let esperaGravar=0,esperaSelos=0;
+function guardaFilaLogo(){if(!esperaGravar)esperaGravar=setTimeout(()=>{esperaGravar=0;saveDesktopQueue()},1000)}
+function marcaCartoesLogo(){if(!esperaSelos)esperaSelos=setTimeout(()=>{esperaSelos=0;if(!$('#inicio').hidden)syncTransferCards()},500)}
+window.addEventListener('beforeunload',saveDesktopQueue);
 for(const button of $$('[data-download-tab]')){
   button.onclick=()=>setDownloadTab(button.dataset.downloadTab);
 }
-for(const button of $$('.nav-link,.brand,#searchToggle')){
-  button.addEventListener('click',()=>showDownloads(false),true);
-}
+$('#downloadsVerLoja').addEventListener('click',()=>window.lumeNav.show('loja'));
 saveDownloadHistory();
 renderDownloadHistory();
-renderDesktopQueue();
+refreshTorrentQueue();
 setTimeout(pumpDesktopQueue,700);
 
 // Se o aplicativo foi fechado com uma transferência ativa, o arquivo .part

@@ -191,7 +191,7 @@ function renderSources(){
   }
 }
 $('#openSettings').addEventListener('click',renderSources);
-$('#addSource').onclick=()=>{settingsDialog.close();openImport()};
+$('#addSource').onclick=()=>openImport();
 let syncingDefaults=false;
 async function syncDefaultSources(force=false){
   if(syncingDefaults||sourceBusy)return;

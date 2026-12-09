@@ -35,15 +35,15 @@ async function abrir({base,api,conta,dono=false,feeds={},rede,antes=''}){
     h.set('conta-catalogo',(_e,acao,args)=>acao==='responder'?catalogo.responder(args.escolha):catalogo.pedido(acao,args||{}));
     h.set('capas-diagnostico',()=>capas.diagnostico());
   }
-  const vazio={'read-test-catalog':null,'retro-library':{games:[],consoles:[]},'read-packaged-catalog':{DATA:{}},'read-lume-v2-catalog':{items:[]},'game-metadata':[],'loja-info-read':{},'loja-info-stats':{prontas:0},'loja-info-fill':{total:0},'catalog-validation-state':{},'torrent-list':[],'check-local-copies':[],'archive-auth-status':{authenticated:false},'app-update-state':{},'library-info':{}};
+  const vazio={tema:null,'som-menu':null,'read-test-catalog':null,'retro-library':{games:[],consoles:[]},'read-packaged-catalog':{DATA:{}},'read-lume-v2-catalog':{items:[]},'game-metadata':[],'loja-info-read':{},'loja-info-stats':{prontas:0},'loja-info-fill':{total:0},'catalog-validation-state':{},'torrent-list':[],'check-local-copies':[],'archive-auth-status':{authenticated:false},'app-update-state':{},'library-info':{}};
   for(const [c,v] of Object.entries(vazio))h.set(c,()=>v);
   h.set('read-github-catalog',(_e,u)=>feeds[u]||{DATA:{}});
   const pre=fs.readFileSync(path.join(D,'preload.js'),'utf8');
-  const stub='window.__err=[];addEventListener("error",e=>{if(e.message)__err.push(e.message)});addEventListener("unhandledrejection",e=>__err.push("promessa: "+(e.reason&&e.reason.message||e.reason)));'+antes
+  const stub='addEventListener("DOMContentLoaded",()=>{if(window.lumeDialogo)lumeDialogo.confirmar=async()=>true});window.__err=[];addEventListener("error",e=>{if(e.message)__err.push(e.message)});addEventListener("unhandledrejection",e=>__err.push("promessa: "+(e.reason&&e.reason.message||e.reason)));'+antes
     +';(function(){const process={env:{LUME_CONVITE_CONTA:"0"}},ouve={};const rpc=async(c,...a)=>{const j=await(await fetch("/rpc",{method:"POST",body:JSON.stringify({c,a})})).json();if(j.e)throw new Error(j.e);return j.r};'
     +'const sendSync=(c,...a)=>{const x=new XMLHttpRequest();x.open("POST","/sinc",false);x.send(JSON.stringify({c,a}));return JSON.parse(x.responseText)};'
     +'(async()=>{for(;;){try{for(const e of await(await fetch("/eventos")).json())(ouve[e.canal]||[]).forEach(f=>f({},e.valor))}catch{await new Promise(r=>setTimeout(r,200))}}})();'
-    +'const require=()=>({contextBridge:{exposeInMainWorld:(n,o)=>window[n]=o},ipcRenderer:{invoke:rpc,sendSync,send(){},on:(c,f)=>(ouve[c]||=[]).push(f)},webUtils:{}});'+pre+'\n})();';
+    +'const require=()=>({contextBridge:{exposeInMainWorld:(n,o)=>window[n]=o},ipcRenderer:{invoke:rpc,sendSync,send(){},on:(c,f)=>(ouve[c]||=[]).push(f)},webUtils:{},webFrame:{clearCache(){}}});'+pre+'\n})();';
   const corpo=async req=>{const p=[];for await(const d of req)p.push(d);return JSON.parse(Buffer.concat(p))};
   const srv=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://x');
@@ -54,7 +54,7 @@ async function abrir({base,api,conta,dono=false,feeds={},rede,antes=''}){
     if(url.pathname==='/capa'){const r=await capas.responde({url:'lume-capa://c/?u='+encodeURIComponent(url.searchParams.get('u')||'')});res.writeHead(r.status,{'content-type':r.headers.get('content-type')||''});return res.end(Buffer.from(await r.arrayBuffer()))}
     if(!/^\/[\w/-]+\.(js|html|css|png|ico|svg)$/.test(url.pathname)){res.statusCode=404;return res.end()}
     let b;try{b=fs.readFileSync(path.join(D,'app',url.pathname))}catch{res.statusCode=404;return res.end()}
-    if(url.pathname==='/index.html')b=b.toString().replace('<script src="archive-volumes.js">','<script src="/zz-stub.js"></script><script src="archive-volumes.js">');
+    if(url.pathname==='/index.html')b=b.toString().replace('<head>','<head><script src="/zz-stub.js"></script>').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i,'');
     if(url.pathname==='/app.js')b=b.toString().replace("'lume-capa://c/?u='","'/capa?u='");
     res.setHeader('content-type',{js:'text/javascript',html:'text/html; charset=utf-8',css:'text/css',png:'image/png',svg:'image/svg+xml'}[url.pathname.split('.').pop()]||'');res.setHeader('cache-control','no-store');res.end(b);
   });

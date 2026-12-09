@@ -1,15 +1,9 @@
-// 1.9.0: o "casco" do app, igual ao PS4 2.3.x:
-//  - Loja com seções (Home · Jogos · Homebrew e emuladores · ROMs · Filmes) e ordenação na linha de cima;
-//  - barra A–Z na lateral (Loja, Games, ROMs e jogos do console no modo emulação); L2/R2 pulam de letra;
-//  - busca da aba (Quadrado / Ctrl+F);
-//  - login da conta Lume obrigatório na abertura;
-//  - Configurações como aba, em duas colunas;
-//  - aviso de atualização automática no cabeçalho e em Configurações › Atualizações;
-//  - modo emulação: Bola/Esc volta do console para os consoles e dos consoles para a aba anterior.
+// O que vale para o app todo: Loja (lojas, consoles, gaveta Filtros), barra A–Z, busca de cada tela, voltar, entrada da conta,
+// atualização e Big Picture.
 (function(){
   const q=(s,r=document)=>r.querySelector(s),qa=(s,r=document)=>[...r.querySelectorAll(s)];
   const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
-  const toast=text=>{if(typeof showToast==='function')showToast(text)};
+  const toast=(text,erro)=>showToast(text,erro);
   const clean=error=>String(error?.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');
   const nav=()=>window.lumeNav,retroUi=()=>window.lumeRetroUi,pad=()=>window.lumePad;
 
@@ -18,8 +12,6 @@
   // (Jogos · Homebrew e emuladores); ROMs fica igual, à parte. Regras em compactados.js.
   // A seção é 'pkg:jogos', 'compactados:hbemu'… ou 'roms'.
   const C=window.lumeCompactados;
-  const SECTIONS=C.SECOES.map(id=>[id,id==='roms'?'ROMs':C.CATEGORIAS.find(([c])=>c===C.categoriaDe(id))[1]]);
-  const lojaLabel=loja=>C.LOJAS.find(([id])=>id===loja)[1];
   // 2.9.8: filtro Console de verdade. Os botões saem dos consoles que existem na seção (o console marcado na
   // Administração, ou o detectado), com quantos cards cada um tem; escolher um filtra a Loja. Regras em consoles-loja.js.
   // A escolha é lembrada por seção ('pkg:jogos', 'compactados:jogos', 'roms'…). Seção com menos de 2 consoles não mostra a linha.
@@ -53,6 +45,8 @@
     return list;
   }
   let lojaList=[];
+  const soFavoritos=q('#lojaSoFavoritos');soFavoritos.addEventListener('change',()=>{catalogPage=0;render()});
+  document.addEventListener('lume-favoritos',()=>{if(soFavoritos.checked&&nav()?.current==='loja')render()});
   if(typeof filteredItems==='function'){
     const baseFiltered=filteredItems;
     // 2.8.5: a seção também filtra ANTES do agrupamento por código (catalog-sources.js): o card de um código
@@ -60,24 +54,25 @@
     window.lumeFiltroSecao=item=>inSection(item,section)&&combinaConsole(item);
     filteredItems=function(){
       state.filter='todos';                            // a seção decide (Filmes virou seção da Loja)
-      const list=sortLoja(baseFiltered().filter(item=>inSection(item,section)&&combinaConsole(item)));
+      let list=sortLoja(baseFiltered().filter(item=>inSection(item,section)&&combinaConsole(item)));
+      if(soFavoritos.checked)list=list.filter(item=>window.lumeFavorites?.isFavorite('catalog:'+item.id));
       lojaList=list;return list;
     };
   }
-  // A ordenação antiga (select "Ordenar" dos filtros) fica parada em "ordem da lista": quem ordena é a linha de cima.
-  const oldOrder=q('#catalogOrder');if(oldOrder){oldOrder.value='recent';oldOrder.closest('label').hidden=true}
-  const sortSelect=q('#lojaSort');
+  // ---------- gaveta Filtros: ordem, tipo, conteúdo, favoritos, seleção e tamanho das capas
+  const sortSelect=q('#lojaSort'),ordem=q('#lojaOrdem'),gaveta=q('#filtrosDialog'),consoleRow=q('#lojaConsoles'),categoryRow=q('#lojaCategorias');
   sortSelect.innerHTML=SORTS.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('');
-  sortSelect.value=sort;
-  sortSelect.addEventListener('change',()=>{sort=sortSelect.value;localStorage.setItem(SORT_KEY,sort);catalogPage=0;render()});
-  // 2.5.0: filtros por console sempre à mostra (sem "Mais/Menos filtros"). Seleção/baixar selecionados vão para a linha de cima.
-  const consoleRow=document.createElement('div');consoleRow.id='lojaConsoles';consoleRow.className='filter-chips console-chips';consoleRow.setAttribute('role','toolbar');consoleRow.setAttribute('aria-label','Console');
-  // 2.9.7: linha das categorias (Jogos · Homebrew e emuladores) da loja escolhida; some em ROMs.
-  const categoryRow=document.createElement('div');categoryRow.id='lojaCategorias';categoryRow.className='filter-chips section-chips category-chips';categoryRow.setAttribute('role','toolbar');categoryRow.setAttribute('aria-label','Categoria');
-  q('#lojaToolbar').after(categoryRow);
-  categoryRow.after(consoleRow);
-  const bulk=q('#catalogOptions .bulk-download-tools');if(bulk)q('#lojaToolbar').append(bulk);
-  q('#toggleFilters').hidden=true;q('#catalogOptions').hidden=true;
+  ordem.innerHTML=SORTS.map(([id,label])=>'<button type="button" class="filter-chip focusable" data-ordem="'+id+'">'+label+'</button>').join('');
+  const pintaOrdem=()=>{sortSelect.value=sort;for(const b of ordem.children)b.setAttribute('aria-pressed',String(b.dataset.ordem===sort))};
+  function mudaOrdem(id){sort=id;localStorage.setItem(SORT_KEY,sort);pintaOrdem();catalogPage=0;render()}
+  ordem.addEventListener('click',event=>{const b=event.target.closest('[data-ordem]');if(b)mudaOrdem(b.dataset.ordem)});
+  sortSelect.addEventListener('change',()=>mudaOrdem(sortSelect.value));pintaOrdem();
+  const FILTROS=['#catalogContent','#catalogTarget'],marcados=()=>FILTROS.filter(id=>q(id).value!=='all').length+Number(soFavoritos.checked)+Number(q('#multipartOnly').checked);
+  function pintaFiltros(){const n=marcados(),b=q('#lojaFiltrosQuantos');b.textContent=n||'';b.hidden=!n;q('#lojaLimparFiltros').disabled=!n;q('#lojaVerJogos').textContent='Ver '+(lojaList.length===1?'1 jogo':lojaList.length.toLocaleString('pt-BR')+' jogos')}
+  const filtros=()=>{pintaFiltros();gaveta.showModal();pad()?.firstIn(gaveta)?.focus()};
+  q('#lojaFiltros').addEventListener('click',filtros);
+  q('#lojaLimparFiltros').addEventListener('click',()=>{for(const id of FILTROS)q(id).value='all';soFavoritos.checked=q('#multipartOnly').checked=false;catalogPage=0;render();q('#lojaVerJogos').focus()});
+  q('#lojaPararSelecao').addEventListener('click',()=>{window.lumeQueueSelection.liga(false);pad()?.focusEl(q('#lojaFiltros'))});
   // Botões da seção atual (guardados até a lista ou a seção mudar).
   let consoleCacheKey='',consoleCache=[];
   function consoleButtons(){
@@ -94,14 +89,14 @@
     const list=consoleButtons();
     consoleRow.hidden=list.length<2;
     const current=currentConsole();
-    consoleRow.innerHTML=list.length<2?'':'<span class="console-chips-label">Console</span>'+[['todos','Todos',null],...list].map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+esc(id)+'" aria-pressed="'+(id===current)+'">'+esc(label)+(n==null?'':' <span>'+n+'</span>')+'</button>').join('');
+    const html=list.length<2?'':[['todos','Todos',null],...list].map(([id,label,n])=>'<button type="button" class="filter-chip focusable" data-loja-console="'+esc(id)+'" aria-pressed="'+(id===current)+'">'+esc(label)+(n==null?'':' <span>'+n+'</span>')+'</button>').join('');
+    if(consoleRow.dataset.html!==html){consoleRow.dataset.html=html;consoleRow.innerHTML=html}
   }
   consoleRow.addEventListener('click',event=>{
     const chip=event.target.closest('[data-loja-console]');if(!chip)return;
     consoleChoice={...consoleChoice,[consoleKey(section)]:chip.dataset.lojaConsole};localStorage.setItem(CONSOLE_KEY,JSON.stringify(consoleChoice));
     catalogPage=0;render();q('#lojaConsoles [data-loja-console="'+CSS.escape(chip.dataset.lojaConsole)+'"]')?.focus();
   });
-  q('#toggleFilters').addEventListener('click',event=>{const box=q('#catalogOptions');box.hidden=!box.hidden;event.currentTarget.setAttribute('aria-expanded',String(!box.hidden));event.currentTarget.textContent=box.hidden?'Mais filtros':'Menos filtros'});
 
   let countsKey='',counts={};
   function sectionCounts(){
@@ -129,17 +124,15 @@
       const on=id===loja;
       return '<button type="button" class="filter-chip focusable" data-loja-store="'+id+'" aria-pressed="'+on+'">'+label+' <span>'+c[id]+'</span></button>';
     }).join('');
-    categoryRow.hidden=loja==='roms';
+    q('#lojaTipo').hidden=loja==='roms';
     categoryRow.innerHTML=loja==='roms'?'':C.CATEGORIAS.map(([cat,label])=>{
       const id=loja+':'+cat;
       return '<button type="button" class="filter-chip focusable" data-loja-section="'+id+'" aria-pressed="'+(id===section)+'">'+label+' <span>'+c[id]+'</span></button>';
     }).join('');
-    const label=SECTIONS.find(([id])=>id===section)[1];
-    q('#catalogKicker').textContent=loja==='roms'?'LOJA · ROMS':('LOJA · '+lojaLabel(loja).replace(/^Loja /,'')+' · '+label).toUpperCase();
-    q('#catalogHeading').textContent=loja==='roms'?'Loja':lojaLabel(loja).replace(/^Compactados$/,'Loja de compactados');
+    pintaFiltros();
     renderConsoleFilters();
   }
-  function setSection(id,focusSelector){
+  function setSection(id,focusSelector){window.lumeQueueSelection?.clear();
     section=C.secaoValida(id);
     if(section!=='roms')lastCategory[C.lojaDe(section)]=C.categoriaDe(section);
     localStorage.setItem(SECTION_KEY,section);catalogPage=0;render();
@@ -156,7 +149,7 @@
   });
   if(typeof render==='function'){
     const baseRender=render;
-    render=function(){const result=baseRender.apply(this,arguments);renderSections();scheduleRail();return result};
+    render=function(){if(window.lumeEmulacao.ativo)return;const result=baseRender.apply(this,arguments);renderSections();scheduleRail();return result};
   }
 
   // ================================================================ barra A–Z
@@ -172,43 +165,43 @@
   const flash=document.createElement('div');flash.id='letterFlash';flash.className='letter-flash';flash.hidden=true;
   document.body.append(rail,flash);
 
-  // Lista que a barra usa na aba atual: títulos na ordem da tela.
+  // A barra usa a lista inteira da tela (a grade só desenha o que aparece). A conta das letras é refeita só quando a lista muda.
+  const grade=id=>window.lumeGrade.de(q(id));
   function railSource(){
     const view=nav()?.current;
-    if(view==='loja')return {kind:'loja',titles:lojaList.map(i=>i.title)};
-    if(view==='games'||view==='roms')return {kind:'dom',grid:q('#contentGrid'),cards:qa('#contentGrid .media-card')};
-    if(view==='emuladores'&&retroUi()?.emuConsole)return {kind:'dom',grid:q('#retroGrid'),cards:qa('#retroGrid .retro-card')};
-    return null;
+    if(view==='loja')return {kind:'loja',lista:lojaList};
+    const g=['tudo','games','roms'].includes(view)?grade('#contentGrid'):view==='emuladores'&&retroUi()?.emuConsole?grade('#retroGrid'):null;
+    return g&&{kind:'grade',grade:g,lista:g.lista};
   }
-  const cardTitle=card=>q('h3',card)?.textContent||'';
+  const tituloDe=x=>x.title||x.g?.title||x.d?.entry.title||x.entry?.title||x.titulo||'';
   let railState=null,railTimer=0,curLetter='';
   function scheduleRail(){cancelAnimationFrame(railTimer);railTimer=requestAnimationFrame(updateRail)}
   function updateRail(){
     const src=railSource();
-    const titles=src?(src.kind==='loja'?src.titles:src.cards.map(cardTitle)):[];
-    if(!src||!titles.length){railState=null;rail.hidden=true;document.body.classList.remove('rail-on');return}
-    const first={},order=[];
-    titles.forEach((t,i)=>{const l=letterOf(t);if(!(l in first)){first[l]=i;order.push(l)}});
-    railState={src,first,order,titles};
-    rail.hidden=false;document.body.classList.add('rail-on');
-    for(const b of rail.children)b.classList.toggle('on',b.dataset.letter in first);
+    if(!src||src.lista.length<12){railState=null;rail.hidden=true;document.body.classList.remove('rail-on');return}
+    if(railState?.src.lista!==src.lista){
+      const first={},order=[];
+      src.lista.forEach((x,i)=>{const l=letterOf(tituloDe(x));if(!(l in first)){first[l]=i;order.push(l)}});
+      railState={src,first,order};
+      for(const b of rail.children){const tem=b.dataset.letter in first;b.classList.toggle('on',tem);b.setAttribute('aria-disabled',String(!tem))}
+    }
+    if(rail.hidden){rail.hidden=false;document.body.classList.add('rail-on')}
     markCurrent();
   }
   function focusedIndex(){
     if(!railState)return -1;
-    const el=document.activeElement;
-    if(railState.src.kind==='loja'){
-      const card=el?.closest?.('#grid .media-card');if(!card)return -1;
-      return lojaList.findIndex(i=>i.id===card.dataset.id);
-    }
-    return railState.src.cards.indexOf(el?.closest?.('.media-card'));
+    const card=document.activeElement?.closest?.('.media-card');if(!card)return -1;
+    if(railState.src.kind==='grade')return railState.src.grade.indice(card);
+    if(card.parentElement!==q('#grid'))return -1;
+    return catalogPage*catalogPageSize+Array.prototype.indexOf.call(card.parentElement.children,card);
   }
   function markCurrent(){
     if(!railState)return;
     const i=focusedIndex();
-    if(i>=0)curLetter=letterOf(railState.titles[i]);
+    if(i>=0&&railState.src.lista[i])curLetter=letterOf(tituloDe(railState.src.lista[i]));
     else if(!(curLetter in railState.first))curLetter=railState.order[0];
-    for(const b of rail.children)b.classList.toggle('cur',b.dataset.letter===curLetter);
+    const antes=rail.querySelector('.cur');
+    if(antes?.dataset.letter!==curLetter){antes?.classList.remove('cur');rail.querySelector('[data-letter="'+curLetter+'"]')?.classList.add('cur')}
   }
   let flashTimer=0;
   function showFlash(letter){
@@ -224,17 +217,19 @@
       const page=Math.floor(index/catalogPageSize);
       if(page!==catalogPage){catalogPage=page;render()}
       card=qa('#grid .media-card')[index%catalogPageSize];
-    }else card=railState.src.cards[index];
+    }else card=railState.src.grade.focar(index);
     curLetter=letter;
     if(card){if(pad())pad().focusEl(card);else card.focus()}
     showFlash(letter);markCurrent();
     return true;
   }
   function jumpLetter(dir){
+    if(nav()?.current==='jogos')return window.lumeJogos.letra(dir);
+    if(nav()?.current==='downloads'){const b=qa('[data-download-tab]'),i=b.findIndex(x=>x.getAttribute('aria-pressed')==='true')+dir;if(!b[i])return false;b[i].click();pad()?.focusEl(b[i]);return true}   // L2/R2: seção
     updateRail();
     if(!railState)return false;
     const i=focusedIndex();
-    const cur=i>=0?letterOf(railState.titles[i]):curLetter;
+    const cur=i>=0?letterOf(tituloDe(railState.src.lista[i])):curLetter;
     let pos=railState.order.indexOf(cur);
     if(pos<0)pos=dir>0?-1:railState.order.length;
     const next=railState.order[Math.max(0,Math.min(railState.order.length-1,pos+dir))];
@@ -250,11 +245,12 @@
     const view=nav()?.current;
     let input=null;
     if(view==='loja')input=q('#searchInput');
-    else if(view==='games'||view==='roms')input=q('#contentSearch');
-    else if(view==='emuladores'){
-      if(retroUi()?.emuConsole)input=q('#retroSearch');
-      else{toast('Abra um console para buscar os jogos dele.');return null}
-    }else{toast('A busca fica na Loja, em Games, em ROMs e nos consoles do modo emulação.');return null}
+    else if(view==='emuladores'&&retroUi()?.emuConsole)input=q('#retroSearch');
+    else if(view==='admin')input=q('#adminPage input[type=search]:not([hidden])');
+    if(!input||!input.checkVisibility()){                       // na estante, nos consoles e no resto: busca em todos os seus jogos
+      if(!['tudo','games','roms'].includes(view))nav().show('tudo');
+      input=q('#contentSearch');
+    }
     input.scrollIntoView({block:'center'});
     input.focus({preventScroll:true});input.select?.();
     return input;
@@ -267,60 +263,35 @@
 
   // ================================================================ voltar (Bola / Esc) e modo emulação
   function back(){
-    const view=nav()?.current;
-    if(view==='emuladores'){
-      if(retroUi()?.emuConsole){retroUi().backToConsoles();return true}
-      nav().show(nav().lastNonEmu==='emuladores'?'loja':nav().lastNonEmu);return true;
-    }
-    if(view==='favoritos'){nav().show('games');return true}
-    if(view==='ftp'){nav().show('loja');return true}
-    if(view==='comunidade'){if(window.lumeCommunity?.back())return true;nav().show('loja');return true}
+    const view=nav()?.current,foco=document.activeElement;
+    if(view==='loja'&&window.lumeQueueSelection?.ligada){window.lumeQueueSelection.liga(false);return true}
+    if(foco?.matches?.('input[type=search]')&&foco.value){foco.value='';foco.dispatchEvent(new Event('input',{bubbles:true}));return true}
+    if(view==='emuladores'&&retroUi()?.emuConsole){retroUi().backToConsoles();return true}
+    if(view==='emuladores'){window.lumeEmulacao.sair();return true}
+    if(view==='configuracoes'&&window.lumeAjustes?.voltar())return true;
+    if(['tudo','games','roms','favoritos'].includes(view)){nav().show('jogos');return true}
+    if(['ftp','remoteplay','bartop'].includes(view)){nav().show('aparelhos');return true}
+    if(view==='aparelhos'){nav().voltaAba();return true}
+    if(view==='comunidade'&&window.lumeCommunity?.back())return true;
+    if(view!=='jogos'){nav().show('jogos');return true}
     return false;
   }
-  q('#emuExit').addEventListener('click',back);
-  // Ao abrir/voltar do console, a barra A–Z e o topo do modo emulação acompanham.
-  function syncEmu(){const open=nav()?.current==='emuladores'&&Boolean(retroUi()?.emuConsole);document.body.classList.toggle('emu-console',open);q('#emuExit').textContent=open?'‹ Consoles':'‹ Sair do modo emulação';scheduleRail()}
-  for(const fn of ['openConsole','backToConsoles']){
-    const ui=retroUi();if(!ui||typeof ui[fn]!=='function')continue;
-    const original=ui[fn];ui[fn]=function(...args){const r=original.apply(this,args);setTimeout(()=>{syncEmu()},0);return r};
-  }
-  q('#emuConsoles')?.addEventListener('click',()=>setTimeout(syncEmu,0));
-  q('#emuBack')?.addEventListener('click',()=>setTimeout(syncEmu,0));
+  new MutationObserver(scheduleRail).observe(q('#emuConsoleView'),{attributes:true,attributeFilter:['hidden']});
 
   // Foco inicial ao trocar de aba (para o controle): o primeiro card da aba.
   nav()?.onChange((view,previous)=>{
     scheduleRail();
-    syncEmu();
     setTimeout(()=>{
       const el=document.activeElement;
       if(el&&el!==document.body&&!el.closest('.topbar,[hidden]')&&el.getClientRects().length)return;
-      const first=pad()?.firstIn();if(first)first.focus({preventScroll:true});
+      pad()?.firstIn()?.focus({preventScroll:true});
     },60);
   });
-
-  // ================================================================ Configurações em duas colunas (aba)
-  (function moveSettings(){
-    const form=q('#settingsDialog form');if(!form)return;
-    const left=q('#settingsColLeft'),right=q('#settingsColRight'),controls=q('#controlsHeading').closest('section');
-    const account=q('#accountSettings'),folder=q('#downloadFolderHeading')?.closest('section'),extract=q('#autoExtract')?.closest('label');
-    const sources=q('#sourceHeading')?.closest('section'),archive=q('#archiveAuthHeading')?.closest('section');
-    const covers=document.createElement('section');covers.className='source-settings';
-    covers.innerHTML='<h3>Capas e metadados</h3>';
-    for(const node of [q('#gamesKey')?.closest('label'),form.querySelector(':scope > p.dialog-intro'),q('#coverStats'),q('#bulkMetadata')?.closest('.dialog-button-row'),q('#settingsStatus')])if(node)covers.append(node);
-    const updates=q('#updateSettings');
-    for(const node of [account,updates,folder,extract])if(node)left.append(node);
-    // 2.3.0: "Fontes do catálogo" sai da tela (as fontes continuam sincronizando sozinhas ao abrir o Lume).
-    if(sources)sources.hidden=true;
-    for(const node of [archive,covers,q('#emuSettings'),controls])if(node)right.append(node);
-    for(const button of qa('button:not([type])',left.parentElement))button.type='button';
-    form.querySelector(':scope > h2')?.remove();
-    form.querySelector(':scope > button.primary-button.wide')?.remove();
-  })();
 
   // ================================================================ conta Lume: obrigatória na abertura
   const gate=q('#loginGate');
   let gateMode='login',connected=false;
-  function setInert(on){for(const node of document.body.children)if(node!==gate&&node.id!=='osk'&&node.id!=='toast'&&node.tagName!=='SCRIPT')node.inert=on}
+  function setInert(on){for(const node of document.body.children)if(node!==gate&&!['osk','toast','abertura'].includes(node.id)&&!['SCRIPT','DIALOG'].includes(node.tagName))node.inert=on}
   function setGate(isConnected,email){
     connected=Boolean(isConnected);
     q('#gateLoading').hidden=true;q('#gateBody').hidden=false;
@@ -357,7 +328,7 @@
       setGate(status.connected,status.email);
       window.lumeCloudUi?.refresh();
       toast((register?'Conta criada! ':'')+'Conectado como '+status.email+'.');
-      nav()?.show('loja');
+      if(!window.lumeEmulacao.ativo)nav()?.show('jogos');
     }catch(error){
       const m=clean(error);
       say(/fetch|network|ENOTFOUND|ECONN|timeout/i.test(m)?'Sem conexão com o servidor da conta Lume. Confira a internet e tente de novo.':m);
@@ -369,16 +340,15 @@
   }
   if(window.desktop?.cloudStatus){
     window.desktop.onCloudStatus?.(s=>{if(s&&typeof s.connected==='boolean'&&s.connected!==connected)setGate(s.connected,s.email);else if(s)renderChip(s.email)});
-    for(const id of ['#accountLogout','#cloudLogout'])q(id)?.addEventListener('click',()=>setTimeout(checkAccount,400));
+    q('#accountLogout').addEventListener('click',()=>setTimeout(checkAccount,400));
     checkAccount();
   }else setGate(true);
-  q('#accountChip').addEventListener('click',()=>{nav().show('configuracoes');setTimeout(()=>{const s=q('#accountSettings');s.scrollIntoView({block:'start'});q('button:not([hidden])',s)?.focus({preventScroll:true})},80)});
 
   // ================================================================ atualização automática
   const pill=q('#updatePill');
   let lastUpdate={},toastedReady='';
   function renderUpdate(s){
-    if(!s)return;lastUpdate=s;
+    if(!s)return;lastUpdate=s;queueMicrotask(()=>window.lumeAjustes?.pinta());
     q('#updateCurrent').textContent=s.current||'—';
     q('#updateMode').textContent=s.mode==='portable'?'(versão portátil)':s.mode==='installer'?'(versão instalada)':s.mode==='dev'?'(desenvolvimento)':'';
     q('#updateStatus').textContent=s.message||'O Lume procura atualizações sozinho ao abrir.';
@@ -395,9 +365,9 @@
   }
   async function installUpdate(){
     if(lastUpdate.state!=='ready')return;
-    const busy=typeof activeTransfer!=='undefined'&&activeTransfer;
-    if(busy&&!confirm('Há um download em andamento. Reiniciar agora para atualizar? O download continua de onde parou quando o Lume abrir.'))return;
-    try{const r=await window.desktop.updateInstall();if(r&&r.ok===false)toast(r.message)}catch(error){toast(clean(error))}
+    const busy=!q('#downloadIndicator').hidden;
+    if(busy&&!await window.lumeDialogo.confirmar('Reiniciar agora para atualizar?\nHá um download em andamento. Ele continua de onde parou quando o Lume abrir.',{ok:'Reiniciar'}))return;
+    try{const r=await window.desktop.updateInstall();if(r&&r.ok===false)toast(r.message,true)}catch(error){toast(clean(error),true)}
   }
   pill.addEventListener('click',installUpdate);
   q('#updateInstallNow').addEventListener('click',installUpdate);
@@ -411,20 +381,23 @@
   let bigPicture=false,idleTimer=0;
   function renderBp(){
     document.body.classList.toggle('big-picture',bigPicture);
-    q('#bigPictureBtn em').textContent=bigPicture?'Sair do Big Picture':'Big Picture';
+    q('#bigPictureBtn em').textContent=bigPicture?'Sair do Big Picture':'Big Picture';nav()?.ajeitaTopo();window.lumeAjustes?.pinta();
     q('#bpToggle').textContent=bigPicture?'Sair do Big Picture':'Entrar no Big Picture';
   }
   async function setBigPicture(on){
     on=Boolean(on);
     try{const r=await window.desktop.bigPicture?.(on);bigPicture=r?Boolean(r.on):on}catch{bigPicture=on}
     renderBp();
-    if(bigPicture)toast('Big Picture: Options/Start (ou F11) volta para a janela normal.');
     setTimeout(scheduleRail,150);
     return bigPicture;
   }
   const toggleBigPicture=()=>setBigPicture(!bigPicture);
   q('#bigPictureBtn').addEventListener('click',toggleBigPicture);
-  q('#bpToggle').addEventListener('click',toggleBigPicture);
+  q('#bpToggle').addEventListener('click',toggleBigPicture);q('#bpSair').addEventListener('click',toggleBigPicture);
+  const aparelhos=()=>nav().show('aparelhos');q('#bpAparelhos').addEventListener('click',aparelhos);q('#aparelhosConta').addEventListener('click',()=>window.lumeAjustes.abrir('conta','#cloudCode'));
+  const relogio=()=>{q('#relogio').textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};relogio();window.lumeEmulacao.cada(15000,relogio);
+  // bolinha verde: diz em palavras também
+  for(const id of ['#openFtp','#openChiaki','#openBartop'])new MutationObserver(()=>q('.connection-dot',q(id)).setAttribute('aria-label',q(id).classList.contains('configured')?'Conectado':'Desconectado')).observe(q(id),{attributes:true,attributeFilter:['class']});
   q('#bpAlways').checked=localStorage.getItem(BP_ALWAYS)==='sim';
   q('#bpOnPad').checked=localStorage.getItem(BP_PAD)==='sim';
   q('#bpAlways').addEventListener('change',e=>{if(e.target.checked)localStorage.setItem(BP_ALWAYS,'sim');else localStorage.removeItem(BP_ALWAYS)});
@@ -434,7 +407,7 @@
   window.addEventListener('mousemove',()=>{document.body.classList.remove('cursor-idle');clearTimeout(idleTimer);if(bigPicture)idleTimer=setTimeout(()=>document.body.classList.add('cursor-idle'),2500)},{passive:true});
   if(localStorage.getItem(BP_ALWAYS)==='sim')setTimeout(()=>setBigPicture(true),300);
 
-  window.lumeShell={toggleBigPicture,setBigPicture,get bigPicture(){return bigPicture},search,back,jumpLetter,jumpTo,updateRail,openFavorites:()=>nav().show('favoritos'),get section(){return section},get sort(){return sort},
+  window.lumeShell={toggleBigPicture,setBigPicture,get bigPicture(){return bigPicture},search,back,filtros,aparelhos,jumpLetter,jumpTo,updateRail,get section(){return section},get sort(){return sort},
     setSection(id){setSection(id)},letterOf};
   render();
 })();

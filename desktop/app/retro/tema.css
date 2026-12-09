@@ -1,0 +1,50 @@
+/* Tema do Lume: o ÚNICO lugar com cores, letra, raios e tempos (regras em docs/visual/README.md).
+   Todo o resto (styles.css, retro/player.css e os scripts, por tema.js) usa estes nomes.
+   Fica em retro/ porque a janela do jogo só enxerga esta pasta. Letra: Hind, licença livre (fontes/OFL.txt): Light só em
+   título grande, Regular no texto, Medium em botão e no que está escolhido, SemiBold em texto pequeno sobre imagem. */
+@font-face{font-family:Hind;font-weight:300;font-display:block;src:url(fontes/Hind-Light.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:400;font-display:block;src:url(fontes/Hind-Regular.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:500;font-display:block;src:url(fontes/Hind-Medium.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+@font-face{font-family:Hind;font-weight:600;font-display:block;src:url(fontes/Hind-SemiBold.ttf);ascent-override:96%;descent-override:26%;line-gap-override:0%}
+/* escuro (padrão). .sempre-escuro: o jogo, a tela do PS4 e a do Bartop ficam escuros nos dois temas */
+:root,.sempre-escuro{
+  color-scheme:dark;
+  --carvao:#0f0d0b; --chapa:#1b1815; --chapa2:#2a2520; --linha:#3a332c; --botao:#2a2520;
+  --texto:#f6f0e8; --apoio:#b5aa9d; --brasa:#ff7a1f; --sobre-brasa:#1c0d02; --luz:#ffc48a; --ponto:#ffc48a;
+  --brasa-texto:#ff7a1f; --luz-texto:#ffc48a;      /* as mesmas, quando são cor de letra */
+  --ok:#86cf93; --erro:#ff8578; --sobre-erro:#1c0d02;
+  --bx:#7fb0ff; --bo:#ff6b70; --bq:#f094cf; --bt:#4fd6a5;
+  /* as mesmas cores com transparência */
+  --carvao-92:rgba(15,13,11,.92); --carvao-74:rgba(15,13,11,.74); --carvao-28:rgba(15,13,11,.28); --veu:rgba(15,13,11,.74);
+  --brasa-brilho:rgba(255,122,31,.42); --ok-16:rgba(134,207,147,.16); --erro-16:rgba(255,133,120,.16);
+  --palco:#000;                     /* fundo da tela do PS4, do Bartop e do jogo */
+  --sombra:0 24px 70px rgba(0,0,0,.55);
+  --fundo-luz:.34;--luz-console:#fff3e02e; --simbolo:1;
+}
+/* claro: só troca os valores (tema.js põe a classe no <html> antes do primeiro desenho) */
+.claro{
+  color-scheme:light;
+  --carvao:#f3f1ee; --chapa:#ffffff; --chapa2:#efebe6; --linha:#d8d2ca; --botao:#e9e5df;
+  --texto:#1b1714; --apoio:#655b51; --luz:#d95300; --ponto:#ff7a1f; --brasa-texto:#a84000; --luz-texto:#a84000;
+  --ok:#1a6b2f; --erro:#a3210f; --sobre-erro:#ffffff;
+  --bx:#2c69d6; --bo:#cf333d; --bq:#b23a8b; --bt:#0b8259;
+  --carvao-92:rgba(243,241,238,.94); --carvao-74:rgba(243,241,238,.8); --carvao-28:rgba(243,241,238,.28); --veu:rgba(27,23,20,.5);
+  --brasa-brilho:rgba(255,122,31,.5); --ok-16:rgba(32,122,55,.08); --erro-16:rgba(194,45,32,.08);
+  --sombra:0 24px 70px rgba(60,45,30,.28);
+  --fundo-luz:.16;--luz-console:transparent; --simbolo:1.25;
+}
+:root{
+  /* capas desenhadas pelo Lume quando o jogo não tem foto: fundo, forma, detalhe, letra */
+  --arte-1a:#1f6f78; --arte-1b:#f2b84b; --arte-1c:#f4e9d0;
+  --arte-2a:#7c2f1d; --arte-2b:#f5a742; --arte-2c:#2b1810;
+  --arte-3a:#3c6e47; --arte-3b:#f0e2b6; --arte-3c:#d9513c;
+  --arte-4a:#5b3552; --arte-4b:#f3c56b; --arte-4c:#e8d8c8;
+  --arte-5a:#54612f; --arte-5b:#d7c46a; --arte-5c:#26301a;
+  --arte-letra:#f6f0e8; --tom-padrao:#5a2a10;
+  /* forma */
+  --letra:Hind,"Segoe UI",sans-serif;
+  --r-capa:14px; --r-linha:16px; --r-painel:20px; --r-campo:12px; --r-pilula:999px;
+  --topo-h:72px; --dicas-h:56px; --margem:clamp(20px,3.4vw,64px);
+  /* movimento: só transform e opacity */
+  --t-foco:160ms; --t-capa:260ms; --t-tela:320ms; --sai:cubic-bezier(.2,.8,.2,1);
+}

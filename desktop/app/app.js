@@ -10,7 +10,7 @@ function saveItems(){lumeAcervo.mudou()}
 function escapeHtml(v=''){return String(v).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function stripHtml(v=''){const d=document.createElement('div');d.innerHTML=v;return d.textContent||''}
 function asArray(v){return Array.isArray(v)?v:v?[v]:[]}
-function formatBytes(n){n=Number(n)||0;if(!n)return '—';const u=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),4);return `${(n/1024**i).toFixed(i>1?1:0)} ${u[i]}`}
+function formatBytes(n){n=Number(n)||0;if(!n)return '—';const u=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),4);return `${(n/1024**i).toFixed(i>1?1:0).replace('.',',')} ${u[i]}`}
 function parseIdentifier(value){
   const input=value.trim();
   try{
@@ -38,7 +38,8 @@ function capaDoItem(item){
   if(!window.lumeLoja)return '';                                            // a página ainda está abrindo: sem a chave, pediria à toa
   const k=window.lumeLoja.describe(item).specKey;return k?u+'&k='+encodeURIComponent(k):u;
 }
-function retroCover(title,serial,index){const palettes=[['#ff3cac','#713cff'],['#2cf6ff','#0878ff'],['#ffe156','#ff6b35'],['#50fa7b','#008f7a'],['#ff6ec7','#7b2cff']];const p=palettes[(hashText(title)+index)%palettes.length];const words=title.split(/\s+/);const lines=[];let current='';for(const word of words){if((current+' '+word).trim().length>17&&current){lines.push(current);current=word}else current=(current+' '+word).trim()}if(current)lines.push(current);const shown=lines.slice(0,4);const text=shown.map((line,i)=>'<text x="40" y="'+(260+i*58)+'" fill="white" font-family="Arial, sans-serif" font-size="42" font-weight="900">'+escapeHtml(line)+'</text>').join('');const svg='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="'+p[0]+'"/><stop offset="1" stop-color="'+p[1]+'"/></linearGradient><pattern id="s" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 10L10 0" stroke="white" stroke-opacity=".08"/></pattern></defs><rect width="600" height="750" fill="#07101f"/><circle cx="500" cy="80" r="240" fill="url(#g)" opacity=".55"/><rect width="600" height="750" fill="url(#s)"/><text x="40" y="80" fill="'+p[0]+'" font-family="monospace" font-size="24" font-weight="700">MEU ACERVO // PS4</text>'+text+'<rect x="40" y="650" width="520" height="2" fill="'+p[0]+'"/><text x="40" y="700" fill="#c8d5e8" font-family="monospace" font-size="28">'+escapeHtml(serial||'PLAYSTATION 4')+'</text></svg>';return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg)}
+// Capa desenhada pelo Lume para quem não tem foto (cores em tema.js).
+const retroCover=(title,serial)=>window.lumeTema.capa(title,serial||'');
 function splitPs4Bundle(identifier,metadata,files){
   const groups=new Map();
   for(const file of files){
@@ -71,7 +72,7 @@ let catalogPage=0,previousCatalogView='';
 function render(){
   const items=filteredItems();
   const view=JSON.stringify([state.filter,state.query,...['catalogSourceFilter','catalogPlatform','catalogContent',
-    'catalogTarget','catalogOrder'].map(id=>$('#'+id)?.value),$('#multipartOnly')?.checked]);
+    'catalogTarget'].map(id=>$('#'+id)?.value),$('#multipartOnly')?.checked]);
   if(view!==previousCatalogView){catalogPage=0;previousCatalogView=view}
   const pages=Math.max(1,Math.ceil(items.length/catalogPageSize));
   catalogPage=Math.min(catalogPage,pages-1);
@@ -98,9 +99,16 @@ for(const [id,step] of [['catalogPrevious',-1],['catalogNext',1]]){
   };
 }
 
+// Modo emulação: a grade da Loja sai da tela; pedidos de desenhar esperam a volta.
+window.lumeEmulacao.peca({solta(){el.grid.replaceChildren()},volta(){window.render()}});
 function openImport(){if(!lumeAcervo.podeMudar())return;el.status.textContent='';el.importDialog.showModal();setTimeout(()=>el.input.focus(),50)}
 function closeDialog(dialog){dialog.close()}
-function showToast(message){el.toast.textContent=message;el.toast.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.toast.classList.remove('show'),2600)}
+// Aviso curto. Com erro=true fica vermelho, dura mais e toca o som de erro. Aparece por cima até de janela aberta.
+function showToast(message,erro=false){
+  el.toast.textContent=message;el.toast.classList.toggle('erro',Boolean(erro));window.lumeDialogo.porCima(el.toast);
+  void el.toast.offsetWidth;el.toast.classList.add('show');if(erro)window.lumeSom?.toca('erro');
+  clearTimeout(showToast.t);showToast.t=setTimeout(()=>{el.toast.classList.remove('show');showToast.t=setTimeout(()=>window.lumeDialogo.guarda(el.toast),220)},erro?5000:2600);
+}
 function compactDescription(value){
   const text=stripHtml(value).replace(/\s+/g,' ').trim();
   if(!text)return '';
@@ -124,22 +132,23 @@ function localizedSummary(item){
 
 function importItem(event){event.preventDefault();return importCatalogSource()}
 
-function openDetails(id){const item=state.items.find(i=>i.id===id);if(!item)return;state.selected=id;const files=item.files||[];const primary=files.find(f=>f.source==='original'&&f.size)||files[0];el.details.innerHTML=`<div class="details-backdrop" style="background-image:url('${escapeHtml(capaDoItem(item))}')"></div><button class="dialog-close focusable" data-close-details aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="${escapeHtml(capaDoItem(item))}" alt="Capa de ${escapeHtml(item.title)}"></div><div class="details-copy"><span class="dialog-kicker">${typeLabel(item.type)}</span><h2>${escapeHtml(item.title)}</h2><div class="details-meta"><span>${escapeHtml(item.creator)}</span>${item.date?`<span>·</span><span>${escapeHtml(item.date)}</span>`:''}<span>·</span><span>${files.length} arquivos</span><span>·</span><span>${formatBytes(item.totalSize)}</span></div><p class="details-description">${escapeHtml(item.description)}</p><div class="details-actions"><a class="primary-button focusable" href="${primary?safeDownloadUrl(item.id,primary.name):item.detailsUrl}" ${primary?'download':''}>Baixar${primary?` · ${formatBytes(primary.size)}`:''}</a><a class="ghost-button focusable" href="${escapeHtml(item.detailsUrl)}" target="_blank" rel="noopener">Visualizar original</a><button class="danger-button focusable" data-remove>Remover</button></div><div class="files-title"><h3>Arquivos disponíveis</h3><span class="item-count">${item.formats.slice(0,3).map(escapeHtml).join(' · ')}</span></div><div class="files-list">${files.length?files.slice(0,60).map(f=>`<div class="file-row"><span class="file-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span><span class="file-size">${formatBytes(f.size)}</span><a class="file-download focusable" href="${safeDownloadUrl(item.id,f.name)}" download>Baixar</a></div>`).join(''):'<p class="item-count">Nenhum arquivo público encontrado.</p>'}</div></div></div>`;el.detailsDialog.showModal();$('[data-close-details]',el.details).onclick=()=>closeDialog(el.detailsDialog);$('[data-remove]',el.details).onclick=()=>{if(confirm('Remover “'+item.title+'” da sua lista?\n\nEle sai de todos os aparelhos desta conta. Para trazer de volta: Configurações › Minha lista.')){lumeAcervo.remover([item]);render();closeDialog(el.detailsDialog);showToast('Removido da sua lista.')}}}
+var openDetails;                                     // definida mais abaixo e completada por outros arquivos (window.openDetails)
 
-$$('[data-open-import],#openImport,#heroAdd').forEach(b=>b.addEventListener('click',openImport));el.form.addEventListener('submit',importItem);$('#searchToggle').addEventListener('click',()=>{el.searchBox.classList.toggle('open');if(el.searchBox.classList.contains('open'))el.search.focus()});{let searchTimer=0;el.search.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.query=el.search.value.trim().toLowerCase();render()},90)})}$$('.nav-link[data-filter]').forEach(b=>b.addEventListener('click',()=>{$$('.nav-link').forEach(x=>x.classList.remove('active'));b.classList.add('active');state.filter=b.dataset.filter;render();$('#library').scrollIntoView({behavior:'smooth'})}));$('#learnMore').addEventListener('click',()=>$('#helpDialog').showModal());$('[data-close-help]').addEventListener('click',()=>closeDialog($('#helpDialog')));$('[data-help-add]').addEventListener('click',()=>{closeDialog($('#helpDialog'));openImport()});
-
-document.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||document.querySelector('dialog[open]'))return;const cards=$$('#grid .media-card');const idx=cards.indexOf(document.activeElement);if(idx<0)return;const columns=Math.max(1,Math.round(el.grid.clientWidth/cards[0].clientWidth));const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[e.key];const next=cards[Math.max(0,Math.min(cards.length-1,idx+delta))];if(next){e.preventDefault();next.focus()}});
+el.form.addEventListener('submit',importItem);
+{let searchTimer=0;el.search.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.query=el.search.value.trim().toLowerCase();render()},90)})}
+for(const dialog of document.querySelectorAll('dialog')){
+  dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});          // clique fora fecha
+  for(const button of dialog.querySelectorAll('[data-close]'))button.addEventListener('click',()=>dialog.close());
+}
+// Capas desenhadas por versões antigas (neon) que ficaram guardadas na lista: refaz com a cara de agora.
+for(const item of state.items)if(String(item.cover||'').startsWith('data:image/svg')&&/MEU%20ACERVO|MEU ACERVO/.test(item.cover))item.cover='';
 setupCardDensity();
 render();
 
 // 1.9.0: as atualizações do app ficam em shell.js (aviso no cabeçalho e Configurações › Atualizações).
 // Recursos exclusivos da edição Windows
 const FTP_KEY='meu-acervo-ftp-v1';
-const ftpDialog=$('#ftpDialog'),ftpForm=$('#ftpForm');
 function loadFtp(){try{return JSON.parse(localStorage.getItem(FTP_KEY))||{}}catch{return{}}}
-function getFtpForm(){return{host:$('#ftpHost').value.trim(),port:Number($('#ftpPort').value)||2121,user:$('#ftpUser').value.trim()||'anonymous',password:$('#ftpPassword').value,remotePath:$('#ftpPath').value.trim()||'/data/pkg'}}
-function populateFtp(){const c=loadFtp();$('#ftpHost').value=c.host||'';$('#ftpPort').value=c.port||2121;$('#ftpUser').value=c.user||'anonymous';$('#ftpPassword').value=c.password||'';$('#ftpPath').value=c.remotePath||'/data/pkg';$('#openFtp').classList.toggle('configured',Boolean(c.host))}
-function setFtpStatus(text,ok){const node=$('#ftpStatus');node.textContent=text;node.style.color=ok?'#50fa7b':'#ff9ca5'}
 function fileUrl(item,file){return file.url||safeDownloadUrl(item.archiveId||item.id,file.name)}
 async function downloadDesktop(item,file,options={}){
   if(/^magnet:\?/i.test(String(file?.url||''))){
@@ -150,8 +159,10 @@ async function downloadDesktop(item,file,options={}){
       const consoleId=classification?.platforms?.[0]||'outros';
       // Jogos/PKG usam a pasta escolhida em Configurações; ROMs usam a biblioteca de ROMs.
       const directory=library?.root?library.root.replace(/[\\/]$/,'')+'\\roms\\'+consoleId:(typeof preferredDownloadDirectory==='function'?preferredDownloadDirectory():undefined);
-      await window.desktop.torrentAdd({magnet:file.url,directory,extract,item:{id:item.id,title:item.title,kind:classification?.kind||'game',platform:consoleId}});
-      showToast(classification?.kind==='rom'?'ROM adicionada à fila de torrents e será salva na pasta de ROMs.':extract?'Torrent adicionado à fila; extrai sozinho ao terminar.':'Torrent adicionado à fila.');return
+      const r=await window.desktop.torrentAdd({magnet:file.url,directory,extract});
+      if(r?.id&&typeof torrentItens!=='undefined')torrentItens.set(r.id,{item,directory,refaz:()=>downloadDesktop(item,file,options)});
+      if(typeof renderDesktopQueue==='function')renderDesktopQueue();
+      showToast(classification?.kind==='rom'?'Baixando. A ROM vai para a pasta do console.':extract?'Baixando. Extrai sozinho ao terminar.':'Baixando. Acompanhe em Downloads.');return
     }
     catch(error){showToast(error.message||'Não foi possível iniciar o torrent.',true);return}
   }
@@ -162,13 +173,9 @@ async function sendDesktop(item,file){
   const config=loadFtp();
   if(!config.host){
     if(el.detailsDialog.open)el.detailsDialog.close();
-    if(window.lumeNav){window.lumeNav.show('ftp');showToast('Informe o IP do PS4 e clique em Conectar; depois envie de novo.');return}
-    populateFtp();
-    ftpDialog.showModal();
-    setFtpStatus('Configure o IP antes de enviar.',false);
-    return;
+    window.lumeNav.show('ftp');showToast('Informe o IP do PS4 e clique em Conectar; depois envie de novo.');return;
   }
-  if(!startTransfer('Enviando '+file.name,undefined,{item,file}))return;
+  if(!startTransfer(item.title||file.name,undefined,{item,file,destino:'para o PS4',refazer:()=>sendDesktop(item,file)}))return;
   try{
     const result=await window.desktop.sendToPs4(fileUrl(item,file),file.name,config,undefined,item.serial);
     finishTransfer('Enviado para '+result.remotePath);
@@ -181,21 +188,17 @@ openDetails=function(id){
   const item=state.items.find(function(i){return i.id===itemId});if(!item)return;
   state.selected=itemId;const files=item.files||[];const primary=Number.isInteger(selectedFile)&&files[selectedFile]?files[selectedFile]:(files.find(function(f){return f.source==='original'&&f.size})||files[0]);
   const fileRows=files.length?files.slice(0,60).map(function(f,index){return '<div class="file-row"><span class="file-name" title="'+escapeHtml(f.name)+'">'+escapeHtml(f.name)+'</span><span class="file-size">'+formatBytes(f.size)+'</span><span class="file-actions"><button class="download-mini focusable" data-file="'+index+'">PC</button><button class="send-mini focusable" data-send="'+index+'">PS4</button></span></div>'}).join(''):'<p class="item-count">Nenhum arquivo público encontrado.</p>';
-  el.details.innerHTML='<div class="details-backdrop" style="background-image:url(&quot;'+escapeHtml(capaDoItem(item))+'&quot;)"></div><button class="dialog-close focusable" data-close-details aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+escapeHtml(capaDoItem(item))+'" alt="Capa de '+escapeHtml(item.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+typeLabel(item.type)+'</span><h2>'+escapeHtml(item.title)+'</h2><div class="details-meta"><span>'+escapeHtml(item.creator)+'</span>'+(item.date?'<span>·</span><span>'+escapeHtml(item.date)+'</span>':'')+'<span>·</span><span>'+files.length+' arquivos</span><span>·</span><span>'+formatBytes(item.totalSize)+'</span></div><p class="details-description">'+escapeHtml(localizedSummary(item))+'</p><div class="details-actions">'+(primary?'<button class="pc-button focusable" data-primary-download>Baixar no PC · '+formatBytes(primary.size)+'</button><button class="ps4-button focusable" data-primary-send>Enviar ao PS4</button>':'')+'<button class="ghost-button focusable" data-original>Visualizar original</button><button class="danger-button focusable" data-remove>Remover</button></div><div class="files-title"><h3>Arquivos disponíveis</h3><span class="item-count">'+item.formats.slice(0,3).map(escapeHtml).join(' · ')+'</span></div><div class="files-list">'+fileRows+'</div></div></div>';
+  el.details.innerHTML='<div class="details-backdrop" style="background-image:url(&quot;'+escapeHtml(capaDoItem(item))+'&quot;)"></div><button class="dialog-close focusable" data-close-details aria-label="Fechar">×</button><div class="details-body"><div><img class="details-cover" src="'+escapeHtml(capaDoItem(item))+'" alt="Capa de '+escapeHtml(item.title)+'"></div><div class="details-copy"><span class="dialog-kicker">'+typeLabel(item.type)+'</span><h2>'+escapeHtml(item.title)+'</h2><div class="details-meta"><span>'+escapeHtml(item.creator)+'</span>'+(item.date?'<span>·</span><span>'+escapeHtml(item.date)+'</span>':'')+'<span>·</span><span>'+files.length+' arquivos</span><span>·</span><span>'+formatBytes(item.totalSize)+'</span></div><p class="details-description">'+escapeHtml(localizedSummary(item))+'</p><div class="details-actions">'+(primary?'<button class="pc-button focusable" data-primary-download>Baixar no PC · '+formatBytes(primary.size)+'</button><button class="ps4-button focusable" data-primary-send>Enviar ao PS4</button>':'')+'<button class="ghost-button focusable" data-original'+(item.detailsUrl?'':' hidden')+'>Visualizar original</button><button class="danger-button focusable" data-remove>Remover</button></div><div class="files-title"><h3>Arquivos disponíveis</h3><span class="item-count">'+item.formats.slice(0,3).map(escapeHtml).join(' · ')+'</span></div><div class="files-list">'+fileRows+'</div></div></div>';
   el.detailsDialog.showModal();
   $('[data-close-details]',el.details).onclick=function(){closeDialog(el.detailsDialog)};
   $('[data-original]',el.details).onclick=function(){window.desktop.openExternal(item.detailsUrl)};
   if(primary){$('[data-primary-download]',el.details).onclick=function(){closeDialog(el.detailsDialog);downloadDesktop(item,primary)};$('[data-primary-send]',el.details).onclick=function(){closeDialog(el.detailsDialog);sendDesktop(item,primary)}}
   $$('[data-file]',el.details).forEach(function(button){button.onclick=function(){closeDialog(el.detailsDialog);downloadDesktop(item,files[Number(button.dataset.file)])}});
   $$('[data-send]',el.details).forEach(function(button){button.onclick=function(){closeDialog(el.detailsDialog);sendDesktop(item,files[Number(button.dataset.send)])}});
-  $('[data-remove]',el.details).onclick=function(){if(confirm('Remover “'+item.title+'” da sua lista?\n\nEle sai de todos os aparelhos desta conta. Para trazer de volta: Configurações › Minha lista.')){lumeAcervo.remover([item]);render();closeDialog(el.detailsDialog);showToast('Removido da sua lista.')}};
+  $('[data-remove]',el.details).onclick=async function(){if(await window.lumeDialogo.confirmar('Remover “'+item.title+'” da sua lista?\nEle sai de todos os aparelhos desta conta. Para trazer de volta: Ajustes › Catálogo e capas.',{ok:'Remover',perigo:true})){lumeAcervo.remover([item]);render();closeDialog(el.detailsDialog);showToast('Removido da sua lista.')}};
 };
 
-$('#openFtp').addEventListener('click',function(){populateFtp();setFtpStatus('',true);ftpDialog.showModal()});
-$('#testFtp').addEventListener('click',async function(event){event.preventDefault();setFtpStatus('Conectando ao PS4…',true);try{const result=await window.desktop.testFtp(getFtpForm());setFtpStatus(result.message,true)}catch(error){setFtpStatus(error.message||'Não foi possível conectar.',false)}});
-$('#saveFtp').addEventListener('click',function(event){event.preventDefault();const config=getFtpForm();if(!config.host){setFtpStatus('Informe o IP do PS4.',false);return}localStorage.setItem(FTP_KEY,JSON.stringify(config));populateFtp();ftpDialog.close();showToast('Configuração FTP salva.')});
 $('#exportCatalog').addEventListener('click',async function(){const result=await window.desktop.exportCatalog({version:1,exportedAt:new Date().toISOString(),items:state.items});if(result&&result.ok)showToast('Catálogo exportado.')});
-populateFtp();
 
 document.addEventListener('click',async event=>{
   const link=event.target.closest('a');

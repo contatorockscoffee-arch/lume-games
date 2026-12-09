@@ -46,8 +46,8 @@ const feed=n=>({DATA:Object.fromEntries(Array.from({length:n},(_,i)=>['https://e
   });
   for(const s of [200,403,429,500,404])await caso('capa com resposta '+s+': reabrir o app não repete nenhum pedido',async()=>{
     await publicar(lista(40,6));const c={base:path.join(T,'capa-'+s),api:nv.url,conta:'outra',rede:capa(s)};
-    let p=await abrir(c);await chega(p,'6/40');await dorme(3500);const a=p.rede.filter(u=>/capa\//.test(u));await p.fechar();
-    p=await abrir(c);await chega(p,'6/40');await dorme(3500);const b=p.rede.filter(u=>/capa\//.test(u));await p.fechar();
+    let p=await abrir(c);await chega(p,'6/40');await p.js('window.lumeNav.show("loja")');await dorme(3500);const a=p.rede.filter(u=>/capa\//.test(u));await p.fechar();
+    p=await abrir(c);await chega(p,'6/40');await p.js('window.lumeNav.show("loja")');await dorme(3500);const b=p.rede.filter(u=>/capa\//.test(u));await p.fechar();
     assert.ok(a.length>0,'a primeira abertura pediu');assert.strictEqual(new Set(a).size,a.length);
     if(s===429)assert.ok(a.length<=8,'o site pediu para esperar e '+a.length+' capas foram pedidas');assert.deepStrictEqual(b,[]);
   });
@@ -106,9 +106,9 @@ const feed=n=>({DATA:Object.fromEntries(Array.from({length:n},(_,i)=>['https://e
   await caso('janelas "Histórico" e "Fontes de capa" abrem (o Electron não tem prompt) e o link da foto do card é aceito',async()=>{
     await a.js('window.prompt=()=>{throw new Error("prompt() is not supported.")};document.getElementById("admFontesCapa").click()');
     assert.strictEqual(await a.js('const d=[...document.querySelectorAll("dialog[open]")].at(-1);const t=d?.querySelector("textarea");if(!t)return 0;t.value="https://example.com/c/{codigo}.jpg";d.querySelector(".primary-button").click();await new Promise(r=>setTimeout(r,100));return JSON.parse(localStorage.getItem("lume-admin-fontes-capa")).length'),1);
-    await a.js('document.getElementById("admHistorico").click()');assert.ok(await a.ate('[...document.querySelectorAll("dialog[open] .adm-janela button")].some(b=>/^Versão \\d+/.test(b.textContent))',5000));
+    await a.js('document.getElementById("admHistorico").click()');assert.ok(await a.ate('[...document.querySelectorAll("dialog[open] .lista-escolha button")].some(b=>/^Versão \\d+/.test(b.textContent))',5000));
   });
-  await caso('nenhum erro de programa nas duas telas',async()=>{for(const p of [a,b])assert.deepStrictEqual(await p.js('return __err'),[])});
+  await caso('nenhum erro de programa nas duas telas',async()=>{for(const p of [a,b])assert.strictEqual((await p.js('return __err')).join(' | '),'')});
   await a.fechar();await b?.fechar();
 
   // ---------------------------------------------------------------- migração
@@ -140,7 +140,7 @@ const feed=n=>({DATA:Object.fromEntries(Array.from({length:n},(_,i)=>['https://e
     await Q.js('const i=state.items.find(i=>/^Antigo/.test(i.title));await lumeAcervo.remover([i])');assert.strictEqual(await Q.js('return '+antigos),2000,'quem só recebe não remove');
     assert.match(await Q.js('return document.getElementById("minhaLista").textContent'),/A lista é da conta outra@teste.invalid: só ela muda/);
     const t=await P.js('await lumeMinhaLista.enviar();return document.getElementById("minhaLista").textContent');assert.match(t,/Conta outra@teste.invalid.*Conta ligada@teste.invalid.*ligadaEm dia/);
-    await abre(Q);await Q.js('window.confirm=()=>true');await clica(Q,'Desligar e voltar à minha lista');await Q.ate('typeof state==="object"&&!lumeAcervo.principal&&'+antigos+'===0');
+    await abre(Q);await clica(Q,'Desligar e voltar à minha lista');await Q.ate('typeof state==="object"&&!lumeAcervo.principal&&'+antigos+'===0');
     assert.strictEqual(await P.js('return '+antigos),2000);assert.deepStrictEqual([await P.js('return __err'),await Q.js('return __err')],[[],[]]);
     await P.fechar();await Q.fechar();
   });

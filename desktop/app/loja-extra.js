@@ -195,7 +195,7 @@
     else paintSettings();
   });
   let lastStatsAt=0;
-  setInterval(()=>{if(document.getElementById('settingsDialog')?.open)paintSettings()},15000);          // o "volta em N min" anda sozinho
+  window.lumeEmulacao?.cada(15000,()=>{if(window.lumeNav?.current==='configuracoes')paintSettings()});          // o "volta em N min" anda sozinho
 
   // ---------------------------------------------------------------- painel do jogo
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -293,8 +293,8 @@
     schedule(6000);
     // quando a lista da Loja muda (catálogo carregado/atualizado), confere de novo
     let lastCount=items().length;
-    setInterval(()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}},5000);
+    window.lumeEmulacao?.cada(5000,()=>{const n=items().length;if(n!==lastCount){lastCount=n;reloadPack();schedule(4000)}});
   })();
-  document.getElementById('settingsDialog')?.addEventListener('focusin',()=>{mountSettings();paintSettings()});
+  window.lumeNav?.onChange(view=>{if(view==='configuracoes'){mountSettings();paintSettings()}});
   window.lumeLoja={pronto:pacoteEmDia,temCapa:item=>{const d=describe(item);return packMap.has(d.specKey)||!isMissing(item)},ficha,describe,cleanName,fillCovers,reloadPack,ownerChanged(){reloadPack();loadInfo().then(paintSettings);schedule(2500)},get packState(){return packState},get packMap(){return packMap},get doPacote(){return doPacote.size},get info(){return infoMap},infoList,fillInfo,reloadInfo:async()=>{await loadInfo();paintSettings()}};
 })();

@@ -92,6 +92,7 @@ jobs:
           node test/test-acervo.js
           node test/test-conta-catalogo.js
           node test/test-minha-lista.js
+          node test/test-defeitos-tela.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

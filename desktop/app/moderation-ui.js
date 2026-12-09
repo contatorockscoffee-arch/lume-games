@@ -90,10 +90,11 @@
   // ---------------------------------------------------------------- painel do moderador
   const mdlg=q('#modDialog');let tab='reports';
   async function refreshModCount(){
-    clearTimeout(modTimer);if(!account.admin)return;
+    clearTimeout(modTimer);if(!account.admin||window.lumeEmulacao.ativo)return;
     try{const r=await api('mod-reports');const b=q('#modBadge');b.hidden=!r.open;b.textContent=String(r.open);q('#modOpenCount').textContent=r.open?'('+r.open+')':''}catch{}
     modTimer=setTimeout(refreshModCount,60000);
   }
+  window.lumeEmulacao.peca({solta(){clearTimeout(modTimer)},volta(){refreshModCount()}});
   function statusTags(u){
     if(!u)return '';
     return [u.banned?'<span class="mod-state ban">banida</span>':'',u.muted?'<span class="mod-state mute">silenciada até '+esc(when(u.muted))+'</span>':'',u.hidden?'<span class="mod-state hide">fora da lista</span>':'',
@@ -143,20 +144,20 @@
   async function act(fn,ok){
     try{await fn();q('#modStatus').textContent=ok;say(ok);await reload();community()?.loadRoom?.(true);community()?.loadUsers?.()}catch(error){q('#modStatus').textContent=clean(error);say(clean(error),true)}
   }
-  mdlg.addEventListener('click',e=>{
+  mdlg.addEventListener('click',async e=>{
     const del=e.target.closest('[data-mod-del]');if(del){act(()=>api('mod-delete-message',{report:del.dataset.modDel}),'Mensagem apagada.');return}
     const res=e.target.closest('[data-mod-resolve]');if(res){act(()=>api('mod-report',{id:res.dataset.modResolve,status:res.dataset.status}),res.dataset.status==='resolvida'?'Denúncia resolvida.':'Denúncia reaberta.');return}
     const un=e.target.closest('[data-mod-unlist]');if(un){const hide=!un.dataset.hidden;act(()=>api('mod-unlist',{user:un.dataset.modUnlist,hidden:hide}),hide?'Perfil tirado da lista.':'Perfil de volta na lista.');return}
     const ban=e.target.closest('[data-mod-ban]');if(ban){
       const banning=!ban.dataset.banned;let reason='';
-      if(banning){reason=prompt('Motivo do banimento (a pessoa vai ver):','Desrespeito às regras da Comunidade');if(reason===null)return}
+      if(banning){reason=await window.lumeDialogo.perguntar('Motivo do banimento\nA pessoa vai ver.',{valor:'Desrespeito às regras da Comunidade',ok:'Banir'});if(reason===null)return}
       act(()=>api('mod-ban',{user:ban.dataset.modBan,banned:banning,reason}),banning?'Conta banida da Comunidade.':'Conta desbanida.');return;
     }
   });
-  mdlg.addEventListener('change',e=>{
+  mdlg.addEventListener('change',async e=>{
     const mu=e.target.closest('[data-mod-mute]');if(!mu||mu.value==='')return;
     const minutes=Number(mu.value);let reason='';
-    if(minutes){reason=prompt('Motivo (a pessoa vai ver):','Desrespeito às regras');if(reason===null){mu.value='';return}}
+    if(minutes){reason=await window.lumeDialogo.perguntar('Motivo do silêncio\nA pessoa vai ver.',{valor:'Desrespeito às regras',ok:'Silenciar'});if(reason===null){mu.value='';return}}
     act(()=>api('mod-mute',{user:mu.dataset.modMute,minutes,reason}),minutes?'Pessoa silenciada.':'Silêncio retirado.');
   });
   q('#profileCopyId')?.addEventListener('click',()=>{const id=q('#profileAccountId').textContent;if(id&&id!=='—'){navigator.clipboard.writeText(id).then(()=>say('ID da conta copiado.'),()=>say('Não foi possível copiar.',true))}});

@@ -25,7 +25,7 @@
     box.innerHTML=connected?avatar(profile.avatar,34):'<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
     const chip=q('#accountChip');
     chip.title=connected?(profile.nickname?'Seu perfil: '+profile.nickname:'Seu perfil'):'Entrar na conta Lume';
-    chip.style.setProperty('--ring',profile.color||'#63e6ff');
+    chip.style.setProperty('--ring',profile.color||'var(--luz)');
   }
   async function refreshProfile(){
     if(!connected)return;
@@ -42,13 +42,13 @@
   let draft={};
   function paintDraft(){
     q('#profilePreview').innerHTML=avatar(draft.avatar,92);
-    q('#profilePreview').style.setProperty('--ring',draft.color||'#63e6ff');
+    q('#profilePreview').style.setProperty('--ring',draft.color||'var(--luz)');
     for(const b of qa('#avatarGallery [data-avatar]')){const on=b.dataset.avatar===(draft.avatar||'lume-controle');b.classList.toggle('on',on);b.setAttribute('aria-checked',String(on))}
     for(const b of qa('#profileColors [data-color]')){const on=b.dataset.color===(draft.color||COLORS[0]);b.classList.toggle('on',on);b.setAttribute('aria-checked',String(on))}
     q('#profileBioCount').textContent=(q('#profileBio').value.length)+'/160';
   }
   async function openProfile(){
-    if(!connected){q('#accountOpenInvite')?.click();return}
+    if(!connected)return;
     q('#avatarGallery').innerHTML=window.lumeAvatars.list.map(a=>'<button type="button" class="avatar-pick focusable" role="radio" data-avatar="'+a.id+'" title="'+esc(a.name)+'" aria-label="'+esc(a.name)+'">'+avatar(a.id,54)+'</button>').join('');
     q('#profileColors').innerHTML=COLORS.map(c=>'<button type="button" class="color-pick focusable" role="radio" data-color="'+c+'" style="--c:'+c+'" aria-label="Cor '+c+'"></button>').join('');
     q('#profileFavorite').innerHTML=CONSOLES.map(c=>'<option value="'+esc(c)+'">'+(c||'—')+'</option>').join('');
@@ -95,7 +95,7 @@
   let users=[],convs=[],chatWith=null,thread=[],pollTimer=0,badgeTimer=0,roomsTimer=0;
   function setBadge(n){for(const id of ['#communityBadge','#communityUnread']){const b=q(id);if(b){b.hidden=!n;b.textContent=n>99?'99+':String(n)}}}
   async function pollBadge(){
-    clearTimeout(badgeTimer);if(!connected)return;
+    clearTimeout(badgeTimer);if(!connected||window.lumeEmulacao.ativo)return;
     try{const r=await api('conversations');convs=r.conversations||[];setBadge(r.unread||0);if(onPage)renderConvs()}catch{}
     badgeTimer=setTimeout(pollBadge,onPage?8000:60000);
   }
@@ -120,7 +120,7 @@
     const reacts=m.reactions.map(r=>'<button type="button" class="react-chip'+(r.mine?' mine':'')+'" data-react="'+esc(r.emoji)+'" data-msg="'+esc(m.id)+'">'+r.emoji+' <b>'+r.count+'</b></button>').join('');
     return '<div class="room-msg'+(grouped?' grouped':'')+(m.mine?' mine':'')+'" data-id="'+esc(m.id)+'">'+
       (grouped?'<span class="room-msg-gap"></span>':'<span class="avatar-round" data-user="'+esc(m.author.id)+'" title="Conversar no privado">'+avatar(m.author.avatar,36)+'</span>')+
-      '<div class="room-msg-body">'+(grouped?'':'<div class="room-msg-head"><strong style="color:'+esc(m.author.color||'#63e6ff')+'" data-user="'+esc(m.author.id)+'">'+esc(m.author.nickname)+'</strong>'+(m.author.admin?'<span class="mod-tag" title="Moderação do Lume">MOD</span>':'')+'<small>'+when(m.at)+'</small></div>')+
+      '<div class="room-msg-body">'+(grouped?'':'<div class="room-msg-head"><strong class="nome-cor" style="--cor:'+esc(m.author.color||'var(--luz)')+'" data-user="'+esc(m.author.id)+'">'+esc(m.author.nickname)+'</strong>'+(m.author.admin?'<span class="mod-tag" title="Moderação do Lume">MOD</span>':'')+'<small>'+when(m.at)+'</small></div>')+
       '<p>'+esc(m.text).replace(/\n/g,'<br>')+'</p>'+(reacts?'<div class="react-row">'+reacts+'</div>':'')+'</div>'+
       '<div class="room-msg-tools"><button type="button" class="ghost-button" data-react-open="'+esc(m.id)+'" title="Reagir">☺+</button>'+(m.mine?'':'<button type="button" class="ghost-button" data-report-room="'+esc(m.id)+'" title="Denunciar">⚑</button>')+(m.mine||rooms.find(r=>r.id===room)?.mine||account.admin?'<button type="button" class="ghost-button" data-del="'+esc(m.id)+'" title="Apagar">🗑</button>':'')+'</div></div>';
   }
@@ -133,7 +133,7 @@
     q('#roomHereCount').textContent=roomHere.length?'('+roomHere.length+')':'';
     q('#roomHere').innerHTML=roomHere.length?roomHere.map(personRow).join(''):'<p class="item-count">Só você por aqui agora.</p>';
   }
-  function personRow(u){return '<button type="button" class="person focusable" data-user="'+esc(u.id)+'" title="'+esc((u.bio||'')+(u.bio?' · ':'')+'Conversar no privado')+'"><span class="avatar-round">'+avatar(u.avatar,32)+(u.online?'<i class="online-dot"></i>':'')+'</span><span class="person-text"><strong style="color:'+esc(u.color||'#e9f2ff')+'">'+esc(u.nickname)+(u.admin?' <span class="mod-tag">MOD</span>':'')+'</strong><small>'+esc(u.favorite||seen(u))+'</small></span></button>'}
+  function personRow(u){return '<button type="button" class="person focusable" data-bloco data-esquerda data-user="'+esc(u.id)+'" title="'+esc((u.bio||'')+(u.bio?' · ':'')+'Conversar no privado')+'"><span class="avatar-round">'+avatar(u.avatar,32)+(u.online?'<i class="online-dot"></i>':'')+'</span><span class="person-text"><strong class="nome-cor" style="--cor:'+esc(u.color||'var(--texto)')+'">'+esc(u.nickname)+(u.admin?' <span class="mod-tag">MOD</span>':'')+'</strong><small>'+esc(u.favorite||seen(u))+'</small></span></button>'}
   async function loadRoom(full){
     const id=room;
     try{
@@ -169,7 +169,7 @@
   }
   // ----- privado
   function renderConvs(){
-    q('#communityConvList').innerHTML=convs.length?convs.map(c=>'<button type="button" class="conv-item focusable'+(chatWith?.id===c.user.id?' on':'')+'" data-user="'+esc(c.user.id)+'"><span class="avatar-round">'+avatar(c.user.avatar,36)+(c.user.online?'<i class="online-dot"></i>':'')+'</span>'+
+    q('#communityConvList').innerHTML=convs.length?convs.map(c=>'<button type="button" class="conv-item focusable'+(chatWith?.id===c.user.id?' on':'')+'" data-bloco data-esquerda data-user="'+esc(c.user.id)+'"><span class="avatar-round">'+avatar(c.user.avatar,36)+(c.user.online?'<i class="online-dot"></i>':'')+'</span>'+
       '<span class="conv-text"><strong>'+esc(c.user.nickname)+'</strong><small>'+(c.mine?'Você: ':'')+esc(c.lastText)+'</small></span><span class="conv-side"><small>'+when(c.lastAt)+'</small>'+(c.unread?'<b class="nav-badge">'+c.unread+'</b>':'')+'</span></button>').join('')
       :'<p class="item-count">Nenhuma conversa privada ainda.</p>';
   }
@@ -183,7 +183,7 @@
     const u=users.find(x=>x.id===userId)||roomHere.find(x=>x.id===userId)||convs.find(c=>c.user.id===userId)?.user||roomMsgs.find(m=>m.author.id===userId)?.author;if(!u)return;
     chatWith=u;thread=[];q('#chatMessages').dataset.first='1';
     q('#chatPanel').hidden=false;q('#roomPanel').hidden=true;
-    q('#chatAvatar').innerHTML=avatar(u.avatar,44);q('#chatAvatar').style.setProperty('--ring',u.color||'#63e6ff');
+    q('#chatAvatar').innerHTML=avatar(u.avatar,44);q('#chatAvatar').style.setProperty('--ring',u.color||'var(--luz)');
     q('#chatName').textContent=u.nickname;q('#chatMeta').textContent=[u.favorite,seen(u)].filter(Boolean).join(' · ')||'conversa privada';
     renderThread();renderConvs();renderRooms();
     await loadThread(true);q('#chatInput').focus({preventScroll:true});
@@ -236,11 +236,11 @@ const profileSelfId=()=>meId;
   q('#chatBack').addEventListener('click',()=>closeChat());
   q('#chatBlock').addEventListener('click',async()=>{
     if(!chatWith)return;const blocking=!q('#chatBlock').dataset.blocked;
-    if(blocking&&!confirm('Bloquear '+chatWith.nickname+'? Vocês não vão mais trocar mensagens e as mensagens dele(a) somem das salas para você.'))return;
+    if(blocking&&!await window.lumeDialogo.confirmar('Bloquear '+chatWith.nickname+'?\nVocês não vão mais trocar mensagens e as mensagens dele(a) somem das salas para você.',{ok:'Bloquear',perigo:true}))return;
     try{await api('block',{id:chatWith.id,blocked:blocking});say(blocking?'Pessoa bloqueada.':'Pessoa desbloqueada.');await loadThread(true);loadUsers()}catch(error){say(clean(error),true)}
   });
   q('#roomDelete').addEventListener('click',async()=>{
-    const r=rooms.find(x=>x.id===room);if(!r?.mine||!confirm('Apagar a sala #'+r.name+' com todas as mensagens?'))return;
+    const r=rooms.find(x=>x.id===room);if(!r?.mine||!await window.lumeDialogo.confirmar('Apagar a sala #'+r.name+'?\nTodas as mensagens dela somem.',{ok:'Apagar',perigo:true}))return;
     try{await api('room-delete',{room});say('Sala apagada.');room='geral';await loadRooms();openRoom('geral')}catch(error){say(clean(error),true)}
   });
   q('#roomCreateOpen').addEventListener('click',()=>{q('#roomCreateForm').hidden=false;q('#roomCreateName').focus()});
@@ -251,11 +251,11 @@ const profileSelfId=()=>meId;
     catch(error){say(clean(error),true)}
   });
   for(const id of ['#roomCreateName','#roomCreateTopic'])q(id).addEventListener('keydown',e=>e.stopPropagation());
-  q('#communityPage').addEventListener('click',e=>{
+  q('#communityPage').addEventListener('click',async e=>{
     const emo=e.target.closest('[data-emoji-for]');if(emo){openPicker(emo,{input:emo.dataset.emojiFor});return}
     const ro=e.target.closest('[data-react-open]');if(ro){openPicker(ro,{react:ro.dataset.reactOpen});return}
     const rc=e.target.closest('[data-react]');if(rc){react(rc.dataset.msg,rc.dataset.react);return}
-    const del=e.target.closest('[data-del]');if(del){if(confirm('Apagar esta mensagem?'))api('room-delete-message',{room,id:del.dataset.del}).then(()=>{roomMsgs=roomMsgs.filter(m=>m.id!==del.dataset.del);renderRoom()}).catch(error=>say(clean(error),true));return}
+    const del=e.target.closest('[data-del]');if(del){if(await window.lumeDialogo.confirmar('Apagar esta mensagem?',{ok:'Apagar',perigo:true}))api('room-delete-message',{room,id:del.dataset.del}).then(()=>{roomMsgs=roomMsgs.filter(m=>m.id!==del.dataset.del);renderRoom()}).catch(error=>say(clean(error),true));return}
     const rm=e.target.closest('[data-room]');if(rm){openRoom(rm.dataset.room);return}
     const u=e.target.closest('[data-user]');if(u){openChat(u.dataset.user);return}
     if(e.target.closest('[data-open-profile]'))openProfile();
@@ -271,6 +271,12 @@ const profileSelfId=()=>meId;
       await loadRooms();openRoom(room);roomsTick();pollBadge();tick();
     }else{clearTimeout(pollTimer);clearTimeout(roomsTimer);picker.hidden=true}
   }
+  // Modo emulação: a Comunidade sai da memória e, na volta, abre na mesma sala ou conversa.
+  let voltarPara='',abrindo=Promise.resolve();
+  window.lumeEmulacao.peca({
+    solta(){voltarPara=chatWith?.id||'';clearTimeout(badgeTimer);chatWith=null;roomMsgs=[];roomHere=[];users=[];thread=[];for(const id of ['#roomMessages','#chatMessages','#roomHere'])q(id)?.replaceChildren()},
+    volta(){pollBadge()}
+  });
   function back(){if(!picker.hidden){picker.hidden=true;return true}if(chatWith){closeChat();return true}return false}
 
   // ---------------------------------------------------------------- ligações
@@ -283,6 +289,6 @@ const profileSelfId=()=>meId;
   const hints=q('#bpHints');if(hints&&window.ResizeObserver)new ResizeObserver(()=>document.body.style.setProperty('--bp-hints-h',(hints.offsetHeight||0)+'px')).observe(hints);
   renderHeader();
   window.lumeProfile={open:openProfile,refresh:refreshProfile,get profile(){return profile},get account(){return account},get connected(){return connected}};
-  window.lumeCommunity={visible,back,openChat,closeChat,openRoom,loadUsers,loadRooms,pollBadge,loadThread,loadRoom,get rooms(){return rooms},get room(){return room},get roomMessages(){return roomMsgs},get here(){return roomHere},
+  window.lumeCommunity={visible:on=>abrindo=visible(on),async pronta(){await abrindo;if(voltarPara){await loadUsers();await openChat(voltarPara)}voltarPara=''},back,openChat,closeChat,openRoom,loadUsers,loadRooms,pollBadge,loadThread,loadRoom,get rooms(){return rooms},get room(){return room},get roomMessages(){return roomMsgs},get here(){return roomHere},
     get users(){return users},get conversations(){return convs},get thread(){return thread},get chatWith(){return chatWith}};
 })();

@@ -33,17 +33,16 @@
   }
   function retroRecord(game){
     const name=game.consoleName||game.consoleLabel||game.console||'Console';
-    const cover=typeof retroCover==='function'?retroCover(game.title,game.consoleLabel||game.console,0):'';
-    return {key:'retro:'+game.id,kind:'retro',id:game.id,title:game.title,cover,
+    return {key:'retro:'+game.id,kind:'retro',id:game.id,title:game.title,cover:'',
       subtitle:[name,game.year,typeof formatBytes==='function'?formatBytes(game.size):''].filter(Boolean).join(' · '),group:'ROMs · '+name};
   }
   function homebrewRecord(d){
     const id=d.entry.id||d.entry.copy.path;
-    return {key:'homebrew:'+id,kind:'homebrew',id,title:d.entry.title,cover:typeof retroCover==='function'?retroCover(d.entry.title,d.entry.serial||'HOMEBREW',0):'',
+    return {key:'homebrew:'+id,kind:'homebrew',id,title:d.entry.title,cover:'',
       subtitle:['Homebrew',d.entry.serial].filter(Boolean).join(' · '),group:'PC · Homebrew'};
   }
   function isFavorite(key){return records.has(key)}
-  function updateCount(){const node=q('#favoriteCount');if(node)node.textContent=String(records.size)}
+  function updateCount(){const node=q('#favoriteCount');if(node){node.textContent=String(records.size);node.hidden=!records.size}}
   function markFor(key){return records.get(key)?.title||'favorito'}
   function updateMarks(key){
     document.querySelectorAll('[data-favorite-key="'+CSS.escape(key)+'"]').forEach(node=>{
@@ -54,13 +53,14 @@
   function toggle(record){
     if(records.has(record.key))records.delete(record.key);else records.set(record.key,record);
     save();const m=naConta(record.key,records.get(record.key));if(m)lumeAcervo.mudar([m]);
-    updateCount();updateMarks(record.key);decorate();
+    updateCount();updateMarks(record.key);window.lumeJogos?.pintaFavoritos();document.dispatchEvent(new CustomEvent('lume-favoritos'));
     if(!q('#favoritesPage')?.hidden)render();
   }
   function addMark(card,record){
     if(card.querySelector('.favorite-toggle'))return;
     const mark=document.createElement('span');mark.className='favorite-toggle';mark.dataset.favoriteKey=record.key;
-    mark.setAttribute('role','button');mark.setAttribute('tabindex','0');mark.setAttribute('aria-label','Favorito');
+    mark.setAttribute('role','button');mark.setAttribute('tabindex','-1');   // no controle e no teclado: Opções (triângulo)
+    mark.setAttribute('aria-label','Favorito');
     mark.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();toggle(record)});
     mark.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();toggle(record)}});
     card.append(mark);updateMarks(record.key);
@@ -69,32 +69,46 @@
   let byIdList=null,byId=new Map(),decorateQueued=false;
   function itemById(id){if(byIdList!==state.items||byId.size!==state.items.length){byIdList=state.items;byId=new Map(state.items.map(i=>[i.id,i]))}return byId.get(id)}
   function scheduleDecorate(){if(decorateQueued)return;decorateQueued=true;requestAnimationFrame(()=>{decorateQueued=false;decorate()})}
+  let romLista=null,romPorId=new Map();
+  function romById(id){const l=window.lumeRetroUi?.library?.games||[];if(l!==romLista){romLista=l;romPorId=new Map(l.map(g=>[g.id,g]))}return romPorId.get(id)}
+  const baixadoPorId=id=>window.lumeRetroUi?.downloaded?.find(d=>(d.entry.id||d.entry.copy.path)===id);
+  // Favorito que corresponde a um cartão de qualquer grade (Loja, ROMs, baixados, Favoritos).
+  function recordOf(card){
+    if(card.dataset.favorito)return records.get(card.dataset.favorito)||null;
+    if(card.dataset.retroId){const g=romById(card.dataset.retroId);return g?retroRecord(g):null}
+    if(card.dataset.hbId){const d=baixadoPorId(card.dataset.hbId);return d?homebrewRecord(d):null}
+    const item=itemById(card.dataset.id);return item?catalogRecord(item):null;
+  }
   function decorate(){
     for(const card of document.querySelectorAll('#grid .media-card:not(:has(> .favorite-toggle))')){
       const item=itemById(card.dataset.id);if(item)addMark(card,catalogRecord(item));
     }
-    const retro=window.lumeRetroUi?.library;
-    for(const card of document.querySelectorAll('#retroGrid .retro-card')){
-      const game=retro?.games?.find(candidate=>candidate.id===card.dataset.retroId);if(game)addMark(card,retroRecord(game));
-    }
-    for(const card of document.querySelectorAll('#contentGrid .retro-card')){
-      const game=retro?.games?.find(candidate=>candidate.id===card.dataset.retroId);if(game)addMark(card,retroRecord(game));
-    }
-    for(const card of document.querySelectorAll('#contentGrid .hb-card')){
-      const key=card.dataset.hbId;const item=window.lumeRetroUi?.downloaded?.find(entry=>(entry.entry.id||entry.entry.copy.path)===key);if(item)addMark(card,homebrewRecord(item));
-    }
+    for(const card of document.querySelectorAll(':is(#retroGrid,#contentGrid) .media-card:not(:has(> .favorite-toggle))')){const r=recordOf(card);if(r)addMark(card,r)}
     updateCount();
   }
+  // A capa é sempre a de agora; a guardada só vale se o item saiu do catálogo (as antigas, desenhadas pelo Lume, são refeitas).
+  function coverOf(record){
+    const desenhada=window.lumeTema.capa(record.title,record.kind==='retro'?record.group.replace(/^ROMs · /,''):'');
+    if(record.kind==='retro'){const g=romById(record.id);return g?window.lumeRetroUi.capaDe(g):desenhada}
+    if(record.kind==='homebrew'){const d=baixadoPorId(record.id);return d?window.lumeRetroUi.capaBaixado(d):desenhada}
+    const item=itemById(record.id),capa=item?.cover||record.cover;
+    return !capa||capa.startsWith('data:')?desenhada:item?.cover?capaDoItem(item):capaLocal(capa);
+  }
   function favoriteCard(record){
-    const card=document.createElement('article');card.className='media-card favorite-card';
-    card.innerHTML='<img class="card-cover" src="'+esc(record.kind==='catalog'&&itemById(record.id)?.cover?capaDoItem(itemById(record.id)):capaLocal(record.cover))+'" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">'+esc(record.group)+'</span><span class="card-info"><h3>'+esc(record.title)+'</h3><p>'+esc(record.subtitle)+'</p></span>';
-    card.addEventListener('click',()=>{
-      if(record.kind==='catalog')window.openDetails?.(record.id);
-      else if(record.kind==='retro')window.lumeRetroUi?.openDetails(record.id);
-      else window.lumeRetroUi?.openHomebrew(record.id);
-    });
-    if(record.kind==='catalog')ensureCover(q('.card-cover',card),itemById(record.id)||record);
+    const card=document.createElement('button');card.type='button';card.className='media-card favorite-card focusable';card.dataset.favorito=record.key;card.setAttribute('aria-label','Abrir '+record.title);
+    card.innerHTML='<img class="card-cover" alt="" loading="lazy" decoding="async"><span class="card-info"><h3>'+esc(record.title)+'</h3><p>'+esc(record.subtitle)+'</p></span>';
+    const img=card.firstElementChild,item=record.kind==='catalog'?itemById(record.id):null;
+    if(record.kind==='retro'&&romById(record.id)){img.dataset.coverFor=record.id;window.lumeRetroUi.pedeCapa(record.id)}
+    img.src=coverOf(record);
+    if(item&&typeof ensureCover==='function')ensureCover(img,item);      // mesma escolha de capa da Loja (pacote, guardada, desenhada)
+    else img.addEventListener('error',()=>{img.src=window.lumeTema.capa(record.title,'')},{once:true});
+    card.addEventListener('click',()=>abrir(record));
     addMark(card,record);return card;
+  }
+  function abrir(record){
+    if(record.kind==='catalog'){if(itemById(record.id))window.openDetails?.(record.id);else showToast('Este jogo não está mais na Loja.',true)}
+    else if(record.kind==='retro'){if(romById(record.id))window.lumeRetroUi?.openDetails(record.id);else showToast('O arquivo deste jogo não foi encontrado. Ligue o HD e atualize a biblioteca.',true)}
+    else if(baixadoPorId(record.id))window.lumeRetroUi?.openHomebrew(record.id);else showToast('O arquivo deste jogo não está mais no PC.',true);
   }
   function render(){
     const groups=q('#favoritesGroups'),empty=q('#favoritesEmpty'),total=q('#favoritesTotal');if(!groups)return;
@@ -114,6 +128,7 @@
   for(const selector of ['#grid','#retroGrid','#contentGrid']){
     const node=q(selector);if(node)new MutationObserver(scheduleDecorate).observe(node,{childList:true});
   }
-  window.lumeFavorites={receber,render,decorate,isFavorite,toggle,records};
+  window.lumeEmulacao.peca({solta(){q('#favoritesGroups')?.replaceChildren()}});       // nav.js desenha de novo ao abrir Favoritos
+  window.lumeFavorites={receber,render,decorate,isFavorite,toggle,records,recordOf,retroRecord,homebrewRecord,abrir};
   updateCount();queueMicrotask(decorate);
 })();

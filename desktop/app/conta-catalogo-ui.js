@@ -16,6 +16,7 @@
   const num=n=>Number(n||0).toLocaleString('pt-BR'),um=(n,s,p)=>num(n)+' '+(n===1?s:p);
   const quando=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
   const cria=(tag,cls,texto)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(texto!==undefined)n.textContent=texto;return n};
+  const dobra=t=>{const s=cria('summary','focusable',t);s.dataset.esquerda='';return s};
   const botao=(texto,fn,cls='ghost-button')=>{const b=cria('button',cls+' focusable',texto);b.type='button';b.onclick=fn;return b};
 
   // ---------------------------------------------------------------- mudanças que chegaram dos outros aparelhos
@@ -57,14 +58,14 @@
   const parte=nome=>caixa.querySelector('[data-p="'+nome+'"]');
   function montar(){
     if(caixa)return;
-    const alvo=document.getElementById('settingsColLeft')||document.querySelector('#settingsDialog form');if(!alvo)return;
-    caixa=cria('section','source-settings minha-lista');caixa.id='minhaLista';
+    const alvo=document.getElementById('catalogoAparelhos');if(!alvo)return;
+    caixa=cria('section','minha-lista');caixa.id='minhaLista';
     caixa.innerHTML='<h3>Minha lista</h3><p class="item-count" data-p="conta"></p><p class="item-count" data-p="estado" role="status"></p>'
       +'<div class="dialog-button-row" data-p="acoes"></div><ul class="minha-lista-aparelhos" data-p="aparelhos"></ul><p class="item-count" data-p="dica" hidden>Falta um aparelho aqui? Ele deve estar em outra conta. No aparelho, veja Ajustes › Conta. Se a conta também é sua, ligue as duas em "Minhas contas".</p>';
     montarContas();
     parte('acoes').append(botao('Enviar para meus aparelhos',enviar,'primary-button'));
     for(const [titulo,fn] of [['O que não vai para o PS4 e o Bartop',resumo],['Removidos da minha lista',removidos],['Mudanças substituídas por outra mais nova',substituidas],['Cópias anteriores da lista',copias],['Capas nesta abertura',capas]]){
-      const d=cria('details','minha-lista-mais'),corpo=cria('div');d.append(cria('summary','focusable',titulo),corpo);caixa.append(d);
+      const d=cria('details','minha-lista-mais'),corpo=cria('div');d.append(dobra(titulo),corpo);caixa.append(d);
       d.addEventListener('toggle',async()=>{if(!d.open)return;corpo.textContent='Lendo…';try{const nos=await fn(()=>{d.open=false;d.open=true});corpo.replaceChildren(...nos)}catch(e){corpo.textContent=limpa(e)}});
     }
     alvo.prepend(caixa);
@@ -97,7 +98,7 @@
   // Uma pessoa, várias contas: a principal cria um código e a outra digita. Nenhuma vê mais nada da outra.
   let contasCaixa=null;
   function montarContas(){
-    contasCaixa=cria('details','minha-lista-mais minhas-contas');contasCaixa.append(cria('summary','focusable','Minhas contas'),cria('div'));
+    contasCaixa=cria('details','minha-lista-mais minhas-contas');contasCaixa.append(dobra('Minhas contas'),cria('div'));
     contasCaixa.addEventListener('toggle',()=>{if(contasCaixa.open)pintarContas()});caixa.append(contasCaixa);
   }
   async function pintarContas(aviso=''){
@@ -106,15 +107,15 @@
     const fazer=async(acao,args,pronto)=>{msg.textContent='Um momento…';try{const r=await pedir(acao,args);estado=r?.estado||estado;await pintarContas(pronto);pintar();aparelhos().catch(()=>{})}catch(e){msg.textContent=limpa(e)}};
     if(c.principal){
       corpo.replaceChildren(cria('p','','Esta conta recebe a lista da conta '+c.principal.conta+'. Só ela muda a lista. A lista que esta conta tinha está guardada.'),
-        botao('Desligar e voltar à minha lista',()=>{if(confirm('Desligar esta conta da conta '+c.principal.conta+'?\n\nA lista dela some dos aparelhos desta conta e volta a lista que esta conta tinha. Jogos baixados, saves e ROMs continuam.'))fazer('contas-desligar',{},'Desligada.')}),msg);return;
+        botao('Desligar e voltar à minha lista',async()=>{if(await window.lumeDialogo.confirmar('Desligar esta conta da conta '+c.principal.conta+'?\nA lista dela some dos aparelhos desta conta e volta a lista que esta conta tinha. Jogos baixados, saves e ROMs continuam.',{ok:'Desligar'}))fazer('contas-desligar',{},'Desligada.')}),msg);return;
     }
     const nos=[cria('p','item-count','Tem mais de uma conta Lume? Todas podem receber a lista desta. Saves, favoritos, perfil e mensagens continuam separados.')];
     if(c.recebem.length){
-      const u=cria('ul');for(const r of c.recebem){const li=cria('li','',r.conta+' ');li.append(botao('Desligar',()=>{if(confirm('A conta '+r.conta+' deixa de receber esta lista. Jogos baixados, saves e ROMs dela continuam. Desligar?'))fazer('contas-desligar',{id:r.id},'Desligada.')}));u.append(li)}
+      const u=cria('ul');for(const r of c.recebem){const li=cria('li','',r.conta+' ');li.append(botao('Desligar',async()=>{if(await window.lumeDialogo.confirmar('Desligar a conta '+r.conta+'?\nEla deixa de receber esta lista. Jogos baixados, saves e ROMs dela continuam.',{ok:'Desligar'}))fazer('contas-desligar',{id:r.id},'Desligada.')}));u.append(li)}
       nos.push(cria('p','','Recebem esta lista:'),u);
     }
     const codigo=cria('p','minhas-contas-codigo');
-    nos.push(cria('p','','Esta é a conta principal, onde eu mudo a lista:'),botao('Criar código',async()=>{try{const r=await pedir('contas-codigo');codigo.textContent=r.codigo;msg.textContent='Entre na outra conta no Lume do computador, abra Configurações › Minhas contas e digite este código. Vale uma vez, até '+quando(r.vence)+'.'}catch(e){msg.textContent=limpa(e)}}),codigo);
+    nos.push(cria('p','','Esta é a conta principal, onde eu mudo a lista:'),botao('Criar código',async()=>{try{const r=await pedir('contas-codigo');codigo.textContent=r.codigo;msg.textContent='Entre na outra conta no Lume do computador, abra Ajustes › Catálogo e capas › Minhas contas e digite este código. Vale uma vez, até '+quando(r.vence)+'.'}catch(e){msg.textContent=limpa(e)}}),codigo);
     if(!c.recebem.length){
       const campo=cria('input','focusable');campo.maxLength=12;campo.autocomplete='off';campo.placeholder='XXXX-XXXX';campo.setAttribute('aria-label','Código da conta principal');
       nos.push(cria('p','','Esta conta vai receber a lista de outra:'),campo,botao('Usar código',()=>{if(!campo.value.trim()){msg.textContent='Digite o código que a conta principal mostrou.';return}fazer('contas-ligar',{codigo:campo.value},'Ligada.')}));
@@ -168,7 +169,7 @@
     const r=await pedir('resumo'),nos=[];
     for(const [nome,x] of [['PS4',r.ps4],['Bartop',r.bartop]]){
       nos.push(cria('p','item-count',nome+': '+um(x.enviados,'item vai','itens vão')+(x.motivos.length?'':'. Nada fica de fora')+'.'));
-      for(const m of x.motivos){const d=cria('details'),u=cria('ul');d.append(cria('summary','focusable',m.texto+': '+num(m.total)),u);u.append(...m.exemplos.map(n=>cria('li','',n)));if(m.total>m.exemplos.length)u.append(cria('li','','e mais '+num(m.total-m.exemplos.length)));nos.push(d)}
+      for(const m of x.motivos){const d=cria('details'),u=cria('ul');d.append(dobra(m.texto+': '+num(m.total)),u);u.append(...m.exemplos.map(n=>cria('li','',n)));if(m.total>m.exemplos.length)u.append(cria('li','','e mais '+num(m.total-m.exemplos.length)));nos.push(d)}
     }
     if(r.semCapa)nos.push(cria('p','item-count',um(r.semCapa,'item vai','itens vão')+' sem a capa, que está num formato que o PS4 não abre (WebP). Escolha outra capa para esses.'));
     return nos;
@@ -189,7 +190,7 @@
   async function copias(){
     const l=(await pedir('copias'))?.copias||[];if(!l.length)return [cria('p','item-count','Ainda não há cópias.')];
     const u=cria('ul');for(const c of l){const li=cria('li','','Versão '+c.versao+' · '+um(c.total,'item próprio','itens próprios')+' · '+quando(c.em)+' ');
-      li.append(botao('Voltar para esta',async()=>{if(!confirm('Voltar a lista de todos os seus aparelhos para a versão '+c.versao+'? A lista de agora também fica guardada aqui.'))return;try{await L.gravar();const r=await pedir('voltar',{versao:c.versao});estado=r?.estado||estado;await receber();showToast('A lista voltou.')}catch(e){showToast(limpa(e))}}));u.append(li)}
+      li.append(botao('Voltar para esta',async()=>{if(!await window.lumeDialogo.confirmar('Voltar a lista de todos os seus aparelhos para a versão '+c.versao+'?\nA lista de agora também fica guardada aqui.',{ok:'Voltar'}))return;try{await L.gravar();const r=await pedir('voltar',{versao:c.versao});estado=r?.estado||estado;await receber();showToast('A lista voltou.')}catch(e){showToast(limpa(e))}}));u.append(li)}
     return [u];
   }
   async function capas(){
