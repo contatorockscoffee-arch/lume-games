@@ -161,7 +161,11 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
           :status===404?'não encontrou o arquivo (HTTP 404)'
           :status===416?'não aceitou a retomada (HTTP 416)'
           :'respondeu HTTP '+status;
-        throw new DownloadError('O servidor '+host+' '+reason+'. O parcial foi preservado.',{retryable,host,status});
+        const erro=new DownloadError('O servidor '+host+' '+reason+'. O parcial foi preservado.',{retryable,host,status});
+        // 3.1.4: o link da lista redirecionou para um endereço final temporário que já venceu (403/404/410).
+        // O endereço final nunca é guardado: withRetries pede o link ORIGINAL de novo, que gera um endereço novo.
+        erro.renew=[403,404,410].includes(status)&&Boolean(response.url)&&response.url!==url;
+        throw erro;
       }
       if(checkHtml&&/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')){
         await response.body.cancel().catch(()=>{});
@@ -238,11 +242,20 @@ function createDownloader({fetchFor,send=()=>{},publicHttps,archiveConectado=asy
   // Várias tentativas no mesmo servidor, sempre retomando do .part.
   async function withRetries(options){
     options={slowWatch:createSlowWatch(),...options};
+    let renovacoes=0;
     for(let retry=0;;retry++){
       const before=await partSize(options.partial);
       try{return await attempt(options)}
       catch(error){
-        if(options.userSignal?.aborted||!(error instanceof DownloadError)||!error.retryable)throw error;
+        if(options.userSignal?.aborted)throw error;
+        // endereço final vencido: volta ao link original (outro redirecionamento), retomando do .part; até 2 vezes
+        if(error instanceof DownloadError&&error.renew&&renovacoes<2){
+          renovacoes++;
+          options.onRetry?.({attempt:renovacoes,max:2,waitSeconds:0,reason:'O endereço temporário venceu; pedindo o link da lista de novo.'});
+          await sleep(250,options.userSignal);
+          retry--;continue;
+        }
+        if(!(error instanceof DownloadError)||!error.retryable)throw error;
         // 2.8.7: se a conexão caiu depois de baixar algo (ex.: servidor que corta a cada
         // N minutos), reconecta rápido em vez de esperar cada vez mais.
         if(await partSize(options.partial)>before+SPEED_MIN_PROGRESS)retry=0;
