@@ -18,7 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <strings.h>
 
 // Um item ativo pode receber "Baixar"/"Tentar de novo"? Nunca enquanto um
 // worker estiver com ele (baixando) ou o sistema estiver instalando.
@@ -53,7 +52,9 @@ static inline int lume_src_write(const char* part, const char* url) {
 static inline int lume_renova_pode(const char* u) {
     if (!u || (strncmp(u, "http://", 7) != 0 && strncmp(u, "https://", 8) != 0)) return 0;
     size_t n = strlen(u); const char* q = strchr(u, '?'); if (q) n = (size_t)(q - u);
-    return !(n >= 8 && strncasecmp(u + n - 8, ".torrent", 8) == 0);
+    if (n < 8) return 1;
+    for (int i = 0; i < 8; i++) { char c = u[n - 8 + i]; if (c >= 'A' && c <= 'Z') c = (char)(c + 32); if (c != ".torrent"[i]) return 1; }
+    return 0;
 }
 // Código HTTP que pede link novo (vencido ou recusado): 401, 403, 404, 410. Devolve o código ou 0.
 static inline int lume_renova_codigo(int a, int b, const char* why) {
