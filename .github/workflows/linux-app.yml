@@ -4,9 +4,9 @@ name: Linux - compilar o Lume
 # O Lume roda SEM rede aqui (unshare -n): a foto mostra a interface, nunca o conteúdo de catálogos.
 on:
   pull_request:
-    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', '.github/workflows/linux-app.yml']
+    paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', 'ps4/tests/telas/**', 'ps4/tests/test_interface.sh', 'ps4/tests/test_fluidez.cpp', '.github/workflows/linux-app.yml']
   push:
-    branches: [linux-emuladores]
+    branches: [linux-emuladores, reforma-console]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,9 @@ jobs:
 
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)
         run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
+
+      - name: Interface do Bartop em 16:9 e 4:3 - telas, letras, navegação e tempo dos quadros (dados inventados)
+        run: LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/test_interface.sh
 
       - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
         run: |
