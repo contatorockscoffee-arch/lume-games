@@ -12,7 +12,7 @@ programa faz o resto e diz com clareza o que foi testado e o que não foi.
 |---|---|---|---|
 | **Desktop** (Windows, Electron) | `desktop/` | 3.1.2 | Desktop - gerar e publicar |
 | **PS4** (PKG completo) | `ps4/` | 2.6.3 | PS4 - gerar e publicar |
-| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.1 | Bartop - publicar |
+| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.4 | Bartop - publicar |
 
 Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`. Só a versão mais nova de cada app (1 por app) fica no GitHub; a limpeza apaga as anteriores.
 
@@ -118,3 +118,4 @@ Tudo é montado no GitHub (Actions). Não instale ferramentas no PC do dono para
 7. **Montagem do Bartop:** dos 48 minutos, a maior parte agora é preparar as ferramentas de compilação. O próximo ganho
    seria guardá-las prontas.
 8. **Link direto novo a cada tentativa (PS4 e Bartop, em teste):** para links de página do MediaFire, Google Drive, Pixeldrain, Sendspace e archive.org/details, o app abre a página de novo antes de cada tentativa (também ao retomar e depois de 401/403/404/410) e baixa pelo link direto que sair dela (`ps4/SDL2/lume_resolver.h`, teste `ps4/tests/test_resolver.sh`). A fila e o `.part.src` guardam só o link da LISTA. Captcha, arquivo removido ou login: nota em português e o item para de tentar. Site desconhecido: baixa pelo próprio link. Falta conferir com links de verdade nos aparelhos (o teste usa páginas inventadas).
+9. **Modo TV do Bartop (em teste):** Spotify em segundo plano com painel por cima do jogo (L1 + L2 + R1 + R2 + X + Bola), aba TV com streaming no Chrome e espelhamento de iPhone e Android. Como funciona e o que ainda não foi testado no aparelho: `linux/README.md`, seção Modo TV.
