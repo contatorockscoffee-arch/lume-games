@@ -2,7 +2,7 @@ SETLOCAL EnableDelayedExpansion
 
 Rem Package information
 set PKG_TITLE="Lume Games"
-set PKG_VERSION="02.63"
+set PKG_VERSION="02.65"
 Rem Versao mestre (VERSION do param.sfo): fica fixa para os PKG de atualizacao (patch) instalarem por cima
 set PKG_MASTER_VERSION="02.30"
 set PKG_ASSETS="assets"
