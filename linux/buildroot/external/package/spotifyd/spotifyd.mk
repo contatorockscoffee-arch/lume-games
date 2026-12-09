@@ -14,10 +14,11 @@ SPOTIFYD_DEPENDENCIES = host-pkgconf host-cmake alsa-lib dbus openssl
 # O spotifyd 0.4.2 pede Rust 1.88 ou mais novo (edicao 2024) e o Buildroot 2025.02 traz o 1.82.
 # Troca a versao do rust-bin (compilador pre-compilado, sem compilar o rustc). Esta parte roda depois
 # do rust-bin.mk do Buildroot (o external.mk entra depois dos pacotes), por isso refaz as duas variaveis
-# que o Buildroot fixa na hora (_VERSION e _DL_VERSION) e aponta o arquivo de somas para o nosso.
+# que o Buildroot usa para baixar (_DL_VERSION) e aponta o arquivo de somas para o nosso. NAO mexer em
+# HOST_RUST_BIN_VERSION: o Buildroot ja montou com ele os nomes das pastas e dos carimbos (fica host-rust-bin-1.82.0
+# no disco, mas com o 1.90.0 dentro).
 RUST_BIN_VERSION = 1.90.0
 HOST_RUST_BIN_DL_VERSION = 1.90.0
-HOST_RUST_BIN_VERSION = 1.90.0
 HOST_RUST_BIN_HASH_FILES = $(BR2_EXTERNAL_LUME_PATH)/package/spotifyd/rust-bin.hash
 
 # Sem pulseaudio/portaudio: so ALSA e MPRIS. Processador do Bartop: x86-64-v2, sem AVX.

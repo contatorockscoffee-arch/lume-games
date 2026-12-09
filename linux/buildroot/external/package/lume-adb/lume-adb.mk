@@ -22,6 +22,8 @@ LUME_ADB_CONF_OPTS = \
 	-DProtobuf_PROTOC_EXECUTABLE=$(HOST_DIR)/bin/protoc
 
 # So o adb (o projeto tambem compila fastboot, mke2fs, f2fs... que o Lume nao usa)
+# O CMake do Buildroot compila dentro da pasta do fonte por padrao e o vendor/mkbootimg bate com um nome gerado
+LUME_ADB_SUPPORTS_IN_SOURCE_BUILD = NO
 LUME_ADB_BUILD_OPTS = --target adb
 
 define LUME_ADB_INSTALL_TARGET_CMDS
