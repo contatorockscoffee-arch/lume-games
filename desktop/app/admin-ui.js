@@ -405,6 +405,21 @@
   // ---------------------------------------------------------------- capa
   let capaDlg=null,capaItem=null;
   const nomeBusca=n=>window.capasChave?.nomeDoJogo(n||'')||n||'';     // 3.1.1: procura pelo nome do jogo, sem o resto do nome do arquivo
+  // 3.1.2: o código do jogo vem do campo ou do nome do arquivo ("Jogo [CUSA90001].pkg")
+  const codigoDe=it=>String(window.capasChave?.serialDoTexto(it.codigo,it.nome,it.arquivo)||it.codigo||'').toUpperCase();
+  // 3.1.2: a mesma busca do "Buscar capa e dados" da Loja (PlayStation Store pelo código, Wikipédia pelo nome), que acha
+  // a capa sem nenhuma fonte cadastrada. Devolve {lista:[{url,rotulo,titulo}], espera} (espera = a Wikipédia limitou as consultas).
+  async function buscaDaLoja(nome,codigo){
+    if(!window.desktop.lookupGame||!nome&&!codigo)return {lista:[],espera:false};
+    try{
+      const chave=(typeof preferences!=='undefined'&&preferences&&preferences.gamesKey)||'';
+      const r=await window.desktop.lookupGame(chave,nome,/^CUSA\d{5}$/.test(codigo),codigo);
+      if(r&&r.retryAt)return {lista:[],espera:true};
+      return {lista:(Array.isArray(r)?r:[]).filter(g=>/^https?:\/\//.test(g.cover||'')).map(g=>({url:g.cover,titulo:g.title||'',rotulo:[g.title,g.platform].filter(Boolean).join(' · ')})),espera:false};
+    }catch{return {lista:[],espera:false}}
+  }
+  // Na busca automática só vale um resultado com o mesmo nome (ou o código), para não pôr a capa de outro jogo.
+  const mesmoJogo=(a,b)=>{const N=window.capasChave?.normName||(s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,''));const x=N(a),y=N(b);return Boolean(x&&y)&&(x===y||x.startsWith(y)||y.startsWith(x))};
   function grade(achados){
     const g=$('#admCapaGrade',capaDlg);g._achados=achados;
     g.innerHTML=achados.length?achados.map((c,i)=>'<button type="button" class="oc-card focusable" data-i="'+i+'"><img loading="lazy" src="'+esc(capaLocal(c.url))+'" alt=""><span>'+esc(c.rotulo)+'</span></button>').join(''):'<p class="item-count">Nada encontrado. Tente outro nome, uma fonte de capa ou a imagem do PC.</p>';
@@ -421,6 +436,8 @@
     if(consoleRetro&&window.desktop.ownerCandidates){
       try{for(const c of await window.desktop.ownerCandidates({console:consoleRetro,nome:q,query:q,pasta:'capa'})||[])if(/^https:\/\//.test(c.url||''))achados.push({url:c.url,rotulo:c.name})}catch{}
     }
+    const daLoja=await buscaDaLoja(q,codigoDe(it));if(daLoja.espera)$('#admCapaMsg',capaDlg).textContent='A Wikipédia limitou as consultas; tente de novo daqui a pouco.';
+    for(const c of daLoja.lista)if(!achados.some(a=>a.url===c.url))achados.push(c);
     grade(achados);
     $('#admCapaMsg',capaDlg).textContent=achados.length?achados.length+' opções. Clique para usar.':'';
   }
@@ -483,16 +500,26 @@
   async function capasAutomaticas(){
     const sem=rascunho.itens.filter(it=>!it.capa);
     if(!sem.length){aviso('Todos os links já têm capa.');return}
-    if(!fontesCapa().length&&!sem.some(it=>it.loja==='roms')){aviso('Cadastre uma fonte de capa primeiro (botão "Fontes de capa").');return}
-    let achou=0,n=0;
+    // 3.1.2: procura pelo nome do jogo (não o do arquivo) e pelo código; sem fonte cadastrada, usa a busca da Loja
+    let achou=0,n=0,parou=false;const feitos=new Set();
     for(const it of sem){
       n++;if(n%5===0)aviso('Procurando capas… '+n+' de '+sem.length+' ('+achou+' achadas)');
-      for(const modelo of fontesCapa()){const url=urlDaFonte(modelo,it);try{if((await window.desktop.adminCapaTestar(url))?.ok){it.capa=url;achou++;break}}catch{}}
-      if(!it.capa&&it.loja==='roms'&&window.desktop.ownerCandidates){
-        try{const c=(await window.desktop.ownerCandidates({console:it.console,nome:it.nome,query:it.nome,pasta:'capa'})||[])[0];if(c&&/^https:\/\//.test(c.url)){it.capa=c.url;achou++}}catch{}
+      if(it.capa)continue;                                      // já ganhou a capa de outro do mesmo card
+      const nome=nomeBusca(it.grupo?it.grupoNome||it.nome:it.nome),codigo=codigoDe(it),chave=it.grupo||nome+'|'+codigo;
+      if(feitos.has(chave))continue;feitos.add(chave);
+      let capa='';
+      for(const modelo of fontesCapa()){const url=urlDaFonte(modelo,{...it,nome,codigo});try{if((await window.desktop.adminCapaTestar(url))?.ok){capa=url;break}}catch{}}
+      if(!capa&&it.loja==='roms'&&window.desktop.ownerCandidates){
+        try{const c=(await window.desktop.ownerCandidates({console:it.console,nome,query:nome,pasta:'capa'})||[])[0];if(c&&/^https:\/\//.test(c.url))capa=c.url}catch{}
       }
+      if(!capa&&!parou&&it.loja!=='roms'){
+        const r=await buscaDaLoja(nome,codigo);
+        if(r.espera)parou=true;                                  // a Wikipédia limitou: o resto fica para a próxima vez
+        else{const c=r.lista.find(c=>codigo||mesmoJogo(c.titulo,nome));if(c)capa=c.url}
+      }
+      if(capa){for(const x of doCard(it))if(!x.capa)x.capa=capa;achou++}
     }
-    marcar();pintar();aviso('Capas automáticas: '+achou+' de '+sem.length+' encontradas.');
+    marcar();pintar();aviso('Capas automáticas: '+achou+' encontradas'+(parou?' (a Wikipédia limitou as consultas; rode de novo daqui a pouco para o resto)':'')+'.');
   }
 
   // ---------------------------------------------------------------- juntar cards
@@ -666,5 +693,5 @@
   }
   function abrir(){if(window.lumeNav&&window.lumeNav.current!=='admin')window.lumeNav.show('admin');else entrar()}
   window.lumeNav?.onChange(view=>{if(view==='admin')entrar()});
-  window.lumeAdminUi={abrir,carregar,migrar,atualizar,salvarJa,publicar,linhasDe,aplicarVarredura,zerar,juntar,separar,ordenar,get ordem(){return ordem},get rascunho(){return rascunho},get publicado(){return publicado}};
+  window.lumeAdminUi={abrir,carregar,migrar,atualizar,salvarJa,publicar,linhasDe,aplicarVarredura,zerar,juntar,separar,ordenar,capasAutomaticas,get ordem(){return ordem},get rascunho(){return rascunho},set rascunho(v){rascunho=v},get publicado(){return publicado}};
 })();

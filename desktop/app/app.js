@@ -23,6 +23,8 @@ function parseIdentifier(value){
   }catch{return ''}
 }
 function inferType(meta,override){if(override!=='auto')return override;const mediatype=String(meta.mediatype||'').toLowerCase();const subjects=asArray(meta.subject).join(' ').toLowerCase();if(mediatype==='movies'||/movie|film|cinema|video/.test(subjects))return 'filmes';return 'jogos'}
+// 3.1.2: o card mostra só o nome do jogo ("Jogo - [US] [1.04].pkg" -> "Jogo"); homebrew e emulador ficam como vêm. Os detalhes mostram o nome inteiro.
+function nomeDoCard(i){try{const d=window.lumeLoja?.describe(i);if(d&&d.tipoKey&&d.tipoKey!=="hb"&&d.name)return d.name}catch{}return i.title}
 function typeLabel(t){return({jogos:'HOMEBREW',filmes:'FILME'})[t]||'ITEM'}
 function safeDownloadUrl(id,name){return `https://archive.org/download/${encodeURIComponent(id)}/${name.split('/').map(encodeURIComponent).join('/')}`}
 function relevantFiles(files=[]){return files.filter(f=>f.name&&!f.name.startsWith('__')&&!/(_meta\.xml|_files\.xml|_reviews\.xml|_archive\.torrent|_itemimage\.png)$/i.test(f.name)&&!/^(metadata|itemimage|reviews|torrent)$/i.test(String(f.format||''))).map(f=>({name:f.name,size:Number(f.size)||0,format:f.format||'',source:f.source||''})).sort((a,b)=>(b.source==='original')-(a.source==='original')||b.size-a.size)}
@@ -81,7 +83,7 @@ function render(){
   el.empty.hidden=state.items.length>0;
   el.grid.hidden=state.items.length===0;
   el.count.textContent=items.length+(items.length===1?' item':' itens');
-  el.grid.innerHTML=visible.map(i=>`<button class="media-card focusable" data-id="${escapeHtml(i.id)}" aria-label="Abrir ${escapeHtml(i.title)}"><img class="card-cover" src="${escapeHtml(capaDoItem(i))}" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">${typeLabel(i.type)}</span><span class="card-info"><h3>${escapeHtml(i.title)}</h3><p>${escapeHtml([i.creator,i.date].filter(Boolean).join(' · '))}</p></span></button>`).join('');
+  el.grid.innerHTML=visible.map(i=>`<button class="media-card focusable" data-id="${escapeHtml(i.id)}" aria-label="Abrir ${escapeHtml(i.title)}"><img class="card-cover" src="${escapeHtml(capaDoItem(i))}" alt="" loading="lazy" decoding="async"><span class="card-gradient"></span><span class="card-type">${typeLabel(i.type)}</span><span class="card-info"><h3>${escapeHtml(nomeDoCard(i))}</h3><p>${escapeHtml([i.creator,i.date].filter(Boolean).join(' · '))}</p></span></button>`).join('');
   $('#catalogPages').hidden=pages<=1;
   $('#catalogPageLabel').textContent=(offset+1)+'–'+(offset+visible.length)+' de '+items.length;
   $('#catalogPrevious').disabled=catalogPage===0;
