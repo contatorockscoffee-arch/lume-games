@@ -369,7 +369,7 @@ def gerar_arte():
     # Fundo do PS4: carvão com a luz saindo da marca. O pontilhado (Bayer) evita faixas no degradê escuro.
     w, h, alt_m = 1920, 1080, 200
     larg_m = largura_nome(light) * alt_m / 220
-    mx, my = 1290 - larg_m / 2, 500 - alt_m / 2
+    mx, my = 960 - larg_m / 2, 540 - alt_m / 2          # 2.6.1: no centro (é a tela que o PS4 mostra enquanto o app abre)
     d = desenha_svg(svg(w, h, marca_e_nome(light, mx, my, alt_m)), w, h)
     bayer = [0]
     for n in (1, 2, 4):
