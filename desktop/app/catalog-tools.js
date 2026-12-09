@@ -308,6 +308,8 @@ for(const input of document.querySelectorAll('#contasCapa input[data-campo]'))in
   const valor=event.target.value.trim();if(!valor)return;
   contasCapaEstado({[event.target.dataset.campo]:valor});
 });
+// Botão de cada fonte: abre no navegador a página onde se pega a chave (os sites não têm login para outros programas).
+for(const b of document.querySelectorAll('#contasCapa [data-site]'))b.addEventListener('click',()=>window.desktop.openExternal?.(b.dataset.site));
 $('#contasCapaApagar')?.addEventListener('click',()=>contasCapaEstado(null,{apagar:true}));
 textoCapasConfig(false);
 window.lumeCapasTexto=textoCapasConfig;
