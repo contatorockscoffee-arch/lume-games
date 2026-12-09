@@ -1,5 +1,6 @@
 // Catálogo da conta (cloud/conta-catalogo.js): servidor de verdade em porta aleatória, pasta temporária, dados inventados.
 // Uso: node cloud/test-conta-catalogo.mjs
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-api-conta-'));
-const PORT=20000+Math.floor(Math.random()*20000),base='http://127.0.0.1:'+PORT;
+const PORT=await portaLivre(),base='http://127.0.0.1:'+PORT;
 let falhas=0,server=null,registro='';
 const step=(nome,ok,detalhe)=>{if(!ok)falhas++;console.log(ok?'OK   ':'FALHA',nome,!ok&&detalhe!==undefined?JSON.stringify(detalhe)?.slice(0,500):'')};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

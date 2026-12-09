@@ -3,6 +3,7 @@
 // (código preenchido, entrar, criar conta, sucesso, erro, muitas tentativas, Archive). O script da página roda de verdade
 // num DOM de mentira, falando com o servidor local. A conferência no navegador (tamanhos, temas, centro, foco, contraste) é manual.
 // Uso: node cloud/test-vincular.mjs
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-api-vincular-'));
-const PORT=20000+Math.floor(Math.random()*20000);
+const PORT=await portaLivre();
 const base='http://127.0.0.1:'+PORT;
 let failures=0;
 const step=(name,ok,detail)=>{if(!ok)failures++;console.log(ok?'OK   ':'FALHA',name,detail!==undefined?JSON.stringify(detail):'')};

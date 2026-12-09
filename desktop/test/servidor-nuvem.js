@@ -2,7 +2,7 @@
 const {spawn}=require('child_process');const fs=require('fs'),os=require('os'),path=require('path');
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 async function nuvem(){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-nuvem-')),porta=20000+Math.floor(Math.random()*20000),url='http://127.0.0.1:'+porta;
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-nuvem-')),porta=await(await import('../../cloud/test-porta.mjs')).portaLivre(),url='http://127.0.0.1:'+porta;
   let p=null,env={};
   const desligar=async()=>{if(!p)return;const f=new Promise(r=>p.once('exit',r));p.kill();await f;p=null};
   const ligar=async extra=>{

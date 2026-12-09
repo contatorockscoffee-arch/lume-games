@@ -1,6 +1,7 @@
 // Teste do catálogo oficial (cloud/catalogo.js): servidor de verdade em porta aleatória, dados em pasta temporária,
 // itens inventados (Jogo Teste, CUSA9xxxx, example.com, magnet 000…).
 // Uso: node cloud/test-catalogo.mjs
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-api-catalogo-'));
-const PORT=20000+Math.floor(Math.random()*20000);
+const PORT=await portaLivre();
 const base='http://127.0.0.1:'+PORT;
 let failures=0;
 const step=(name,ok,detail)=>{if(!ok)failures++;console.log(ok?'OK   ':'FALHA',name,!ok&&detail!==undefined?JSON.stringify(detail).slice(0,400):'')};

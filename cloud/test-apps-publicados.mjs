@@ -1,6 +1,7 @@
 // Os apps já publicados (Desktop 2.9.12, PS4 2.5.3, Bartop 1.1.1) continuam funcionando quando este servidor entra no ar.
 // Liga o servidor que estava no ar com eles, cria dados inventados, troca pelo novo NA MESMA PASTA e compara as respostas; depois volta ao antigo.
 // Uso: node cloud/test-apps-publicados.mjs <pasta cloud/ do servidor antigo>   (o workflow tira do commit 0da997d)
+import {portaLivre} from './test-porta.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 const novo=path.dirname(fileURLToPath(import.meta.url)),antigo=process.argv[2]&&path.resolve(process.argv[2]);
 if(!antigo||!fs.existsSync(path.join(antigo,'server.js'))){console.error('Diga a pasta do servidor antigo.');process.exit(2)}
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-publicados-')),PORT=20000+Math.floor(Math.random()*20000),base='http://127.0.0.1:'+PORT,db=path.join(dir,'db.json');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lume-publicados-')),PORT=await portaLivre(),base='http://127.0.0.1:'+PORT,db=path.join(dir,'db.json');
 let falhas=0,server=null,adm='';
 const step=(nome,ok,d)=>{if(!ok)falhas++;console.log(ok?'OK   ':'FALHA',nome,!ok&&d!==undefined?JSON.stringify(d)?.slice(0,600):'')};
 async function desligar(){if(server&&server.exitCode===null){const fim=new Promise(r=>server.once('exit',r));server.kill();await fim}}

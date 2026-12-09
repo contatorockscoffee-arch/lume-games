@@ -19,7 +19,7 @@ const SENHA='senha-de-teste-123',dorme=ms=>new Promise(r=>setTimeout(r,ms));
 async function cria({porta=0}={}){
   const pasta=fs.mkdtempSync(path.join(os.tmpdir(),'lume-tela-'));
   // ---------- servidor da conta
-  const portaApi=41000+Math.floor(Math.random()*9000),API='http://127.0.0.1:'+portaApi;let filho;
+  const portaApi=await(await import('../../../cloud/test-porta.mjs')).portaLivre(),API='http://127.0.0.1:'+portaApi;let filho;
   const sobe=async(admin='')=>{
     if(filho){const fim=new Promise(r=>filho.once('exit',r));filho.kill();await fim}
     filho=spawn(process.execPath,[path.join(desktop,'..','cloud','server.js')],{stdio:'ignore',env:{...process.env,PORT:String(portaApi),LUME_DB:path.join(pasta,'db.json'),LUME_SAVES_DIR:path.join(pasta,'saves'),LUME_CATALOG_DIR:path.join(pasta,'cat'),LUME_MESSAGES_DIR:path.join(pasta,'msg'),LUME_ARCHIVE_DIR:path.join(pasta,'arq'),
