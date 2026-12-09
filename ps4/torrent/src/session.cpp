@@ -22,6 +22,23 @@ namespace bt {
 
 using Clock = std::chrono::steady_clock;
 
+// PS4 2.6.7: condition_variable::wait_for chama pthread_cond_timedwait, e no PS4 o "tempo esgotado" volta com um código
+// que o libc++ não conhece. Ele trata como erro grave dentro de uma função que não pode lançar erro e chama
+// std::terminate (CE-34878-0 logo ao abrir, ao retomar um torrent: registro do PS4 em __do_timed_wait, chamado por
+// progress_thread). Nenhum try/catch segura isso. Por isso o torrent nunca usa espera com tempo marcado: espera em
+// fatias curtas de sleep, soltando a trava em cada fatia. Quem chama tem a trava; volta com ela.
+template <class Pred> static bool lume_espera(std::unique_lock<std::mutex>& lk, std::chrono::milliseconds total, Pred pred) {
+    const auto fim = std::chrono::steady_clock::now() + total;
+    while (!pred()) {
+        if (std::chrono::steady_clock::now() >= fim) return false;
+        lk.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        lk.lock();
+    }
+    return true;
+}
+
+
 namespace {
 
 void mkdir_p(const std::string& path) {
@@ -171,7 +188,7 @@ bool Session::should_run() const noexcept {
 
 bool Session::sleep_or_stop(int seconds) {
     std::unique_lock<std::mutex> lk(wake_mutex_);
-    wake_cv_.wait_for(lk, std::chrono::seconds(seconds),
+    lume_espera(lk, std::chrono::seconds(seconds),
                       [this] { return stop_requested_.load() || is_complete(); });
     return !stop_requested_.load();
 }
@@ -380,7 +397,7 @@ void Session::progress_thread() {
       lume_guarda("progresso", [&] {   // um erro numa volta não derruba a linha: tenta de novo na próxima
         {
             std::unique_lock<std::mutex> lk(wake_mutex_);
-            wake_cv_.wait_for(lk, std::chrono::milliseconds(500),
+            lume_espera(lk, std::chrono::milliseconds(500),
                               [this] { return stop_requested_.load() || is_complete(); });
         }
 
@@ -443,7 +460,7 @@ void Session::resolve_metadata() {
             std::optional<PeerAddr> peer = next_peer();
             if (!peer) {
                 std::unique_lock<std::mutex> lk(wake_mutex_);
-                wake_cv_.wait_for(lk, std::chrono::seconds(1),
+                lume_espera(lk, std::chrono::seconds(1),
                                   [&] { return stop_requested_.load() || workers_stop.load(); });
                 continue;
             }
@@ -480,7 +497,7 @@ void Session::resolve_metadata() {
     const auto started = Clock::now();
     while (!found.load() && !stop_requested_.load()) {
         std::unique_lock<std::mutex> lk(wake_mutex_);
-        wake_cv_.wait_for(lk, std::chrono::seconds(1),
+        lume_espera(lk, std::chrono::seconds(1),
                           [&] { return found.load() || stop_requested_.load(); });
         if (opts_.metadata_timeout_sec > 0 &&
             Clock::now() - started > std::chrono::seconds(opts_.metadata_timeout_sec))
@@ -670,7 +687,7 @@ void Session::run_peer_pool() {
         }
 
         std::unique_lock<std::mutex> lk(wake_mutex_);
-        wake_cv_.wait_for(lk, std::chrono::milliseconds(250),
+        lume_espera(lk, std::chrono::milliseconds(250),
                           [this] { return stop_requested_.load() || is_complete(); });
     }
 
