@@ -94,5 +94,22 @@ async function rede(u){
   await d.exportar({alvo:'desktop',saida:path.join(T,'desk')});
   const idx=JSON.parse(fs.readFileSync(path.join(T,'desk','indice.json'),'utf8'));
   assert.ok(idx.capas[K.url(SO)]);assert.ok(!JSON.stringify(idx).includes('exemplo.test'),'o pacote não leva os endereços do catálogo');
+
+  // ---------- cópia grande para a estante: até 360x480, nunca ampliada, e só da mesma imagem
+  const lado=b=>{const m=/(\d+)x(\d+)/.exec(b.toString('latin1'));return m?{width:+m[1],height:+m[2]}:{width:240,height:320}};
+  const img2=(b,s=lado(b))=>({isEmpty:()=>!/^(89504e47|ffd8ff)/.test(b.subarray(0,4).toString('hex')),getSize:()=>s,crop(){return this},resize:r=>img2(b,{width:r.width,height:r.height}),toJPEG:()=>Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.from(s.width+'x'+s.height)])});
+  process.env.LUME_OWNER_PASTA=path.join(T,'banco2');const site2={'https://exemplo.test/igual.png':png('900x1200 igual'),'https://exemplo.test/mudou.png':png('900x1200 outra imagem')};let vezes=0;
+  const d2=()=>createOwnerCovers({app:{getPath:()=>T,isPackaged:false},ipcMain:{handle(){}},nativeImage:{createFromBuffer:b=>img2(b)},libraryRoot:()=>T,appRoot:T,fetchImpl:async u=>{vezes++;return site2[u]?new Response(site2[u]):new Response('',{status:404})}});
+  let e2=d2(),b2=await e2.load();const g2=i=>{try{return fs.readFileSync(path.join(T,'banco2','grande',i+'.jpg')).subarray(3).toString()}catch{return ''}};
+  const alta=await e2.storeImage(png('900x1200 alta')),media=await e2.storeImage(png('300x400 media')),mini=await e2.storeImage(png('100x133 mini')),deitada=await e2.storeImage(png('800x400 deitada'));
+  assert.deepStrictEqual([alta,media,mini,deitada].map(g2),['360x480','300x400','','300x400']);
+  const igual=await e2.storeImage(site2['https://exemplo.test/igual.png']),mudou=await e2.storeImage(png('900x1200 como era'));
+  fs.rmSync(path.join(T,'banco2','grande'),{recursive:true});fs.rmSync(path.join(T,'banco2','orig'),{recursive:true});      // o banco publicado antes das grandes
+  b2.itens['ps4/CUSA90001']={id:igual,estado:'auto',fonte:'https://exemplo.test/igual.png'};b2.itens['ps4/CUSA90002']={id:mudou,estado:'auto',fonte:'https://exemplo.test/mudou.png'};
+  vezes=0;assert.deepStrictEqual(await e2.melhorar({ate:0}),{total:2,feitas:0});assert.strictEqual(vezes,0,'sem tempo sobrando não baixa');
+  assert.deepStrictEqual(await e2.melhorar(),{total:2,feitas:1});assert.strictEqual(g2(igual),'360x480');assert.strictEqual(g2(mudou),'','outra imagem no mesmo endereço não entra');
+  e2=d2();vezes=0;await e2.melhorar();assert.strictEqual(vezes,0,'a rodada seguinte não baixa de novo');
+  await e2.exportar({alvo:'ps4',saida:path.join(T,'p2','capas.pak')});const P2=await import('../tools/capas-pacote.mjs'),tam=(f,k)=>P2.lerPak(path.join(T,'p2',f)).get(K.fnv1a64(k)).subarray(3).toString();
+  assert.deepStrictEqual([tam('capas.pak','ps4/CUSA90001'),tam('capas-grandes.pak','ps4/CUSA90001'),tam('capas-grandes.pak','ps4/CUSA90002')],['120x160','360x480','240x320'],'o capas.pak que os Bartops instalados baixam não muda de tamanho');
   fs.rmSync(T,{recursive:true,force:true});console.log('test-capas-2910: ok');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

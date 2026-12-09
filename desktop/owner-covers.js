@@ -4,7 +4,7 @@
 // O arquivo `owner.json` na pasta de dados continua valendo só como alternativa de teste local. Nenhum dos dois vai dentro do instalador.
 // Formato do pacote (desktop e PS4): FORMATO-PACOTE-CAPAS.md.
 //
-// Banco do dono:  <Lume Games Data>\owner\capas\   banco.json  +  orig\<id>.<ext> (original)  +  img\<id>.jpg (240x320)
+// Banco do dono:  <Lume Games Data>\owner\capas\   banco.json  +  orig\<id>.<ext> (original)  +  img\<id>.jpg (240x320)  +  grande\<id>.jpg (até 360x480, nunca ampliada)
 // Busca automática (camadas): [PlayStation Store p/ CUSA] → libretro Named_Boxarts exato/sem tags/tolerante/parecido →
 //   imagem da Wikipédia/Wikimedia → libretro Named_Titles → Named_Snaps → capa gerada (só um registro; o app desenha).
 // A escolha manual é guardada com manual:true e NUNCA é sobrescrita por busca automática.
@@ -23,7 +23,7 @@ const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
 const TEST_BASE=/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.LUME_LOJA_CAPAS_TESTE||'')?process.env.LUME_LOJA_CAPAS_TESTE:'';
 const UA='Lume-Homebrew-Desktop/2.8 (banco de capas do dono; uso local)';
 const FOLDERS={capa:'Named_Boxarts',titulo:'Named_Titles',tela:'Named_Snaps'};
-const W=240,H=320,Q_DESK=82,PW=120,PH=160,Q_PS4=85;
+const W=240,H=320,Q_DESK=82,PW=120,PH=160,Q_PS4=85,GW=360,GH=480;
 const thumbName=n=>String(n).replace(/[&*/:`<>?\\|"]/g,'_');
 const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -95,6 +95,13 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
     return img.crop({x,y,width:Math.max(1,cw),height:Math.max(1,ch)}).resize({width:w,height:h,quality:'best'}).toJPEG(q);
   }
   const extOf=b=>{const h=b.subarray(0,4).toString('hex');return h==='89504e47'?'png':h.startsWith('ffd8ff')?'jpg':'bin'};
+  // Cópia grande para a estante do PS4 e do Bartop: 360x480, ou o tamanho da própria imagem se ela for menor.
+  const grandeFile=id=>path.join(dir('grande'),id+'.jpg');
+  async function guardarGrande(id,img){
+    if(fs.existsSync(grandeFile(id)))return;
+    const s=img.getSize(),w=Math.min(GW,Math.floor(Math.min(s.width,s.height*3/4)));if(w<=PW)return;
+    await fsp.mkdir(dir('grande'),{recursive:true});await fsp.writeFile(grandeFile(id),fitJpeg(img,w,Math.round(w*4/3),Q_DESK));
+  }
   async function storeImage(buf){
     const img=decode(buf);if(!img)return '';
     const id=sha1(buf).slice(0,16);
@@ -102,6 +109,7 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
     const orig=path.join(dir('orig'),id+'.'+extOf(buf));
     if(!fs.existsSync(orig))await fsp.writeFile(orig,buf);
     if(!fs.existsSync(imgFile(id)))await fsp.writeFile(imgFile(id),fitJpeg(img,W,H,Q_DESK));
+    await guardarGrande(id,img);
     return id;
   }
   async function origBuffer(id){
@@ -279,6 +287,7 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
             if(!id){r.falhas++;continue}                                                      // a próxima rodada tenta de novo
             e={id,origem:'catalogo',fonte:'',...(doDono?{dono:true}:{})};
           }
+          enderecos.set(e.id,g.url);
           db.itens[g.chave]={id:e.id,estado:'auto',origem:e.origem||'catalogo',fonte:e.fonte||'',...(e.dono?{dono:true}:{})};r.guardadas++;
           for(const it of g.itens){
             const atual=db.itens[it.chave];if(atual?.manual||(serve(atual)&&!e.dono)||(e.dono&&atual?.id===e.id))continue;
@@ -291,6 +300,31 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
     try{await Promise.all(Array.from({length:6},work))}
     finally{await save(true);run=null}
     return {total:r.total,guardadas:r.guardadas,falhas:r.falhas,canceled:r.cancel};
+  }
+
+  // Capas guardadas antes de existir a cópia grande: baixa a MESMA imagem de novo, uma vez. Só vale se o conteúdo for igual (o id é o resumo dele).
+  const enderecos=new Map();                         // id -> endereço da capa no catálogo (capasDoCatalogo)
+  async function melhorar({ate=Infinity}={}){
+    if(run)return {busy:true};
+    await load();const nao=db.semGrande||={},fila=new Map();
+    for(const e of Object.values(db.itens)){
+      if(!e?.id||fila.has(e.id)||nao[e.id]||fs.existsSync(grandeFile(e.id)))continue;
+      const url=/^https:\/\//.test(e.fonte||'')?e.fonte:enderecos.get(e.id);if(url)fila.set(e.id,url);
+    }
+    const queue=[...fila],r=run={total:queue.length,feitas:0,cancel:false};
+    const work=async()=>{
+      while(!r.cancel&&queue.length&&Date.now()<ate){
+        const [id,url]=queue.shift();
+        try{
+          let buf=await getBuffer(url);if(buf&&!decode(buf))buf=await converter(buf);
+          if(buf&&sha1(buf).slice(0,16)===id){await guardarGrande(id,decode(buf));r.feitas++}
+          if(!fs.existsSync(grandeFile(id)))nao[id]=1;      // mudou, saiu do ar ou é pequena: fica a que já existe
+        }catch{}                                            // site ocupado: a próxima rodada tenta
+        save();
+      }
+    };
+    try{await Promise.all(Array.from({length:4},work))}finally{await save(true);run=null}
+    return {total:r.total,feitas:r.feitas};
   }
 
   // ---------------------------------------------------------------- escolha manual
@@ -376,13 +410,14 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
     await fsp.writeFile(path.join(out,'CREDITOS.txt'),lines.join('\r\n'));
     return {alvo:'desktop',saida:out,capas:Object.keys(capas).length,imagens:Object.keys(ids).length,gerados:gerados.length,descricoes:descCount};
   }
-  // ps4: capas.pak (LCP1)
-  async function exportPs4(file){
+  // ps4: capas.pak (LCP1, 120x160). grande: capas-grandes.pak, no mesmo formato, com a cópia grande ou, sem ela, a de 240x320.
+  async function exportPs4(file,grande=false){
     await load();
     const blobs=new Map(),entries=[],seen=new Map();let colisoes=0,gerados=0;
     for(const [key,e] of Object.entries(db.itens)){
       if(e.estado==='gerada'||!e.id){gerados++;continue}
       let blob=blobs.get(e.id);
+      if(!blob&&grande){blob=await fsp.readFile(grandeFile(e.id)).catch(()=>fsp.readFile(imgFile(e.id))).catch(()=>null);if(!blob){gerados++;continue}blobs.set(e.id,blob)}
       if(!blob){const buf=await origBuffer(e.id);const img=buf&&decode(buf);if(!img){gerados++;continue}blob=fitJpeg(img,PW,PH,Q_PS4);blobs.set(e.id,blob)}
       const h=K.fnv1a64(key);
       if(seen.has(h)){colisoes++;continue}
@@ -407,7 +442,8 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
   async function exportar({alvo,saida}={}){
     if(alvo!=='desktop'&&alvo!=='ps4')throw new Error('Use --alvo desktop ou --alvo ps4.');
     const target=exportDefaults(alvo,saida);
-    return alvo==='ps4'?exportPs4(target):exportDesktop(target);
+    if(alvo==='desktop')return exportDesktop(target);
+    const r=await exportPs4(target);r.grandes=(await exportPs4(path.join(path.dirname(target),'capas-grandes.pak'),true)).bytes;return r;
   }
   // linha de comando: electron . --exportar-capas --alvo desktop|ps4 [--saida <caminho>] [--biblioteca <Lume Games Data>]
   async function exportCli(argv){
@@ -437,6 +473,6 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
   // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
   const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};
   const imagem=async chave=>{await load();const e=db.itens[chave];return e?.id?origBuffer(e.id):null};
-  return {imagem,enabled,setAccount,load,auto,capasDoCatalogo,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
+  return {imagem,enabled,setAccount,load,auto,capasDoCatalogo,melhorar,cancelar:()=>{if(run)run.cancel=true},state,exportar,exportCli,lookupUrl,counts,root,autoFind,candidates,pick,storeImage};
 }
 module.exports={createOwnerCovers};

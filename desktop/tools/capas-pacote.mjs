@@ -2,8 +2,10 @@
 //   node capas-pacote.mjs confere --pak capas.pak            (PS4 e Bartop)   sai com erro se não presta
 //   node capas-pacote.mjs confere --desktop pasta/capas
 //   node capas-pacote.mjs juntar --antes <pasta> --novo <pasta> --trocadas trocadas.json
-//     cada pasta tem desktop/capas e ps4/capas.pak; o resultado fica em --novo.
+//     cada pasta tem desktop/capas, ps4/capas.pak e ps4/capas-grandes.pak; o resultado fica em --novo.
+//   node capas-pacote.mjs grandes --desktop pasta/capas --pak capas-grandes.pak   (as de 240x320, enquanto não há um publicado)
 // Juntar só acrescenta: capa que já foi publicada nunca some nem muda, a não ser a que o dono trocou (trocadas.json).
+// Nas grandes, a MESMA imagem (mesmo id) pode ser trocada por uma cópia maior; outra imagem, não.
 // O pacote não leva link de download. Teste: desktop/test/test-capas-pacote.js (dados inventados).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,10 +13,27 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 const K=createRequire(import.meta.url)('../app/capas-chave.js');
 const erro=m=>{throw new Error(m)};
+const LIMITE_GRANDES=600*2**20;                        // cabe no PKG e na imagem do Bartop; o que passar fica só com a de 120x160
 const LIMITE=200000;                                   // o mesmo do lume_capas_header (ps4/SDL2/lume_capas.cpp)
 const LINK=/magnet:\?|xt=urn:btih|https?:\/\/[^"\s]+\.(?:torrent|pkg)\b|archive\.org\/download\//i;
 const jpeg=b=>b.length>3&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff;
 
+// largura x altura escritas no JPEG (0 = não achou)
+export function pontos(b){
+  for(let p=2;p+9<b.length&&b[p]===0xff;){const m=b[p+1];if(m>=0xc0&&m<=0xcf&&m!==0xc4&&m!==0xc8&&m!==0xcc)return b.readUInt16BE(p+5)*b.readUInt16BE(p+7);p+=2+b.readUInt16BE(p+2)}
+  return 0;
+}
+// Corta o que passa do limite: as primeiras da lista ficam.
+export function caber(capas,limite=LIMITE_GRANDES){
+  const fica=new Map(),vistas=new Set();let soma=0;
+  for(const [h,img] of capas){const k=img.toString('latin1');if(!vistas.has(k)){if(soma+img.length>limite)continue;soma+=img.length;vistas.add(k)}fica.set(h,img)}
+  return fica;
+}
+export function grandesDoDesktop(dir,arquivo){
+  const capas=new Map(),img=new Map();
+  for(const [k,id] of Object.entries(lerDesktop(dir).capas)){if(!img.has(id))img.set(id,fs.readFileSync(path.join(dir,'img',id+'.jpg')));capas.set(K.fnv1a64(k),img.get(id))}
+  gravarPak(arquivo,caber(capas));return lerPak(arquivo).size;
+}
 export function lerPak(arquivo){
   let b;try{b=fs.readFileSync(arquivo)}catch{erro('capas.pak não existe')}
   if(b.length<16||b.toString('latin1',0,4)!=='LCP1')erro('capas.pak não é um pacote de capas');
@@ -55,10 +74,26 @@ export function lerDesktop(dir){
 }
 const json=(f,nada)=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return nada}};
 
+const pakG=d=>path.join(d,'ps4','capas-grandes.pak'),lerG=d=>fs.existsSync(pakG(d))?lerPak(pakG(d)):new Map();
+// idA, idN: imagem de cada chave no pacote publicado e no novo, antes de juntar
+function juntarGrandes(antes,novo,idA,idN,t,limite){
+  const ga=lerG(antes),gn=lerG(novo),sai=new Map(ga),usos=new Map();let soma=0;       // imagem repetida ocupa lugar uma vez só
+  const conta=(img,d)=>{if(!img)return;const k=img.toString('latin1'),n=usos.get(k)||0;if(!n&&d>0)soma+=img.length;if(n===1&&d<0)soma-=img.length;usos.set(k,n+d)};
+  for(const img of ga.values())conta(img,1);
+  for(const k of Object.keys(idN)){
+    const h=K.fnv1a64(k),nova=gn.get(h),velha=ga.get(h);if(!nova)continue;
+    if(!idA[k]||t.has(k)||(idA[k]===idN[k]&&(!velha||pontos(nova)>pontos(velha)))){
+      conta(nova,1);conta(velha,-1);
+      if(soma>limite){conta(nova,-1);conta(velha,1)}else sai.set(h,nova);                  // não cabe: fica a que já estava
+    }
+  }
+  if(sai.size){gravarPak(pakG(novo)+'.tmp',sai);fs.renameSync(pakG(novo)+'.tmp',pakG(novo))}
+}
 // Só escreve na pasta nova. Imagem do pacote novo que deixou de ser usada fica no disco do runner e não entra no índice.
-export function juntar({antes,novo,trocadas=[]}){
+export function juntar({antes,novo,trocadas=[],limite=LIMITE_GRANDES}){
   const t=new Set(trocadas),th=new Set(trocadas.map(k=>K.fnv1a64(k))),dirA=path.join(antes,'desktop','capas'),dirN=path.join(novo,'desktop','capas'),pakN=path.join(novo,'ps4','capas.pak');
   const a=lerDesktop(dirA),n=lerDesktop(dirN),pa=lerPak(path.join(antes,'ps4','capas.pak')),pn=lerPak(pakN);
+  juntarGrandes(antes,novo,a.capas,n.capas,t,limite);
   const capas={...n.capas},ids={...n.ids};
   for(const [k,id] of Object.entries(a.capas)){
     if(capas[k]===id||(t.has(k)&&capas[k]))continue;
@@ -82,6 +117,7 @@ export function conferirJuncao({antes,novo,trocadas=[]}){
   let sumiram=0,mudaram=0;
   for(const [k,id] of Object.entries(a.capas)){if(!n.capas[k])sumiram++;else if(n.capas[k]!==id&&!t.has(k))mudaram++}
   for(const [h,img] of pa){const x=pn.get(h);if(!x)sumiram++;else if(!x.equals(img)&&!th.has(h))mudaram++}
+  const gn=lerG(novo);for(const [h,img] of lerG(antes)){const x=gn.get(h);if(!x)sumiram++;else if(!x.equals(img)&&!th.has(h)&&pontos(x)<=pontos(img))mudaram++}
   if(sumiram||mudaram)erro('o pacote novo perderia '+sumiram+' e mudaria '+mudaram+' capas já publicadas. Nada foi trocado.');
   return {desktop:{antes:Object.keys(a.capas).length,agora:Object.keys(n.capas).length},ps4:{antes:pa.size,agora:pn.size}};
 }
@@ -89,9 +125,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const opt=n=>{const i=process.argv.indexOf('--'+n);return i>0?process.argv[i+1]||'':''};
   try{
     if(process.argv[2]==='juntar')console.log('Capas (antes e agora): '+JSON.stringify(juntar({antes:opt('antes'),novo:opt('novo'),trocadas:opt('trocadas')?JSON.parse(fs.readFileSync(opt('trocadas'),'utf8')):[]})));
+    else if(process.argv[2]==='grandes'&&opt('desktop')&&opt('pak'))console.log('capas-grandes.pak montado: '+grandesDoDesktop(opt('desktop'),opt('pak'))+' capas');
     else if(process.argv[2]==='confere'&&(opt('pak')||opt('desktop'))){
       if(opt('pak'))console.log('capas.pak inteiro: '+lerPak(opt('pak')).size+' capas');
       if(opt('desktop'))console.log('pacote do desktop inteiro: '+Object.keys(lerDesktop(opt('desktop')).capas).length+' capas');
-    }else erro('uso: confere --pak arquivo | confere --desktop pasta | juntar --antes pasta --novo pasta --trocadas arquivo');
+    }else erro('uso: confere --pak arquivo | confere --desktop pasta | grandes --desktop pasta --pak arquivo | juntar --antes pasta --novo pasta --trocadas arquivo');
   }catch(e){console.log('::error::Pacote de capas: '+e.message);process.exit(1)}
 }

@@ -11,7 +11,7 @@ nome() { gh api -X PATCH "$R/assets/$1" -f "name=$2" >/dev/null; }
 apagar() { local id; id=$(campo "$1" 1); [ -z "$id" ] || gh api -X DELETE "$R/assets/$id" >/dev/null; }
 case "${1:-}" in
   consertar)
-    for n in capas-desktop.tar capas.pak banco-capas.tar; do
+    for n in capas-desktop.tar capas.pak capas-grandes.pak banco-capas.tar; do
       if [ -z "$(campo "$n" 1)" ] && [ -n "$(campo "$n.anterior" 1)" ]; then nome "$(campo "$n.anterior" 1)" "$n"; echo "$n voltou ao lugar."; fi
     done ;;
   trocar)

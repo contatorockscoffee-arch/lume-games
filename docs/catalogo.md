@@ -94,6 +94,7 @@ App novo com servidor antigo usa a lista geral, como antes.
 | `prompt()` em Histórico e Fontes de capa | trocado por janela do app | o Electron não tem `prompt()`: o botão não fazia nada | test-minha-lista |
 | Console: listas gravadas uma a uma, "aparece na próxima abertura", Bartop reabrindo sozinho | saíram | misturava versões e pedia duas aberturas | test-conta-ponta-a-ponta, test_troca |
 | Bartop baixando o pacote de capas inteiro | saiu; o pacote vai na imagem | a imagem não trazia o pacote. O que já foi baixado continua valendo | linux.yml e bartop.yml param sem o pacote |
+| Capa borrada na estante nova do PS4 e do Bartop | `capas-grandes.pak`, até 360x480 | o pacote só tinha 120x160 | test_capas_grandes, test-capas-pacote, test-capas-2910 |
 | "Exportar lista PKG do PS4" | fica | serve para quem usa sem conta | |
 | Chave do TheGamesDB | fica (dúvida) | ainda pode ser escolhida como fonte de capa | |
 | Cards das fontes padrão saem quando há catálogo geral publicado | fica (dúvida) | já era assim, para não repetir jogos | |

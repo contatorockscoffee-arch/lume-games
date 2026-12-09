@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ['linux/app/**', 'linux/tools/**', 'linux/buildroot/external/package/lume-core-prboom/**', 'linux/buildroot/external/package/lume-core-snes9x2010/**', 'linux/buildroot/external/package/lume-core-tyrquake/**', 'linux/buildroot/external/package/lume-core-lutro/**', 'linux/buildroot/external/package/lume-core-play/**', 'linux/buildroot/external/package/lume-core-mupen64plus-next/**', 'linux/tests/**', 'desktop/bartop.js', 'ps4/SDL2/**', 'ps4/_common/**', 'ps4/torrent/**', 'ps4/assets/**', 'ps4/tests/telas/**', 'ps4/tests/test_interface.sh', 'ps4/tests/test_fluidez.cpp', '.github/workflows/linux-app.yml']
   push:
-    branches: [linux-emuladores, reforma-console]
+    branches: [linux-emuladores, reforma-console, reforma-catalogo]
   workflow_dispatch:
 permissions:
   contents: read

@@ -35,8 +35,7 @@ jobs:
         run: |
           # vai dentro do sistema (/app0/assets/misc); sem o pacote inteiro não sai imagem
           mkdir -p ps4/assets/misc
-          gh release download capas -p capas.pak -D ps4/assets/misc --clobber
-          node desktop/tools/capas-pacote.mjs confere --pak ps4/assets/misc/capas.pak
+          bash .github/scripts/baixar-capas.sh ps4/assets/misc
 
       - name: Dependências do host
         run: |
@@ -145,7 +144,7 @@ jobs:
           done
           [ "$faltou" -eq 0 ] || exit 1
           # O Lume e os emuladores têm que estar dentro do sistema
-          cmp ps4/assets/misc/capas.pak "$out/target/app0/assets/misc/capas.pak" || { echo "o pacote de capas não está inteiro no sistema"; exit 1; }
+          for f in capas.pak capas-grandes.pak; do cmp "ps4/assets/misc/$f" "$out/target/app0/assets/misc/$f" || { echo "o pacote de capas não está inteiro no sistema"; exit 1; }; done
           for f in app0/lume app0/assets/fonts app0/sce_module/lume_pcsx_rearmed.prx app0/sce_module/lume_snes9x2010.prx \
                    usr/lib/libSDL2-2.0.so.0 usr/bin/lume-instalar-ssd etc/init.d/S95lume app0/lume-medir app0/lume-trocar usr/bin/lume-botao usr/bin/lume-atualizar-sistema \
                    usr/bin/lume-atualizacao etc/init.d/S00lume-atualizacao etc/lume-versao \

@@ -83,15 +83,20 @@ static void present() {      // um quadro da interface
     ultimo = SDL_GetPerformanceCounter();
 }
 
-// ---- capas no tamanho da tela (lume_art_*): uma thread amplia o pôster de 120x160 ou, para a capa em foco, reduz a original
-// guardada em covers/. A original só vale se for a mesma imagem do pôster (o pacote de capas pode ter trocado).
-struct ArteJob { int g, w, h; uint32_t ger; char key[24]; uint32_t *poster, *px; };
+// ---- capas no tamanho da tela (lume_art_*): uma thread amplia o pôster de 120x160 ou, para a capa em foco, reduz uma maior:
+// a do capas-grandes.pak ou a original guardada em covers/. A maior só vale se for a mesma imagem do pôster.
+struct ArteJob { int g, w, h; uint32_t ger; char key[24]; uint64_t bk[3]; uint32_t *poster, *px; };
 static const int ARTE_FILA = 6; static ArteJob arteQ[ARTE_FILA], arteR[ARTE_FILA]; static int nArteQ = 0, nArteR = 0, arteFora_ = 0, arteGeracao = 0;
 static SDL_mutex* arteMtx = nullptr; static SDL_sem* arteSem = nullptr;
 static uint32_t* origPx = nullptr; static int origW = 0, origH = 0; static char origKey[24] = "";     // só a thread usa; solta quando um jogo abre
 static void origSolta() { free(origPx); origPx = nullptr; origKey[0] = 0; }
-static void origAbre(const ArteJob& j) {
-    origSolta(); snprintf(origKey, sizeof origKey, "%s", j.key); char p[256]; snprintf(p, sizeof p, COVER_DIR "/%s", j.key); int len = 0; char* d = readFile(p, &len); if (!d) return;
+static char* origDoPacote(const uint64_t bk[3], int* len) {
+    uint32_t off = 0, n = 0; if (lume_capas_escolhe(&capasGrandes, 1, bk, &off, &n) < 0 || n < 16 || n > (4u << 20)) return nullptr;
+    FILE* f = fopen(capasGrandes.arquivo, "rb"); if (!f) return nullptr; char* d = (char*)malloc(n); bool ok = d && fseek(f, (long)off, SEEK_SET) == 0 && fread(d, 1, n, f) == n; fclose(f); if (!ok) { free(d); return nullptr; }
+    *len = (int)n; return d;
+}
+static void origLe(const ArteJob& j, char* d, int len) {     // solta d; origPx continua vazio se não for a imagem do pôster
+    if (!d) return;
     int w = 0, h = 0; uint8_t* px = lume_png_decode((const uint8_t*)d, len, &w, &h); free(d); if (!px || w <= 0 || h <= 0) { if (px) lume_png_free(px); return; }
     float s = 720.f / w; if (960.f / h > s) s = 960.f / h; int dw = w, dh = h; uint8_t* m = nullptr; if (s < 1) { dw = (int)(w * s + .5f); dh = (int)(h * s + .5f); m = shrinkRGBA(px, w, h, dw, dh); } else m = px;
     if (m && (origPx = (uint32_t*)malloc((size_t)dw * dh * 4))) { origW = dw; origH = dh; for (int i = 0; i < dw * dh; i++) origPx[i] = ((uint32_t)m[i * 4 + 3] << 24) | ((uint32_t)m[i * 4] << 16) | ((uint32_t)m[i * 4 + 1] << 8) | m[i * 4 + 2]; }
@@ -99,6 +104,10 @@ static void origAbre(const ArteJob& j) {
     const int n = LUME_POSTER_W * LUME_POSTER_H; uint32_t* c = (uint32_t*)malloc((size_t)n * 4); long long dif = 0; bool ok = c && lume_art_make(origPx, origW, origH, c, LUME_POSTER_W, LUME_POSTER_H);
     if (ok) for (int i = 0; i < n; i++) for (int k = 0; k < 24; k += 8) dif += abs((int)((c[i] >> k) & 255) - (int)((j.poster[i] >> k) & 255));
     free(c); if (!ok || dif > (long long)n * 3 * 14) { free(origPx); origPx = nullptr; }     // outra imagem: fica o pôster (a chave continua anotada)
+}
+static void origAbre(const ArteJob& j) {
+    origSolta(); snprintf(origKey, sizeof origKey, "%s", j.key); int len = 0; char* d = origDoPacote(j.bk, &len); origLe(j, d, len); if (origPx) return;
+    char p[256]; snprintf(p, sizeof p, COVER_DIR "/%s", j.key); d = readFile(p, &len); origLe(j, d, len);
 }
 static int arteMain(void*) {
     for (;;) {
@@ -124,7 +133,7 @@ static void artePassa() {      // thread principal: entrega o que ficou pronto (
     while (arteFora_ < ARTE_FILA) {
         ArteJob j; memset(&j, 0, sizeof j); if (!lume_art_want(&j.g, &j.ger, &j.w, &j.h)) break; const uint32_t* p = nullptr; int w = 0, h = 0;
         if (!lume_cover_poster(j.g, &p, &w, &h) || w != LUME_POSTER_W || h != LUME_POSTER_H || !(j.poster = (uint32_t*)malloc((size_t)w * h * 4))) { lume_art_done(j.g, j.ger, nullptr, j.w, j.h); break; }
-        memcpy(j.poster, p, (size_t)w * h * 4); snprintf(j.key, sizeof j.key, "%s", lume_cover_key(j.g)); arteFora_++; SDL_LockMutex(arteMtx); arteQ[nArteQ++] = j; SDL_UnlockMutex(arteMtx); SDL_SemPost(arteSem);
+        memcpy(j.poster, p, (size_t)w * h * 4); snprintf(j.key, sizeof j.key, "%s", lume_cover_key(j.g)); capasKeys(j.g, j.bk); if (capaEscolhida(j.g)) j.bk[0] = j.bk[1] = 0; arteFora_++; SDL_LockMutex(arteMtx); arteQ[nArteQ++] = j; SDL_UnlockMutex(arteMtx); SDL_SemPost(arteSem);
     }
 }
 static void arteEsvazia() {    // antes de um jogo: nada de capa na memória

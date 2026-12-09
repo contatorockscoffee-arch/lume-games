@@ -3,8 +3,8 @@
 name: PS4 - PKG de teste
 on:
   push:
-    branches: [reforma-console]
-    paths: ['ps4/**', '.github/workflows/ps4-teste.yml']
+    branches: [reforma-console, reforma-catalogo]
+    paths: ['ps4/**', '.github/scripts/baixar-capas.sh', 'desktop/tools/capas-pacote.mjs', '.github/workflows/ps4-teste.yml']
   workflow_dispatch:
 concurrency:
   group: ps4-teste-${{ github.ref }}
@@ -22,6 +22,8 @@ jobs:
         run: sh ps4/tests/test_roms_grupos.sh
       - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
         run: sh ps4/tests/test_pastas_roms.sh
+      - name: Capas e troca da lista com o app aberto (dados inventados)
+        run: for t in capas_abertura capas_grandes troca consoles; do sh "ps4/tests/test_$t.sh" || exit 1; done
       - name: Interface do PS4 - telas, letras, navegação e tempo dos quadros (dados inventados)
         run: LUME_SO="ps4:1920:" sh ps4/tests/test_interface.sh
 
@@ -67,11 +69,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ps4/assets/misc
-          if gh release download capas -p capas.pak -D ps4/assets/misc --clobber 2>/dev/null; then
-            echo "Capas incluídas."
-          else
-            echo "::warning::Release capas não encontrada; o PKG sai sem pacote de capas."
-          fi
+          bash .github/scripts/baixar-capas.sh ps4/assets/misc
 
       - name: Testes do PS4 que rodam no PC (dados inventados)
         shell: pwsh

@@ -153,7 +153,7 @@ async function runCapasCi(owner){
     await new Promise(r=>mainWindow.webContents.once('did-finish-load',r));
     // a parte do app (renderer) espera as fontes, junta os itens com as mesmas chaves da Loja e busca as capas
     // limite de tempo: para a busca e exporta o que já achou (o banco é salvo; a próxima rodada continua)
-    const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0;
+    const limite=Number(process.env.LUME_CAPAS_LIMITE_MIN)||0,ate=limite>0?Date.now()+limite*60000:Infinity;
     if(limite>0)setTimeout(()=>{log('limite de tempo: parando a busca e exportando');owner.cancelar()},limite*60000).unref?.();
     // erros da parte do app vão para o log (só a mensagem; sem nomes do catálogo)
     mainWindow.webContents.on('console-message',(_e,level,message,line,source)=>{if(level>=3)log('renderer: '+String(message).slice(0,300)+' ('+path.basename(String(source||''))+':'+line+')')});
@@ -161,10 +161,11 @@ async function runCapasCi(owner){
     const r=await mainWindow.webContents.executeJavaScript(chamada,true);
     log('busca terminou: '+(r&&r.ok?'ok':'falhou'));
     if(!r||!r.ok)throw new Error(r?.erro||'busca não terminou');
+    const grandes=await owner.melhorar({ate});      // com o tempo que sobrou
     const d=await owner.exportar({alvo:'desktop',saida:path.join(saida,'desktop','capas')});
     const p=await owner.exportar({alvo:'ps4',saida:path.join(saida,'ps4','capas.pak')});
     log('pacotes gerados (resumo.json, só no Artifacts)');
-    fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
+    fs.writeFileSync(path.join(saida,'resumo.json'),JSON.stringify({em:new Date().toISOString(),busca:r,grandes,desktop:{capas:d.capas,imagens:d.imagens,gerados:d.gerados},ps4:{capas:p.capas,bytes:p.bytes}},null,2));
     // capas que o dono trocou: só estas podem mudar num pacote já publicado (tools/capas-pacote.mjs)
     fs.writeFileSync(path.join(saida,'trocadas.json'),JSON.stringify(Object.entries((await owner.load()).itens||{}).filter(([,e])=>e&&e.id&&(e.dono||e.manual)).map(([k])=>k)));
     // relatório para o dono (vai só para o Artifacts do workflow): itens que ficaram com capa gerada

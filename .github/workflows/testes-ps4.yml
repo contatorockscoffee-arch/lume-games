@@ -23,6 +23,8 @@ jobs:
         run: sh ps4/tests/test_capas_url.sh
       - name: Segunda abertura e lista nova não pedem capas de novo; a escolhida vence (dados inventados)
         run: sh ps4/tests/test_capas_abertura.sh
+      - name: Capa nítida na estante (dados inventados)
+        run: sh ps4/tests/test_capas_grandes.sh
       - name: Console escrito por extenso é reconhecido
         run: sh ps4/tests/test_consoles.sh
       - name: Trocar a lista com o app aberto (dados inventados)

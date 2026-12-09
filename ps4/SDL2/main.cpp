@@ -2579,6 +2579,7 @@ static LumeCapasPacote capasPacs[] = {
 #endif
 };
 static const int CAPAS_N = (int)(sizeof capasPacs / sizeof *capasPacs);
+static LumeCapasPacote capasGrandes = {ASSETS "misc/capas-grandes.pak", nullptr, 0};   // as mesmas capas, maiores: só para a estante (lume_app_tela.h)
 static void loadCapasPacote(LumeCapasPacote& p) {
     FILE* f = fopen(p.arquivo, "rb"); if (!f) return;
     uint8_t head[16]; int n = fread(head, 1, 16, f) == 16 ? lume_capas_header(head) : -1;
@@ -2592,6 +2593,7 @@ static void loadCapasPacote(LumeCapasPacote& p) {
 static void loadCapasIndex() {
     capaFalhas.abre(DATA_DIR "/capas-falhas.bin"); capaJogos.abre(DATA_DIR "/capas-jogos.bin");
     for (int i = 0; i < CAPAS_N; i++) loadCapasPacote(capasPacs[i]);
+    loadCapasPacote(capasGrandes);
 }
 // Chaves do item: até duas pelo título e pelo nome do arquivo; a terceira é o endereço da capa no catálogo. Roda no laço principal.
 static int capasKeys(int g, uint64_t out[3]) {

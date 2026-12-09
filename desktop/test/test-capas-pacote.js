@@ -41,6 +41,22 @@ const id=t=>require('crypto').createHash('sha1').update(t).digest('hex').slice(0
   const comLink=faz('link',V);fs.writeFileSync(path.join(comLink,'desktop','capas','descricoes.json'),JSON.stringify({v:1,itens:{a:{url:'magnet:?xt=urn:btih:'+'0'.repeat(40)}}}));
   r=roda('confere','--desktop',path.join(comLink,'desktop','capas'));assert.strictEqual(r.code,1);assert.match(r.txt,/link de download/);
 
+  // ---------- capas grandes (estante do PS4 e do Bartop): a mesma imagem pode melhorar; outra imagem não entra
+  const med=(w,h,t)=>{const b=Buffer.from('ffd8ffc000110800000000','hex');b.writeUInt16BE(h,7);b.writeUInt16BE(w,9);return Buffer.concat([b,Buffer.from(t)])};
+  const G=(d,o)=>P.gravarPak(path.join(d,'ps4','capas-grandes.pak'),new Map(Object.entries(o).map(([k,b])=>[K.fnv1a64(k),b]))),lerG=d=>P.lerPak(path.join(d,'ps4','capas-grandes.pak'));
+  assert.strictEqual(P.pontos(med(360,480,'x')),360*480);
+  const ga=faz('ga',V),gn=faz('gn',{...V,'ps4/CUSA90002':'OUTRA','ps4/CUSA90009':'nove'});
+  G(ga,{'ps4/CUSA90001':med(240,320,'um'),'ps4/CUSA90002':med(240,320,'dois'),'rom/snes/jogoteste':med(360,480,'tres')});
+  G(gn,{'ps4/CUSA90001':med(360,480,'um maior'),'ps4/CUSA90002':med(360,480,'OUTRA'),'rom/snes/jogoteste':med(240,320,'tres menor'),'ps4/CUSA90009':med(200,267,'nove')});
+  P.juntar({antes:ga,novo:gn});let g=lerG(gn);const tem=(k,t)=>assert.ok(g.get(K.fnv1a64(k)).toString('latin1').endsWith(t),k+' devia ser '+t);
+  tem('ps4/CUSA90001','um maior');tem('ps4/CUSA90002','dois');tem('rom/snes/jogoteste','tres');tem('ps4/CUSA90009','nove');
+  assert.throws(()=>{const d=faz('gmenor',V);G(d,{'ps4/CUSA90001':med(240,320,'um')});P.conferirJuncao({antes:ga,novo:d})},/perderia 2 e mudaria 0/);
+  const gl=faz('gl',{...V,'ps4/CUSA90009':'nove'});G(gl,{'ps4/CUSA90001':med(360,480,'um maior'),'ps4/CUSA90009':med(360,480,'n'.repeat(500))});
+  P.juntar({antes:ga,novo:gl,limite:200});g=lerG(gl);tem('ps4/CUSA90001','um maior');assert.strictEqual(g.size,3,'não cabe: fica o que já estava');
+  // a release ainda não tem as grandes: a montagem faz com as do desktop, com as mesmas chaves
+  r=roda('grandes','--desktop',path.join(antes,'desktop','capas'),'--pak',path.join(T,'g.pak'));assert.strictEqual(r.code,0,r.txt);
+  assert.ok(P.lerPak(path.join(T,'g.pak')).get(K.fnv1a64('ps4/CUSA90001')).equals(jpg('um')));
+
   // ---------- troca na release
   const rel=path.join(T,'release.json'),bin=path.join(T,'bin');fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin,'gh.js'),`const fs=require('fs'),path=require('path'),F=process.env.REL;let a=JSON.parse(fs.readFileSync(F));const v=process.argv.slice(2),grava=()=>fs.writeFileSync(F,JSON.stringify(a));
@@ -51,7 +67,7 @@ else if(m==='DELETE'){a=a.filter(s=>s.id!==id);grava()}else{const n=v[v.indexOf(
   fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nexec "'+b(process.execPath)+'" "'+b(path.join(bin,'gh.js'))+'" "$@"\n',{mode:0o755});
   const bash=win&&['C:/Program Files/Git/bin/bash.exe'].find(f=>fs.existsSync(f))||'bash';
   const sh=(env,...a)=>spawnSync(bash,['-c','PATH="'+u(bin)+':$PATH"; exec bash "$0" "$@"',b(path.join(RAIZ,'.github','scripts','trocar-capas.sh')),...a.map(b)],{encoding:'utf8',env:{...process.env,REL:rel,GITHUB_REPOSITORY:'teste/teste',...env}});
-  const NOMES=['capas-desktop.tar','capas.pak','banco-capas.tar'];
+  const NOMES=['capas-desktop.tar','capas.pak','capas-grandes.pak','banco-capas.tar'];
   const inicio=()=>fs.writeFileSync(rel,JSON.stringify(NOMES.map((name,i)=>({id:i+1,name,size:5,state:'uploaded',txt:'velho'}))));
   const ve=()=>Object.fromEntries(JSON.parse(fs.readFileSync(rel)).map(s=>[s.name,s.txt])),novos=NOMES.map(n=>{const p=path.join(T,n);fs.writeFileSync(p,'novo '+n);return p});
   inicio();r=sh({},'trocar',...novos);assert.strictEqual(r.status,0,r.stdout+r.stderr);
@@ -65,7 +81,8 @@ else if(m==='DELETE'){a=a.filter(s=>s.id!==id);grava()}else{const n=v[v.indexOf(
   // ---------- workflows: sem pacote inteiro não sai instalador, PKG nem imagem
   const wf=n=>fs.readFileSync(path.join(RAIZ,'.github','workflows',n),'utf8');
   assert.match(wf('desktop.yml'),/capas-pacote\.mjs confere --desktop capas/);
-  for(const n of ['ps4.yml','linux.yml'])assert.match(wf(n),/capas-pacote\.mjs confere --pak ps4\/assets\/misc\/capas\.pak/,n);
+  for(const n of ['ps4.yml','ps4-teste.yml','linux.yml'])assert.match(wf(n),/baixar-capas\.sh ps4\/assets\/misc/,n);
+  assert.match(fs.readFileSync(path.join(RAIZ,'.github','scripts','baixar-capas.sh'),'utf8'),/for f in capas\.pak capas-grandes\.pak; do node "\$F" confere/);
   for(const n of ['desktop.yml','ps4.yml','linux.yml'])assert.ok(!/sai sem pacote de capas/.test(wf(n)),n+' ainda só avisa');
   assert.match(wf('bartop.yml'),/app0\/assets\/misc\/capas\.pak/);
   assert.match(wf('capas.yml'),/capas-pacote\.mjs juntar[\s\S]*trocar-capas\.sh trocar/);assert.ok(!/upload capas .*--clobber/.test(wf('capas.yml')));
