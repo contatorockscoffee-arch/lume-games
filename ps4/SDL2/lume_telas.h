@@ -432,8 +432,8 @@ static void ajMonta() {
     p(AJ_TITULO, 0, "Durante o jogo"); op("scale"); op("smooth"); op("scanlines"); op("hud");
     p(AJ_TITULO, 0, "Downloads"); op("zip_rom");
 #ifdef LUME_LINUX
-    p(AJ_TITULO, 0, "Bartop"); p(AJ_CTL, 0); p(AJ_WIFI, 0); op("som"); op("tela_res"); op("tela_formato"); op("remoto"); p(AJ_NUVEM, NCLOUD - 1); p(AJ_ENERGIA, 0); op("tempos");
     p(AJ_TITULO, 0, "Modo TV"); op("spotify"); p(AJ_INFO, 0, "Netflix, YouTube e espelhar o celular", "Na aba TV. Só rodam enquanto estão abertos.");
+    p(AJ_TITULO, 0, "Bartop"); p(AJ_CTL, 0); p(AJ_WIFI, 0); op("som"); op("tela_res"); op("tela_formato"); op("remoto"); p(AJ_NUVEM, NCLOUD - 1); p(AJ_ENERGIA, 0); op("tempos");
     p(AJ_TITULO, 0, "Pastas e ajuda"); p(AJ_INFO, 0, "Seus jogos", "/data/lume/roms/<console>"); p(AJ_INFO, 0, "BIOS", "/data/lume/bios"); p(AJ_INFO, 0, "Saves e estados", "/data/lume/saves e /data/lume/states");
 #else
     p(AJ_TITULO, 0, "Lume"); p(AJ_NUVEM, NCLOUD - 1); op("tempos");

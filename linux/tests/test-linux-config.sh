@@ -115,8 +115,8 @@ grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a li
 awk '/^#if defined\(LUME_LINUX\)/,/^#else/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
 grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
     && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
-grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
+grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, TV, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
 
 # --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
 if command -v cc >/dev/null 2>&1; then

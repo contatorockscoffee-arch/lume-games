@@ -18,7 +18,7 @@ int main(void) {
     const char* l = "{\"DATA\":{\"https://example.com/1.t\":{\"name\":\"Alfa\",\"console\":\"teste1\"},\"https://example.com/2.t\":{\"name\":\"Beta\",\"console\":\"teste1\"}}}";
     lume_add_feed(l, (int)strlen(l), LUME_FEED_ROMS); lume_end_catalog();
     for (int s = 0; s < 12; s++) lume_set_system_count(s, s);
-    for (int g = 0; g < 3; g++) { lume_setting_set("grid", g); for (int i = 0; i < 6; i++) { ap(LB_DOWN, 2); ap(LB_RIGHT, 8); ap(LB_R1); } }
+    for (int g = 0; g < 3; g++) { lume_setting_set("grid", g); for (int i = 0; i < 7; i++) { ap(LB_DOWN, 2); ap(LB_RIGHT, 8); ap(LB_R1); } }   // 7 abas, com a TV
     acao(); ap(LB_L1);                                        // de Jogos para Ajustes
     ap(LB_DOWN, 60); ap(LB_UP, 7); ap(LB_CROSS);              // Reiniciar ou desligar: antes de Medir a fluidez e das 6 linhas de ajuda
     ap(LB_CROSS); printf("energia_sem_ler=%d\n", energia());          // começa em Cancelar
