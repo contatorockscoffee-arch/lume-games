@@ -119,9 +119,9 @@ async function monta(pasta){
   const ctl=async(rota,v)=>(await fetch('http://127.0.0.1:'+portaCtl+rota,{method:'POST',body:JSON.stringify(v??null)})).json();
   const alvos=async()=>{try{return await(await fetch('http://127.0.0.1:'+portaCdp+'/json/list')).json()}catch{return []}};
   const janela=async(trecho,ms=45000)=>{for(const fim=Date.now()+ms;Date.now()<fim;await dorme(200)){const t=(await alvos()).find(t=>t.type==='page'&&t.url.includes(trecho));if(t){const p=await liga(t.webSocketDebuggerUrl);if(trecho!=='index.html')return p;return p}}throw new Error('A janela '+trecho+' não abriu.')};
-  async function abre(){
+  async function abre(raiz=desktop){
     const electron=require(path.join(desktop,'node_modules','electron'));
-    app=spawn(electron,['-r',path.join(__dirname,'preparo.js'),'.','--remote-debugging-port='+portaCdp,'--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{cwd:desktop,stdio:['ignore','pipe','pipe'],
+    app=spawn(electron,['-r',path.join(__dirname,'preparo.js'),'.','--remote-debugging-port='+portaCdp,'--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{cwd:raiz,stdio:['ignore','pipe','pipe'],
       env:{...process.env,LUME_HOMEBREW_USER_DATA:perfil,LUME_CATALOGO_TESTE:em('catalogo.json'),LUME_API_URL:API,LUME_CONVITE_CONTA:'0',LUME_UPDATE_MANIFEST:'http://127.0.0.1:'+manifesto.address().port+'/x.json',LUME_OWNER_PASTA:em('capas-dono'),LUME_TESTE_ARQUIVOS:'http://127.0.0.1:'+servidor.address().port,LUME_TESTE_CONTROLE:String(portaCtl)}});
     const diario=fs.createWriteStream(em('app.log'),{flags:'a'});app.stdout.pipe(diario);app.stderr.pipe(diario);
     return janela('index.html');

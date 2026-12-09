@@ -15,7 +15,7 @@ const ANDA=`(async()=>{
   const vistos=new Set(),fila=[document.activeElement];let passos=0;
   while(fila.length&&passos<2600){
     const e=fila.shift();if(!e||e===document.body||vistos.has(e)||!e.isConnected)continue;vistos.add(e);
-    if(e.matches('.media-card')&&[...vistos].filter(x=>x.matches('.media-card')).length>40)continue;
+    if(e.matches('.media-card')&&[...vistos].filter(x=>x.matches('.media-card')).length>90)continue;
     for(const d of ['up','down','left','right']){
       if(!e.isConnected)break;
       // barra e linha com valor mudam de valor para os lados; a estante anda: aqui só interessa sair delas
