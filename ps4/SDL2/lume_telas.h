@@ -286,7 +286,19 @@ static void desenhaLetraGrande() {      // ao pular com L2/R2
 static int CON_COLS = 4, CON_W = 400, CON_H = 220; static const int CON_G = 20, CON_Y = 210;
 static void conLayout() { bool e = estreita(); CON_COLS = e ? 3 : 5; CON_H = e ? 200 : 196;   // 2.6.3: 4 -> 5 colunas, cards mais baixos
     CON_W = (LARG() - (CON_COLS - 1) * CON_G) / CON_COLS; }
-static int conLinhas() { return (CORPO_FIM - CON_Y + CON_G) / (CON_H + CON_G); }
+static const int EMU_BAN_H = 92;   // banner "Entrar no modo emulador" no fim da aba Emulador (PS4, fora do modo)
+static bool emuBannerVisivel() { return MODO_EMU && !emuModo && tab == TAB_LIB && !libLevel; }
+static int conFim() { return emuBannerVisivel() ? CORPO_FIM - EMU_BAN_H - 14 : CORPO_FIM; }
+static int conLinhas() { return (conFim() - CON_Y + CON_G) / (CON_H + CON_G); }
+static void desenhaEmuBanner() {
+    if (!emuBannerVisivel()) return;
+    int x = MX(), w = LARG(), y = CORPO_FIM - EMU_BAN_H; bool f = emuBanner;
+    fillRound(x, y, w, EMU_BAN_H, 22, f ? T->brasa : T->chapa); if (T->claro && !f) strokeRound(x, y, w, EMU_BAN_H, 22, 1, T->linha);
+    drawText(LF_M28, x + 32, textYCenter(LF_M28, y + 6, 40), "Modo emulador", f ? T->sobreBrasa : T->texto);
+    drawText(LF_R24, x + 32, textYCenter(LF_R24, y + 46, 34), "Tira a Loja da memória e os jogos rodam mais leves.", f ? T->sobreBrasa : T->apoio);
+    const char* b = f ? "Aperte X para entrar" : "Seta para baixo para entrar"; drawText(LF_M24, x + w - 32 - textW(LF_M24, b), textYCenter(LF_M24, y, EMU_BAN_H), b, f ? T->sobreBrasa : T->apoio);
+    if (f) strokeRound(x - 4, y - 4, w + 8, EMU_BAN_H + 8, 26, 4, T->luz);
+}
 static const Img* conArt(int s, int bw, int bh) {     // foto reduzida para a caixa, guardada pronta
     const Img& o = sysArt[s]; if (!o.px) return 0;
     float k = (float)bw / o.w; if ((float)bh / o.h < k) k = (float)bh / o.h; if (k > 1) k = 1;
@@ -299,11 +311,11 @@ static void conEstado(SB& t, int s) {
     if (SYS_AVISO[s][0]) { if (t.n) t.s("  •  "); t.s(SYS_AVISO[s]); } else if (!t.n) t.s("Sem jogos ainda");
 }
 static void desenhaConsoles() {
-    conLayout(); desenhaTitulo("Emuladores"); if (!nCon) { telaVazia(380, IC_CONTROLE, "Nenhum jogo ainda", romHint); return; }
-    int passo = CON_H + CON_G, desl = fround(rolaCon.p * passo); Corte o = clipSet(0, CON_Y - 22, SW, 1012 - CON_Y + 22);
+    conLayout(); desenhaTitulo("Emuladores"); desenhaEmuBanner(); if (!nCon) { telaVazia(380, IC_CONTROLE, "Nenhum jogo ainda", romHint); return; }
+    int passo = CON_H + CON_G, desl = fround(rolaCon.p * passo), fimCon = emuBannerVisivel() ? conFim() + 8 : 1012; Corte o = clipSet(0, CON_Y - 22, SW, fimCon - CON_Y + 22);
     for (int volta = 0; volta < 2; volta++) for (int k = imax(0, (int)rolaCon.p - 1) * CON_COLS; k < nCon; k++) {
-        int x = MX() + k % CON_COLS * (CON_W + CON_G), y = CON_Y + k / CON_COLS * passo - desl, s = conList[k]; bool foco = k == conSel && zone == Z_GRID;
-        if (y >= 1012) break; if (foco != (volta == 1) || y + passo <= CON_Y - 22) continue;
+        int x = MX() + k % CON_COLS * (CON_W + CON_G), y = CON_Y + k / CON_COLS * passo - desl, s = conList[k]; bool foco = k == conSel && zone == Z_GRID && !emuBanner;
+        if (y >= fimCon) break; if (foco != (volta == 1) || y + passo <= CON_Y - 22) continue;
         int ex = foco ? fround(CON_W * .015f * focoA.v) : 0, ah = estreita() ? 92 : 96, ax = x + CON_W / 2, ay = y + 18 + ah / 2, ty = y + 18 + ah;
         fillRound(x - ex, y - ex, CON_W + 2 * ex, CON_H + 2 * ex, 22, foco ? T->chapa2 : T->chapa); if (T->claro) strokeRound(x - ex, y - ex, CON_W + 2 * ex, CON_H + 2 * ex, 22, 1, T->linha);
         if (T->palco.a) { glowRound(ax - 30, ay - 4, 60, 8, 4, 70, T->palco); fillRound(ax - 30, ay - 4, 60, 8, 4, T->palco); }     // luz fraca: faz aparecer os consoles pretos
@@ -312,7 +324,7 @@ static void desenhaConsoles() {
         drawTextFitC(LF_R24, ax, textYCenter(LF_R24, ty + (estreita() ? 42 : 48), 34), t.b, SYS_AVISO[s][0] ? T->erro : T->apoio, CON_W - 32);
         marcaLinha(x, y, CON_W, CON_H, PL_NAME[SYS_PL[s]]); if (foco) strokeRound(x - ex - 4, y - ex - 4, CON_W + 2 * ex + 8, CON_H + 2 * ex + 8, 26, 4, T->luz);
     }
-    clipVolta(o); rolagem(SW - MX() + (estreita() ? 24 : 34), CON_Y, CORPO_FIM - CON_Y, rolaCon.p, conLinhas(), (nCon + CON_COLS - 1) / CON_COLS);
+    clipVolta(o); rolagem(SW - MX() + (estreita() ? 24 : 34), CON_Y, conFim() - CON_Y, rolaCon.p, conLinhas(), (nCon + CON_COLS - 1) / CON_COLS);
 }
 
 // ---------------------------------------------------------------- Downloads: lista

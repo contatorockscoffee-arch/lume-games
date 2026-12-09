@@ -1,5 +1,6 @@
 #!/bin/sh
 # 2.6.4: "Apagar do disco" só apaga dentro da pasta de ROMs (lume_apagar.h). Caminhos inventados.
+# 2.6.8: jogo que vem com o Lume (builtin:) sai da biblioteca em vez de dar "fora da pasta de ROMs".
 set -e
 P=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cat > "$T/t.cpp" <<'C'
@@ -24,6 +25,13 @@ int main() {
     v("/data/lume/romsX/snes/x.sfc", LUME_APAGAR_NAO, 0);
     v("/data/lume/saves/snes/x.srm", LUME_APAGAR_NAO, 0);
     v("/user/app/x.pkg", LUME_APAGAR_NAO, 0);
+    // 2.6.8: jogo que vem com o Lume (Cave Story): sai da biblioteca, nada é apagado do disco
+    v("builtin:cavestory", LUME_APAGAR_ESCONDER, "cavestory");
+    v("builtin:mrboom", LUME_APAGAR_ESCONDER, "mrboom");
+    v("builtin:", LUME_APAGAR_NAO, 0);
+    v("builtin:../saves", LUME_APAGAR_NAO, 0);
+    v("builtin:Cave/x", LUME_APAGAR_NAO, 0);
+    if (!lume_lista_tem("mrboom\r\ncavestory\n", "cavestory") || lume_lista_tem("cavestory2\n", "cavestory") || lume_lista_tem("", "cavestory")) { printf("FALHA lista de escondidos\n"); f++; }
     if (!lume_rom_mesmo_nome("Jogo (Disco 1).cue", "Jogo (Disco 1).bin") || lume_rom_mesmo_nome("Jogo (Disco 1).cue", "Jogo (Disco 2).bin") || lume_rom_mesmo_nome("Jogo.cue", "Jogo Teste.bin")) { printf("FALHA mesmo nome\n"); f++; }
     printf(f ? "%d falhas\n" : "ok: apagar só dentro da pasta de ROMs\n", f); return f != 0;
 }

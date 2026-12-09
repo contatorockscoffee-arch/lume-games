@@ -255,9 +255,11 @@ static void telasComuns() {
     // emuladores
     ap(LB_L1);   // de Downloads para Emuladores
     if (MODO_EMU) {
-        if (!emuPergunta || tab != TAB_DOWNLOADS) falha("modo emulador: L1 até Emuladores não perguntou");
-        tela("emulador-entrar"); ap(LB_CIRCLE); if (emuModo || tab != TAB_HOME) falha("modo emulador: Pular não seguiu para a Loja");
-        ap(LB_R1); ap(LB_CROSS); if (!emuModo || tab != TAB_LIB || lume_pode_recarregar()) falha("modo emulador: Entrar não ficou só nos emuladores");
+        // 2.6.8: a aba abre sem perguntar; o banner do fim (seta para baixo e X) entra no modo emulador
+        if (emuPergunta || tab != TAB_LIB || emuModo) falha("modo emulador: L1 até Emuladores não abriu a aba sem perguntar");
+        ap(LB_DOWN, 12); if (!emuBanner) falha("modo emulador: seta para baixo não chegou ao banner"); tela("emulador-banner");
+        ap(LB_UP); if (emuBanner) falha("modo emulador: seta para cima não saiu do banner"); ap(LB_DOWN, 12);
+        ap(LB_CROSS); if (!emuModo || tab != TAB_LIB || lume_pode_recarregar()) falha("modo emulador: X no banner não entrou só nos emuladores");
     }
     vai(TAB_LIB); tela("emuladores"); ap(LB_DOWN); ap(LB_RIGHT, 2); tela("emuladores-foco"); ap(LB_TRIANGLE); tela("emuladores-opcoes"); ap(LB_CIRCLE); ap(LB_DOWN, 6); tela("emuladores-fim"); ap(LB_UP, 9); tela("emuladores-botao");
     ap(LB_DOWN); ap(LB_CROSS); tela("console"); ap(LB_UP); tela("console-fileira"); ap(LB_UP); tela("console-botoes"); ap(LB_CIRCLE, 2);
@@ -333,9 +335,9 @@ static void navegaJogos(int v) {
 }
 static void navega() {
     telaNome = "navegação"; temaT = 0; contagem(20); if (NAV_TABS[0] != TAB_JOGOS) falha("a primeira aba não é Jogos");
-    // No PS4 a volta pula Emuladores (a pergunta do modo emulador responde "Pular" e segue para a aba seguinte).
-    int t = tab, nv = NAV_TAB_COUNT - (MODO_EMU ? 1 : 0); for (int i = 0; i < nv; i++) { ap(LB_R1); if (emuPergunta) ap(LB_CIRCLE); } if (tab != t) falha("R1 não dá a volta nas abas");
-    for (int i = 0; i < nv; i++) { ap(LB_L1); if (emuPergunta) ap(LB_CIRCLE); } if (tab != t) falha("L1 não dá a volta nas abas");
+    // 2.6.8: no PS4 a volta passa por Emuladores sem perguntar nada (antes: "Entrar ou Pular" a cada passagem).
+    int t = tab, nv = NAV_TAB_COUNT; for (int i = 0; i < nv; i++) { ap(LB_R1); if (emuPergunta) falha("R1 abriu a pergunta do modo emulador"); } if (tab != t) falha("R1 não dá a volta nas abas");
+    for (int i = 0; i < nv; i++) { ap(LB_L1); if (emuPergunta) falha("L1 abriu a pergunta do modo emulador"); } if (tab != t) falha("L1 não dá a volta nas abas");
     navegaJogos(0); navegaJogos(1);
     vai(TAB_LIB);
     for (int c = 0; c < nCon; c++) {
@@ -364,7 +366,7 @@ static void trocaLista() {
     for (int i = 0; i < 50; i++) { snprintf(b, sizeof b, "%s\"https://example.com/n%d.t\":{\"name\":\"Novo %d\",\"console\":\"snes\",\"size\":1000}", i ? "," : "", i, i); n += b; } n += "}}";
     for (int t : {(int)TAB_JOGOS, (int)TAB_LOJA, (int)TAB_LIB, (int)TAB_DOWNLOADS}) {
         vai(t); if (t == TAB_JOGOS || t == TAB_LOJA) { ap(LB_OPTIONS); if (!flOn || lume_pode_recarregar()) falha("a lista trocaria com Filtros aberto"); ap(LB_CIRCLE); }
-        if (t == TAB_LIB && MODO_EMU) { espera(500); if (lume_pode_recarregar()) falha("a lista trocaria dentro do modo emulador"); continue; }   // espera a saída
+        if (t == TAB_LIB && MODO_EMU) { ap(LB_DOWN, 12); ap(LB_CROSS); espera(500); if (lume_pode_recarregar()) falha("a lista trocaria dentro do modo emulador"); continue; }   // espera a saída
         espera(500); if (!lume_pode_recarregar()) falha("a lista não pode trocar na aba %s", TAB_NAME[t]);
         lume_begin_catalog(); lume_add_feed(n.c_str(), (int)n.size(), LUME_FEED_ROMS); int av = lume_add_avulso("https://example.com/saiu.t", "Saiu da lista", "", 0, "saiu.t"); lume_dl_set(av, LUME_DL_DONE, 1, 0, 0, 1, "");
         lume_end_catalog(); app(); assenta(); lume_render();
