@@ -1,16 +1,15 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,powerSaveBlocker,session,protocol,net,safeStorage,nativeImage}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,powerSaveBlocker,session,protocol,net,safeStorage,nativeImage,nativeTheme}=require('electron');
 const path=require('path');
 const fs=require('fs');
 const fsp=fs.promises;
 const os=require('os');
 const {randomUUID}=require('node:crypto');
-const {spawn}=require('node:child_process');
 const ftp=require('basic-ftp');
 const {createUpdater}=require('./app-updater');
 const {extractArchive}=require('./extract');
 const {lookupWikiGames}=require('./wiki-metadata');
 const {githubCatalogUrl,publicHttps}=require('./app/catalog-json');
-const {registerFtpExplorer}=require('./ftp-explorer');
+const {createAparencia}=require('./aparencia');
 const {registerFtpManager}=require('./ftp-manager');
 const {registerRemotePlay}=require('./remote-play');
 const {registerBartop}=require('./bartop');
@@ -82,6 +81,7 @@ function libraryDirectory(kind,consoleId){
 }
 
 let mainWindow;
+const aparencia=createAparencia({app,ipcMain,nativeTheme});aparencia.register(()=>mainWindow);
 const archiveSession=()=>session.fromPartition('persist:lume-archive');
 const send=(channel,data)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,data)};
 const activeDownloadControllers=new Map();
@@ -89,7 +89,7 @@ const activeDownloadControllers=new Map();
 function createWindow({show=true}={}){
   mainWindow=new BrowserWindow({
     width:1440,height:900,minWidth:960,minHeight:640,show,
-    backgroundColor:'#070817',title:'Lume Homebrew',icon:path.join(__dirname,'app','lume.png'),
+    backgroundColor:aparencia.corDeFundo(),title:'Lume',icon:path.join(__dirname,'app','lume.png'),
     webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:show}
   });
   mainWindow.setMenuBarVisibility(false);
@@ -150,7 +150,7 @@ app.whenReady().then(()=>{
   let cloud=null;
   const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,
     libraryRoot:()=>path.join(libraryRoot(),'roms'),onGameClosed:()=>cloud?.syncSoon(800,'jogo fechado'),
-    packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
+    som:aparencia.som,packageCover:pack.lookup,packageOnly:()=>!owner.enabled()});     // 2.9.0: quem não é dono só usa as capas do pacote
   cloud=createCloudSync({app,ipcMain,safeStorage,send,isPlaying:retro.isPlaying,onAccount:account=>owner.setAccount(account)});
   retro.register();cloud.register();
   // 2.9.4: electron . --gerar-capas-ci  (workflow "Capas - atualizar pacote"; precisa de LUME_CAPAS_CI=1).
@@ -174,17 +174,6 @@ ipcMain.handle('big-picture',(_event,on)=>{
   const zoom=on?bigPictureZoom():1;
   mainWindow.webContents.setZoomFactor(zoom);
   return {on,zoom};
-});
-// Remote Play no desktop: o Lume inicia o Chiaki-NG portátil incluído na instalação.
-ipcMain.handle('chiaki-launch',async(_event,options={})=>{
-  const base=app.isPackaged?path.join(process.resourcesPath,'emuladores','chiaki-ng'):path.join(__dirname,'vendor','emuladores','chiaki-ng');
-  const candidates=[path.join(base,'chiaki-ng-Win','chiaki.exe'),path.join(base,'chiaki.exe')];
-  const executable=candidates.find(file=>fs.existsSync(file));
-  if(!executable)return {ok:false,message:'Chiaki-NG não encontrado na instalação.'};
-  const args=Array.isArray(options.args)?options.args.filter(value=>typeof value==='string'):[];
-  const child=spawn(executable,args,{cwd:path.dirname(executable),detached:true,stdio:'ignore',windowsHide:false});
-  child.unref();
-  return {ok:true,pid:child.pid};
 });
 // 1.9.0: atualização automática com manifesto assinado (app-updater.js), igual ao PS4.
 const updater=createUpdater({app,ipcMain,send,net});
@@ -417,7 +406,6 @@ async function connectFtp(config){
   }finally{clearTimeout(timer)}
 }
 
-registerFtpExplorer({ipcMain,dialog,getWindow:()=>mainWindow,connect:connectFtp,send});
 registerFtpManager({ipcMain,shell,app,connect:connectFtp,send});
 // 2.2.0: Remote Play dentro do Lume (remote-play.js + vendor/remote-play/lume-rp-host.exe).
 registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});

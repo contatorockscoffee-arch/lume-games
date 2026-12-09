@@ -23,9 +23,9 @@
   }
   lista.addEventListener('click',e=>{const b=e.target.closest('[data-bt]'),a=b&&achados[Number(b.dataset.bt)];if(a)a.autorizado?conecta(a):autoriza(a)});
 
-  function abre(b,texto){ativo={b,viva:false};document.body.classList.add('bt-on');caixa.hidden=false;lista.hidden=true;q('#btBarra').hidden=true;tela.hidden=true;q('#btCodigo').hidden=true;recado(texto);window.scrollTo({top:0});ajusta()}
+  function abre(b,texto){ativo={b,viva:false};controla(true);document.body.classList.add('bt-on');caixa.hidden=false;lista.hidden=true;q('#btBarra').hidden=true;tela.hidden=true;q('#btCodigo').hidden=true;recado(texto);window.scrollTo({top:0});ajusta()}
   function fecha(aviso){
-    const tinha=ativo;ativo=null;document.body.classList.remove('bt-on');solta();somPara();caixa.hidden=true;lista.hidden=false;q('#btBarra').hidden=false;if(cheia)telaCheia(false);
+    const tinha=ativo;ativo=null;controla(false);document.body.classList.remove('bt-on');solta();somPara();caixa.hidden=true;lista.hidden=false;q('#btBarra').hidden=false;if(cheia)telaCheia(false);
     d.btFechar();if(aviso)showToast(aviso,true);if(tinha&&naAba)procura();
   }
   async function autoriza(b){
@@ -59,7 +59,7 @@
         // O jogo chega pequeno: a tela daqui tem a resolução da janela, para a ampliação sair nítida.
         const L=Math.max(v.W,Math.round(palco.clientWidth*devicePixelRatio)),k=L/v.W,A=Math.round(v.H*k);
         if(tela.width!==L||tela.height!==A){tela.width=L;tela.height=A;tela.style.aspectRatio=v.W+'/'+v.H;ajusta()}
-        if(v.x>0||v.y>0){ctx.fillStyle='#000';ctx.fillRect(0,0,L,A)}
+        if(v.x>0||v.y>0){ctx.fillStyle=window.lumeTema.cor('palco');ctx.fillRect(0,0,L,A)}
         ctx.imageSmoothingEnabled=v.suave||v.w<=img.width;ctx.drawImage(img,Math.round(v.x*k),Math.round(v.y*k),Math.round(v.w*k),Math.round(v.h*k));
         if(tela.hidden||!msg.hidden){tela.hidden=false;recado('');ajusta()}
         ativo.quadros=(ativo.quadros||0)+1;
@@ -113,7 +113,8 @@
     }
     d.btControle({botoes:botoes>>>0,eixos:eixos.map(v=>v?Math.max(0,Math.min(255,Math.round(127.5+v*127.5))):128)});
   }
-  setInterval(()=>{if(manda())estado()},8);
+  let ritmo=0;                                              // 125 vezes por segundo, só com a sessão aberta
+  const controla=on=>{clearInterval(ritmo);ritmo=on?setInterval(()=>{if(manda())estado()},8):0};
 
   async function telaCheia(on){cheia=on;document.body.classList.toggle('rp-full',on);q('#btCheia').textContent=on?'Sair da tela cheia':'Tela cheia';await d.rpFullscreen(on);setTimeout(ajusta,250);setTimeout(ajusta,700)}
   q('#btParar').addEventListener('click',()=>fecha());

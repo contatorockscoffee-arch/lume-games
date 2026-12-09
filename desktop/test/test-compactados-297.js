@@ -233,7 +233,7 @@ const f=(name,url)=>url?{name,url}:{name};
     const t=app('app/catalog-tools.js'),i=t.indexOf('downloadDesktop=async function'),corpo=t.slice(i,t.indexOf('};',i)).split(/\r?\n/).filter(l=>!l.trim().startsWith('//')).join('\n');
     assert.ok(corpo.indexOf('lumeDeveExtrair')>0&&corpo.indexOf('lumeDeveExtrair')<corpo.indexOf('await'));
     assert.ok(/downloadOne\(item,file,\{extrair\}\)/.test(corpo));
-    assert.ok(/torrentAdd\(\{magnet:file\.url,directory,extract,/.test(app('app/app.js')));
+    assert.ok(/torrentAdd\(\{magnet:file\.url,directory,extract[,}]/.test(app('app/app.js')));
     assert.ok(/extractArchive,openPath/.test(app('main.js')));
   });
 

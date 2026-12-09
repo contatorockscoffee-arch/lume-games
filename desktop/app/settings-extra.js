@@ -77,9 +77,9 @@
       const name=c.emulator?.name||'—';
       const actions=(c.emulator?.name?'<button type="button" class="ghost-button focusable" data-emuset="open-emu" data-id="'+esc(c.id)+'">Configurar</button>':'<span class="item-count">sem emulador incluído</span>')+
         (BIOS.has(c.id)?'<button type="button" class="ghost-button focusable" data-emuset="bios" data-id="'+esc(c.id)+'">Pasta da BIOS</button>':'');
-      return '<div class="emu-set-row"><span class="emu-set-tag" style="--c:'+esc(c.color||'#63e6ff')+'">'+esc(c.short)+'</span><span class="emu-set-name"><b>'+esc(c.name)+'</b><small>'+esc(name)+'</small></span><span class="emu-set-actions">'+videoControls(c)+actions+'</span></div>';
+      return '<div class="emu-set-row"><span class="emu-set-tag" style="--c:'+esc(c.color||'var(--luz)')+'">'+esc(c.short)+'</span><span class="emu-set-name"><b>'+esc(c.name)+'</b><small>'+esc(name)+'</small></span><span class="emu-set-actions">'+videoControls(c)+actions+'</span></div>';
     }).join('');
-    q('#emuSetCoresRows').innerHTML=web.map(c=>'<div class="emu-set-row"><span class="emu-set-tag" style="--c:'+esc(c.color||'#63e6ff')+'">'+esc(c.short)+'</span><span class="emu-set-name"><b>'+esc(c.name)+'</b><small>núcleo '+esc(c.core||'—')+'</small></span><span class="emu-set-actions">'+videoControls(c)+'</span></div>').join('');
+    q('#emuSetCoresRows').innerHTML=web.map(c=>'<div class="emu-set-row"><span class="emu-set-tag" style="--c:'+esc(c.color||'var(--luz)')+'">'+esc(c.short)+'</span><span class="emu-set-name"><b>'+esc(c.name)+'</b><small>núcleo '+esc(c.core||'—')+'</small></span><span class="emu-set-actions">'+videoControls(c)+'</span></div>').join('');
   }
   box.addEventListener('change',async event=>{
     const scale=event.target.closest('[data-emuset-scale]'),intro=event.target.closest('[data-emuset-intro]');

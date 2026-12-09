@@ -152,8 +152,6 @@ function createUpdater({app,ipcMain,send,net}){
     ipcMain.handle('app-update-state',()=>state);
     ipcMain.handle('app-update-check',()=>check(true));
     ipcMain.handle('app-update-install',()=>install());
-    // Compatibilidade com a 1.8.x (o download já é automático).
-    ipcMain.handle('app-update-download',()=>check(true));
     cleanupOldPortable();
     if(mode==='installer')cleanupOldInstallers();
   }

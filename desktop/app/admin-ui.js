@@ -182,7 +182,7 @@
     const r=A.importar(p,{destino});
     if(r.erro){aviso(r.erro);return}
     const substituir=$('#admModo',dlg).value==='substituir';
-    if(substituir&&rascunho.itens.length&&!confirm('Trocar o rascunho inteiro ('+rascunho.itens.length+' links) pelo que veio da planilha?'))return;
+    if(substituir&&rascunho.itens.length&&!await window.lumeDialogo.confirmar('Trocar o rascunho inteiro?\nSaem os '+rascunho.itens.length+' links de agora e fica só o que veio da planilha.',{ok:'Trocar',perigo:true}))return;
     const porId=new Map((substituir?[]:rascunho.itens).map(it=>[it.id,it]));
     let novos=0,atualizados=0;
     for(const it of r.itens){const antes=porId.get(it.id);if(antes){porId.set(it.id,{...antes,...it,capa:it.capa||antes.capa,varredura:antes.varredura});atualizados++}else{porId.set(it.id,it);novos++}}
@@ -270,10 +270,10 @@
     const d=A.diferenca(publicado.itens,itens);
     if(!d.entram&&!d.saem&&!d.mudam){aviso('O rascunho é igual ao publicado.');return}
     const conferir=rascunho.itens.filter(it=>it.certeza==='baixa').length;
-    if(!confirm('Publicar para todos os usuários do Lume?\n\nEntram: '+d.entram+'\nSaem: '+d.saem+'\nMudam: '+d.mudam+'\nTotal depois: '+d.total
+    if(!await window.lumeDialogo.confirmar('Publicar para todos os usuários do Lume?\n\nEntram: '+d.entram+'\nSaem: '+d.saem+'\nMudam: '+d.mudam+'\nTotal depois: '+d.total
       +(conferir?'\n\nAtenção: '+conferir+' links ainda estão com o tipo para conferir.':'')
       +(publicado.versao===0?'\n\nÉ a primeira publicação: as fontes antigas da Loja saem para todo mundo e fica só o catálogo oficial.':'')
-      +'\n\nDá para desfazer depois em "Histórico".'))return;
+      +'\n\nDá para desfazer depois em "Histórico".',{ok:'Publicar'}))return;
     aviso('Publicando…');
     try{
       const r=await window.desktop.cloudCatalog('publicar',{base:rascunho.base,itens});
@@ -288,8 +288,8 @@
   }
   // Zerar: publica um catálogo vazio. As fontes antigas saem de todos os apps e a Loja fica sem nada até a próxima publicação.
   async function zerar(){
-    if(!confirm('Zerar a Loja para TODOS os usuários do Lume?\n\nAs fontes antigas e tudo o que estiver publicado saem dos apps. A Loja fica vazia até você publicar de novo.\n\nJá salvou a Loja atual em Excel ("Exportar Loja atual…")? Depois de zerar, ela não aparece mais para exportar.'))return;
-    if(!confirm('Confirma? Isso vale para todo mundo na próxima vez que abrirem o app. (Dá para voltar em "Histórico / desfazer" se já houver versão publicada antes.)'))return;
+    if(!await window.lumeDialogo.confirmar('Zerar a Loja para TODOS os usuários do Lume?\n\nAs fontes antigas e tudo o que estiver publicado saem dos apps. A Loja fica vazia até você publicar de novo.\n\nJá salvou a Loja atual em Excel ("Exportar Loja atual…")? Depois de zerar, ela não aparece mais para exportar.',{ok:'Continuar',perigo:true}))return;
+    if(!await window.lumeDialogo.confirmar('Confirma?\nIsso vale para todo mundo na próxima vez que abrirem o app. (Dá para voltar em "Histórico / desfazer" se já houver versão publicada antes.)',{ok:'Zerar para todos',perigo:true}))return;
     aviso('Zerando…');
     try{
       const r=await window.desktop.cloudCatalog('publicar',{base:publicado.versao,itens:[]});
@@ -304,12 +304,10 @@
     let h;try{h=await window.desktop.cloudCatalog('historico')}catch(e){aviso(msgErro(e));return}
     const versoes=h?.versoes||[];
     if(!versoes.length){aviso('Ainda não há versões anteriores guardadas.');return}
-    const lista=versoes.map(v=>'versão '+v.versao+' · '+v.total+' links · '+new Date(v.atualizado).toLocaleString('pt-BR')).join('\n');
-    const escolha=prompt('Versões guardadas (as 10 últimas):\n\n'+lista+'\n\nDigite o número da versão para voltar a ela (vira a versão nova para todos):');
-    const n=Number(String(escolha||'').trim());
+    const n=Number(await window.lumeDialogo.escolher('Histórico do catálogo\nEscolha a versão para voltar a ela (vira a versão nova para todos).',
+      versoes.map(v=>({id:v.versao,rotulo:'Versão '+v.versao,extra:v.total+' links · '+new Date(v.atualizado).toLocaleString('pt-BR')}))));
     if(!n)return;
-    if(!versoes.some(v=>v.versao===n)){aviso('Versão '+n+' não está na lista.');return}
-    if(!confirm('Voltar o catálogo de todos para a versão '+n+'?'))return;
+    if(!await window.lumeDialogo.confirmar('Voltar o catálogo de todos para a versão '+n+'?',{ok:'Voltar a ela'}))return;
     try{const r=await window.desktop.cloudCatalog('desfazer',{versao:n});aviso('Catálogo voltou para o conteúdo da versão '+n+' (agora versão '+r.versao+').');await carregar(true);
       if(publicado.versao>0){O.aplicar(publicado);if(typeof render==='function')render()}}
     catch(e){aviso(msgErro(e))}
@@ -398,9 +396,9 @@
     const atual=capaDe(it);if(atual)$('#admCapaAtual',capaDlg).src=atual;else $('#admCapaAtual',capaDlg).removeAttribute('src');
     grade([]);capaDlg.showModal();procurarCapa();
   }
-  function editarFontesCapa(){
+  async function editarFontesCapa(){
     const atual=fontesCapa().join('\n');
-    const r=prompt('Fontes de capa (uma por linha). Use {codigo}, {nome} e {console}.\nEx.: https://example.com/capas/{codigo}.jpg',atual);
+    const r=await window.lumeDialogo.perguntar('Fontes de capa\nUma por linha. Use {codigo}, {nome} e {console}.\nEx.: https://example.com/capas/{codigo}.jpg',{valor:atual,linhas:6,ok:'Guardar'});
     if(r===null)return;
     const lista=r.split(/\r?\n|\s*;\s*/).map(s=>s.trim()).filter(s=>/^https:\/\/\S+$/i.test(s));
     localStorage.setItem(FONTES_KEY,JSON.stringify(lista));
@@ -471,7 +469,7 @@
     juntarDlg.onclose=()=>{
       if(juntarDlg.returnValue!=='ok')return;
       const link=$('#admJuntarLink',juntarDlg).value.trim();
-      if(link&&!/^https://S+$/i.test(link)){aviso('A foto precisa ser um link https://');return}
+      if(link&&!/^https:\/\/\S+$/i.test(link)){aviso('A foto precisa ser um link https://');return}
       const escolhida=$('.oc-card.adm-escolhida',juntarDlg);
       const capa=link||(escolhida?escolhida.dataset.c:principal.capa||'');
       const g=juntar(itens,{nome:$('#admJuntarNome',juntarDlg).value,capa});
@@ -538,7 +536,7 @@
     $('#admPublicar',dlg).onclick=publicar;
     $('#admHistorico',dlg).onclick=historico;
     $('#admZerar',dlg).onclick=zerar;
-    $('#admRecarregar',dlg).onclick=()=>{if(!rascunho.alterado||confirm('Descartar o rascunho deste PC e carregar o que está publicado?'))carregar(true)};
+    $('#admRecarregar',dlg).onclick=async()=>{if(!rascunho.alterado||await window.lumeDialogo.confirmar('Descartar o rascunho deste PC?\nFica o que está publicado.',{ok:'Descartar',perigo:true}))carregar(true)};
     $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtrou()};
     $('#admSituacoes',dlg).onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;filtro.situacao=filtro.situacao===b.dataset.s?'':b.dataset.s;filtrou()};
     $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtrou()};
@@ -556,8 +554,8 @@
     $('#admTodos',dlg).onchange=e=>todosDaLista(e.target.checked);
     $('#admSelTodos',dlg).onclick=()=>todosDaLista(true);
     $('#admSelLimpar',dlg).onclick=()=>{selecionados.clear();pintar()};
-    $('#admRemoverSel',dlg).onclick=()=>{
-      if(!selecionados.size||!confirm('Tirar '+selecionados.size+' links do rascunho? (Só sai para todos depois de publicar.)'))return;
+    $('#admRemoverSel',dlg).onclick=async()=>{
+      if(!selecionados.size||!await window.lumeDialogo.confirmar('Tirar '+selecionados.size+' links do rascunho?\nSó sai para todos depois de publicar.',{ok:'Tirar',perigo:true}))return;
       rascunho.itens=rascunho.itens.filter(it=>!selecionados.has(it.id));selecionados.clear();marcar();pintar();
     };
     $('#admTipoSel',dlg).onchange=e=>{const v=e.target.value;e.target.value='';if(!v||!selecionados.size)return;
@@ -589,11 +587,5 @@
   }
   function abrir(){if(window.lumeNav&&window.lumeNav.current!=='admin')window.lumeNav.show('admin');else entrar()}
   window.lumeNav?.onChange(view=>{if(view==='admin')entrar()});
-  // Atalho na barra da Loja (só aparece com o modo dono: classe owner-only).
-  (function botao(){
-    const barra=$('#lojaToolbar');if(!barra||$('#adminCatalogoAbrir'))return;
-    const b=document.createElement('button');b.type='button';b.id='adminCatalogoAbrir';b.className='ghost-button focusable owner-only';b.textContent='Administração';
-    b.onclick=abrir;barra.append(b);
-  })();
   window.lumeAdminUi={abrir,carregar,aplicarVarredura,zerar,juntar,separar,ordenar,get ordem(){return ordem},get rascunho(){return rascunho},get publicado(){return publicado}};
 })();
