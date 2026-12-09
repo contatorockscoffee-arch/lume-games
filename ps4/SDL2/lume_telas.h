@@ -137,7 +137,7 @@ static void ensureSecCounts() {
     for (int i = 0; i < nGames; i++) { const Game& g = games[i]; if (g.rom) continue; if (g.romDl) secCnt[SEC_ROMS]++; else if (g.comp) secCnt[SEC_COMP]++; else if (filtMatch(FILT_HBEMU, g)) secCnt[SEC_HBEMU]++; else secCnt[SEC_GAMES]++; }
     secCntGen = catGen;
 }
-static int nSecao() { return tab == TAB_HOME ? 4 : 0; }
+static int nSecao() { return tab == TAB_HOME ? 2 : 0; }   // 2.6.9: Jogos e ROMs
 // Botões da linha do título: Buscar e Filtros; em Emuladores, também Procurar jogos (ler as pastas de novo).
 enum { BO_BUSCAR, BO_FILTROS, BO_PROCURAR };
 static int nBotao() { return tab == TAB_LIB ? (libLevel ? 3 : 1) : 2; }
@@ -175,11 +175,11 @@ static void desenhaChips(int x, int y, int larg, bool foco) {
 }
 static void desenhaTitulo(const char* titulo) {
     const int y = 120; bool foco = zone == Z_SECTION; int x = MX(), lim = SW - MX() - botoesLarg() - 10;
-    if (tab == TAB_HOME) {       // PS4: as quatro seções da Loja
-        static const char* const N[4] = {"Jogos", "Compactados", "Homebrew e emuladores", "ROMs"}; int w[4], tot = 8;
-        x = drawText(LF_L64, x, textYCenter(LF_L64, y, 56), titulo, T->texto) + 36; for (int i = 0; i < 4; i++) tot += w[i] = textW(LF_M24, N[i]) + 44;
+    if (tab == TAB_HOME) {       // PS4: as duas seções da Loja (2.6.9)
+        static const char* const N[2] = {"Jogos", "ROMs"}; int w[2], tot = 8;
+        x = drawText(LF_L64, x, textYCenter(LF_L64, y, 56), titulo, T->texto) + 36; for (int i = 0; i < 2; i++) tot += w[i] = textW(LF_M24, N[i]) + 44;
         fillRound(x, y, tot, 56, 28, T->chapa); int bx = x + 4;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 2; i++) {
             bool on = filterSel == i + 1; if (on) fillRound(bx, y + 4, w[i], 48, 24, T->dica);
             drawTextC(on ? LF_M24 : LF_R24, bx + w[i] / 2, textYCenter(LF_M24, y, 56), N[i], on ? T->texto : T->apoio); marcaControle(bx, y + 4, w[i], 48, N[i]);
             if (foco && secFocus == i) contorno(bx, y + 4, w[i], 48, 24); bx += w[i];
@@ -296,7 +296,7 @@ static void desenhaEmuBanner() {
     fillRound(x, y, w, EMU_BAN_H, 22, f ? T->brasa : T->chapa); if (T->claro && !f) strokeRound(x, y, w, EMU_BAN_H, 22, 1, T->linha);
     drawText(LF_M28, x + 32, textYCenter(LF_M28, y + 6, 40), "Modo emulador", f ? T->sobreBrasa : T->texto);
     drawText(LF_R24, x + 32, textYCenter(LF_R24, y + 46, 34), "Tira a Loja da memória e os jogos rodam mais leves.", f ? T->sobreBrasa : T->apoio);
-    const char* b = f ? "Aperte X para entrar" : "Seta para baixo para entrar"; drawText(LF_M24, x + w - 32 - textW(LF_M24, b), textYCenter(LF_M24, y, EMU_BAN_H), b, f ? T->sobreBrasa : T->apoio);
+    const char* b = f ? "Aperte X para entrar" : "Aperte OPTIONS para entrar"; drawText(LF_M24, x + w - 32 - textW(LF_M24, b), textYCenter(LF_M24, y, EMU_BAN_H), b, f ? T->sobreBrasa : T->apoio);   // 2.6.9: OPTIONS entra de qualquer ponto da aba
     if (f) strokeRound(x - 4, y - 4, w + 8, EMU_BAN_H + 8, 26, 4, T->luz);
 }
 static const Img* conArt(int s, int bw, int bh) {     // foto reduzida para a caixa, guardada pronta

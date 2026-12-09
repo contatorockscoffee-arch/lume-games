@@ -749,7 +749,9 @@ static int sourceOfUrl(const char* url) {
 // Embaixo delas, a fileira "Console" fica sempre à mostra: em Jogos, Todos/PS4/PS5/PS3/PS2/PS1/PSP (PS5 ainda
 // sem itens: a lista definitiva vem depois, como no desktop); em ROMs, os consoles das listas, um por vez;
 // em Homebrew e emuladores não há filtro de console.
-enum { SEC_GAMES = 1, SEC_COMP = 2, SEC_HBEMU = 3, SEC_ROMS = 4 };   // 2.5.0: + Compactados
+// 2.6.9: a Loja do PS4 fica só com Jogos (sem filtro de console: aparecem todos) e ROMs (com a fileira de consoles).
+// Compactados e Homebrew e emuladores saíram; os números deles ficam fora do alcance de storeSec().
+enum { SEC_GAMES = 1, SEC_ROMS = 2, SEC_COMP = 3, SEC_HBEMU = 4 };
 static int storeSec() { return tab == TAB_HOME && filterSel >= SEC_GAMES && filterSel <= SEC_ROMS ? filterSel : SEC_GAMES; }
 #define NJOGO 7
 static const char* JOGO_NAME[NJOGO] = {"Todos", "PS4", "PS5", "PS3", "PS2", "PS1", "PSP"};
@@ -759,7 +761,7 @@ static int jogoSel = 0;
 static int tipoSel = 0;
 static const char* const TIPO_JOGO[] = {"Todos", "Jogos base", "Patches", "DLC", "Demos", "Sem tipo"}; static const int TIPO_JOGO_F[] = {0, FILT_BASE, FILT_PATCH, FILT_DLC, FILT_DEMO, FILT_UNKNOWN};
 static const char* const TIPO_HB[] = {"Todos", "Homebrew", "Emuladores", "Temas"}; static const int TIPO_HB_F[] = {0, PL_HB, PL_EMU, FILT_THEMES};
-static int tipoN() { return tab != TAB_HOME ? 0 : storeSec() == SEC_GAMES ? 6 : storeSec() == SEC_HBEMU ? 4 : 0; }
+static int tipoN() { return 0; }   // 2.6.9: sem filtro de tipo na Loja (Jogos mostra tudo)
 static const char* const* tipoNomes() { return storeSec() == SEC_GAMES ? TIPO_JOGO : TIPO_HB; }
 static bool tipoPassa(const Game& g) {
     int n = tipoN(); if (!n || tipoSel <= 0 || tipoSel >= n) return true; int f = n == 6 ? TIPO_JOGO_F[tipoSel] : TIPO_HB_F[tipoSel];
@@ -767,7 +769,7 @@ static bool tipoPassa(const Game& g) {
 }
 static int storeChipCount() {
     if (tab != TAB_HOME) return 0;
-    int s = storeSec(); if (s == SEC_GAMES) return NJOGO; if (s == SEC_ROMS) return NCONS > 1 ? NCONS - 1 : 0; return 0;
+    int s = storeSec(); if (s == SEC_ROMS) return NCONS > 1 ? NCONS - 1 : 0; return 0;   // 2.6.9: Jogos sem fileira de consoles
 }
 static const char* storeChipName(int i) {
     if (storeSec() == SEC_GAMES) return i >= 0 && i < NJOGO ? JOGO_NAME[i] : "";
@@ -776,7 +778,7 @@ static const char* storeChipName(int i) {
 static int storeChipSel() { return storeSec() == SEC_GAMES ? jogoSel : (consSel > 0 ? consSel - 1 : 0); }
 static int consIndexForPlat(int p) { for (int k = 1; k < NCONS; k++) if (consF[k] == p) return k; return -1; }
 static bool consMatch(const Game& g) {
-    if (tab == TAB_HOME && storeSec() == SEC_GAMES) return jogoSel <= 0 || jogoSel >= NJOGO || g.plat == JOGO_PL[jogoSel];
+    if (tab == TAB_HOME && storeSec() == SEC_GAMES) return true;   // 2.6.9: Jogos mostra todos os consoles
     if (!romConsoleFilter()) return true;
     if (NCONS <= 1) return true;
     if (!consMask) return false;
@@ -1085,7 +1087,7 @@ static void rebuildFilters() {
     for (int i = 0; i < nGames; i++) if (inTab(i)) count[games[i].plat]++;
     NFILTER = 1; filt[0] = -1;
     if (tab == TAB_HOME) { // Loja do PS4: as 4 seções fixas
-        filt[SEC_GAMES] = FILT_GAMES; filt[SEC_COMP] = FILT_COMP; filt[SEC_HBEMU] = FILT_HBEMU; filt[SEC_ROMS] = FILT_ROM; NFILTER = 5;
+        filt[SEC_GAMES] = FILT_GAMES; filt[SEC_ROMS] = FILT_ROM; NFILTER = 3; jogoSel = 0; tipoSel = 0;
         if (filterSel < SEC_GAMES || filterSel > SEC_ROMS) filterSel = SEC_GAMES;
         return;
     }
