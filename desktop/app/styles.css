@@ -147,7 +147,7 @@ body>footer{display:flex;justify-content:space-between;gap:8px 24px;flex-wrap:wr
 .dialog-button-row{display:flex;gap:10px;flex-wrap:wrap}
 .dialog-button-row>*{flex:1 1 180px}
 .dialog-button-row.centro{justify-content:center}.dialog-button-row.centro>*{flex:0 0 auto}
-:is(.ftp-tools,.ftp-path,.rp-toolbar,.mod-card footer,.emu-set-actions,.emu-btn-head,.scan-source-actions,.adm-acoes,.chat-head,.room-create,.ftp-state,.explorer-actions,.oc-row) :is(.primary-button,.ghost-button,.danger-button,.ps4-button){min-height:38px;padding:5px 14px;font-size:15px}
+:is(.ftp-tools,.ftp-path,.rp-toolbar,.mod-card footer,.emu-set-actions,.emu-btn-head,.scan-source-actions,.adm-acoes,.chat-head,.room-create,.ftp-state,.oc-row) :is(.primary-button,.ghost-button,.danger-button,.ps4-button){min-height:38px;padding:5px 14px;font-size:15px}
 
 /* ---------- campos */
 input:not([type=checkbox],[type=radio],[type=range]),select,textarea{min-width:0;min-height:44px;padding:8px 14px;border:1px solid var(--linha);border-radius:var(--r-campo);background:var(--carvao);color:var(--texto)}
@@ -187,11 +187,9 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(1) sepia(.2);opac
 .sort-pill{display:flex;align-items:center;gap:10px;margin-left:auto;color:var(--apoio);font-size:15px}
 .sort-pill select,.sort-pill .opcao{border-radius:var(--r-pilula)}
 .console-chips{margin-bottom:10px;max-height:92px;overflow-y:auto;scrollbar-width:none;padding:4px;margin-inline:-4px}
-.console-chips-label{display:none}
 .vazio,.empty-state{margin:24px 0;padding:48px 20px;border-radius:var(--r-painel);background:var(--chapa);color:var(--apoio);text-align:center}
 .empty-state h3{margin:0 0 6px;color:var(--texto);font-size:22px;font-weight:400}
 .empty-state p{margin:0 auto 18px;max-width:640px}.empty-state p:last-child{margin-bottom:0}
-.empty-icon{display:none}
 
 /* ---------- cartões: capa 3:4 e nome embaixo */
 .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--card-min,180px),1fr));gap:24px 20px;padding:6px 0}
@@ -229,9 +227,6 @@ body.selecionando .queue-select{display:grid;opacity:1}
 .grade-virtual{position:relative;display:block;padding:0}
 .grade-virtual>.media-card{position:absolute;left:0;top:0}
 .catalog-pages{display:flex;justify-content:center;align-items:center;gap:16px;margin-top:24px}
-.catalog-summary:empty{display:none}
-.catalog-summary{margin:0 0 10px;color:var(--apoio);font-size:15px}
-.catalog-options{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
 .favorites-groups{display:grid;gap:32px}
 .favorite-group-heading{display:flex;align-items:baseline;gap:12px;margin:0 0 10px}
 .favorite-group-heading h3{margin:0;font-size:20px;font-weight:400}
@@ -319,8 +314,6 @@ body.rail-on :is(#library,#contentPage,#retroPage){padding-left:calc(var(--marge
 .gaveta .filter-chips{gap:8px}
 .gaveta-fim{margin-top:auto;padding-top:14px}
 .gaveta .settings-check{min-height:40px}.gaveta select{width:100%}
-.density-control{display:flex;align-items:center;gap:14px}.density-control input{flex:1}.density-control output{min-width:52px;color:var(--apoio);text-align:right}
-.bulk-download-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* detalhes do jogo */
 .details-dialog{width:min(1040px,calc(100vw - 32px))}
@@ -526,8 +519,7 @@ body.gate-on>:is(.topbar,main,section:not(.login-gate),footer,.subnav,.letter-ra
 .account-device{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px 10px 22px;border-radius:var(--r-linha);background:var(--chapa)}
 .account-device div{display:grid;min-width:0;overflow-wrap:anywhere}.account-device small{color:var(--apoio)}
 #accountSignedIn,#accountSignedOut{display:grid;gap:10px;justify-items:start}:is(#accountSignedIn,#accountSignedOut)>*{margin:0}#accountDevices{width:100%}
-.account-devices-title{margin-top:12px!important;font-size:18px}
-.source-list{display:grid;gap:8px}.source-row{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
+.source-row{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
 
 /* ---------- FTP do PS4 */
 .ftp-connect,.rp-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:0 0 14px;padding:14px 18px;border-radius:var(--r-painel);background:var(--chapa)}
@@ -726,17 +718,6 @@ body[data-view="comunidade"]>footer{display:none}
 @media(max-width:1500px){.adm-row{grid-template-columns:22px 45px minmax(0,1fr) 130px 140px auto}.adm-row :is(.adm-col,.oc-badge){display:none}.adm-cab{display:flex;flex-wrap:wrap;gap:4px 14px}}
 @media(max-width:1080px){.adm-row{grid-template-columns:22px 45px minmax(0,1fr) 130px 140px}.adm-acoes{grid-column:3/-1;justify-content:flex-start;flex-wrap:wrap}}
 
-/* ---------- janela antiga do FTP (ainda abre quando a página não existe) */
-.ftp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.explorer-dialog{width:min(1100px,94vw);height:80vh;padding:20px}.explorer-dialog[open]{display:flex;flex-direction:column;gap:10px}
-.explorer-heading{display:flex;justify-content:space-between;gap:16px}.explorer-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#explorerAddressForm{display:flex;flex:1;gap:8px}#explorerAddress{flex:1}
-.explorer-layout{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:12px;flex:1;min-height:0}.explorer-layout>*{min-height:0;overflow:auto}.explorer-layout>section{display:flex;flex-direction:column;gap:8px}
-#explorerStatus[data-kind="error"]{color:var(--erro)}#explorerStatus[data-kind="ok"]{color:var(--ok)}
-.explorer-entries{flex:1;min-height:0;overflow:auto}
-.entry-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 140px;gap:10px;padding:8px 10px;border-radius:8px}.entry-row.selected,.tree-row.current{background:var(--chapa2)}
-.entry-text,.tree-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.entry-size,.entry-date,.explorer-empty{color:var(--apoio)}
-.tree-children{margin-left:14px}.tree-row{display:flex;gap:4px;padding:5px 6px;border-radius:8px}.tree-row.error{color:var(--erro)}.tree-twisty{width:24px;border:0;background:none}
 
 /* ---------- Big Picture: tela cheia (o zoom vem do main.js) e legenda dos botões com lugar reservado */
 .pb{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 8px;border-radius:14px;background:var(--botao);color:var(--texto);font-size:13px;font-weight:600;line-height:1;vertical-align:middle}

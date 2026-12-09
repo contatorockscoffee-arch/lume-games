@@ -10,7 +10,13 @@ async function liga(wsUrl){
     if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')erros.push('console: '+m.params.args.map(a=>a.value||a.description).join(' '));
     eventos.get(m.method)?.(m.params);
     if(m.id&&espera.has(m.id)){espera.get(m.id)(m);espera.delete(m.id)}};
-  const chama=(method,params={})=>new Promise((ok,nao)=>{const n=++id;espera.set(n,m=>m.error?nao(new Error(method+': '+m.error.message)):ok(m.result));ws.send(JSON.stringify({id:n,method,params}))});
+  // janela fechada ou travada: a chamada falha em vez de esperar para sempre
+  ws.onclose=()=>{for(const f of espera.values())f({error:{message:'a janela fechou'}});espera.clear()};
+  const chama=(method,params={})=>new Promise((ok,nao)=>{
+    if(ws.readyState!==1)return nao(new Error(method+': a janela fechou'));
+    const n=++id,t=setTimeout(()=>{espera.delete(n);nao(new Error(method+': sem resposta em 90 s'))},90000);
+    espera.set(n,m=>{clearTimeout(t);m.error?nao(new Error(method+': '+m.error.message)):ok(m.result)});ws.send(JSON.stringify({id:n,method,params}));
+  });
   const js=async expression=>{const r=await chama('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});if(r.exceptionDetails)throw new Error((r.exceptionDetails.exception?.description||r.exceptionDetails.text)+'\n em: '+expression.slice(0,200));return r.result.value};
   const ate=async(expr,ms=8000,nome=expr)=>{const fim=Date.now()+ms;while(Date.now()<fim){const v=await js(expr).catch(()=>0);if(v)return v;await dorme(60)}throw new Error('Tempo esgotado: '+nome)};
   const foto=async(arquivo,recorte)=>{const r=await chama('Page.captureScreenshot',{format:'png',...(recorte?{clip:{scale:1,...recorte}}:{})});fs.mkdirSync(path.dirname(arquivo),{recursive:true});fs.writeFileSync(arquivo,Buffer.from(r.data,'base64'))};
