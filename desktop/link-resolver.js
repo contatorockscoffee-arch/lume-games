@@ -33,10 +33,11 @@ function createResolvedor({fetchImpl=(...a)=>fetch(...a),hosts={},apis={},timeou
     if(sufixo(host,'pixeldrain.com')||host==='pixeldra.in')return /^\/(?:u|api\/file)\/[\w-]+/i.test(path)?'pixeldrain':'';
     if(sufixo(host,'sendspace.com'))return /^\/(?:file|pro\/dl)\//i.test(path)?'sendspace':'';
     if(sufixo(host,'archive.org'))return /^\/details\/[^/]+/i.test(path)?'archive':'';
+    if(host==='files.blueroms.ws')return /^\/[^/]+\/[^/]+\/[^/]+/.test(path)?'blueroms':'';
     return '';
   }
   const base=(tipo,padrao)=>String(apis[tipo]||padrao).replace(/\/+$/,'');
-  const nomeSite={mediafire:'MediaFire',drive:'O Google Drive',pixeldrain:'Pixeldrain',sendspace:'Sendspace',archive:'O archive.org'};
+  const nomeSite={mediafire:'MediaFire',drive:'O Google Drive',pixeldrain:'Pixeldrain',sendspace:'Sendspace',archive:'O archive.org',blueroms:'O BlueRoms'};
   const pedeRobo=tipo=>new ResolverError((nomeSite[tipo]||'O site')+' pediu verificação de robô (captcha) e o Lume não consegue passar por ela. Abra o link no navegador, baixe à mão e use "Adicionar arquivo".');
 
   async function pedir(url,{headers={},max=LIMITE}={}){
@@ -124,7 +125,37 @@ function createResolvedor({fetchImpl=(...a)=>fetch(...a),hosts={},apis={},timeou
     return {url:raiz+'/download/'+encodeURIComponent(id)+'/'+maior.name.split('/').map(encodeURIComponent).join('/')};
   }
 
-  const porTipo={mediafire,drive,pixeldrain,sendspace,archive};
+  // BlueRoms: o link do arquivo (files.blueroms.ws/<console>/<pasta>/<arquivo>?expires=..&sig=..) vence. O link novo vem do
+  // botão "Download Now": página do jogo /game/<console>/<endereço> -> /download/<código> -> link assinado novo do MESMO
+  // caminho. O endereço vem do nome da pasta; o site tem exceções, então até 4 endereços são testados, e só vale o link
+  // cujo caminho é exatamente o do link vencido (nunca baixa outro jogo). Mesma regra do PS4 (ps4/SDL2/lume_resolver.h).
+  const junta=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+  function enderecosBlue(pasta){
+    const nome=junta(pasta.replace(/\([^)]*\)|\[[^\]]*\]/g,' ')),reg=junta((pasta.match(/\([^)]*\)|\[[^\]]*\]/g)||[]).join(' '));
+    if(!nome)return [];
+    return [...new Set([nome,nome+'__',reg?nome+'_'+reg:'',reg?junta(pasta):''].filter(Boolean))];
+  }
+  const caminhoDe=u=>{try{return decodeURIComponent(new URL(u).pathname)}catch{return ''}};
+  async function blueroms(link){
+    const u=new URL(link),exp=Number(u.searchParams.get('expires'));
+    if(exp&&exp*1000>Date.now()+5*60*1000)return {url:link};   // ainda vale: sem abrir página
+    const [,sys,pastaEnc]=u.pathname.split('/'),velho=caminhoDe(link),site=base('blueroms','https://www.blueroms.ws');
+    for(const end of enderecosBlue(decodeURIComponent(pastaEnc))){
+      const jogo=await pedir(site+'/game/'+sys+'/'+end);
+      if(jogo.status===404||!jogo.ehHtml)continue;
+      const d=/href="(\/download\/[^"]+)"/i.exec(jogo.texto);
+      if(!d){if(ROBO.test(jogo.texto))throw pedeRobo('blueroms');continue}
+      const pagina=site+entidades(d[1]),dl=await pedir(pagina,{headers:{Referer:site+'/game/'+sys+'/'+end}});
+      for(const m of dl.texto.matchAll(/https?:\/\/[^"'<\s]+/g)){
+        const novo=entidades(m[0]);
+        if(caminhoDe(novo)===velho&&novo!==link)return {url:novo,headers:{Referer:pagina}};
+      }
+      if(ROBO.test(dl.texto))throw pedeRobo('blueroms');
+    }
+    throw new ResolverError('Não achei este jogo no BlueRoms para pegar um link novo (o nome mudou ou ele saiu do site).');
+  }
+
+  const porTipo={mediafire,drive,pixeldrain,sendspace,archive,blueroms};
   return {
     reconhece:url=>Boolean(tipoDe(url)),
     // {url,headers} do link direto de agora; link de site desconhecido volta igual
