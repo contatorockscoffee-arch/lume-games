@@ -612,7 +612,7 @@
     $('#admPublicar',dlg).onclick=publicar;
     $('#admHistorico',dlg).onclick=historico;
     $('#admZerar',dlg).onclick=zerar;
-    $('#admRecarregar',dlg).onclick=async()=>{if(!Object.keys(lumeAcervo.conta.linhas).length||await window.lumeDialogo.confirmar('Descartar o que ainda não foi publicado?\nVolta ao catálogo publicado, em todos os seus aparelhos.',{ok:'Descartar',perigo:true}))carregar(true)};
+    $('#admRecarregar',dlg).onclick=async()=>{if(salvarT)await salvarJa();if(!Object.keys(lumeAcervo.conta.linhas).length||await window.lumeDialogo.confirmar('Descartar o que ainda não foi publicado?\nVolta ao catálogo publicado, em todos os seus aparelhos.',{ok:'Descartar',perigo:true}))carregar(true)};
     $('#admLojas',dlg).onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;filtro.loja=b.dataset.l;filtrou()};
     $('#admSituacoes',dlg).onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;filtro.situacao=filtro.situacao===b.dataset.s?'':b.dataset.s;filtrou()};
     $('#admConsole',dlg).onchange=e=>{filtro.console=e.target.value;filtrou()};
