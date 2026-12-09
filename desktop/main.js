@@ -20,6 +20,7 @@ const {createCloudSync}=require('./cloud-sync');
 const {registerAdminCatalogo}=require('./admin-catalogo-main');
 const {createLojaInfo}=require('./loja-info');
 const {createOwnerCovers}=require('./owner-covers');
+const {apagarDoDisco,alvoDaCopia}=require('./apagar-disco');
 const {createCapasPacote}=require('./capas-pacote');
 const {createCapasGuardadas,tipoDe,ESQUEMA:ESQUEMA_CAPA}=require('./capas-guardadas');
 const {createCatalogValidator}=require('./catalog-validator');
@@ -364,6 +365,12 @@ ipcMain.handle('show-local-copy',async(_event,copy)=>{
   if(!await localCopyExists(copy))return false;
   if(copy.files)shell.openPath(copy.path);else shell.showItemInFolder(copy.path);
   return true;
+});
+// 3.1.4: "Apagar do disco" para o que foi baixado. Só dentro da pasta do Lume (apagar-disco.js); saves ficam.
+ipcMain.handle('delete-local-copy',async(_event,copy)=>{
+  const alvo=alvoDaCopia(copy);
+  if(!alvo)throw new Error('Arquivo inválido.');
+  return apagarDoDisco(alvo,[libraryRoot()],{protegidos:[path.join(app.getPath('userData'),'retro')]});
 });
 ipcMain.handle('check-local-copies',async(_event,copies)=>{
   if(!Array.isArray(copies))return [];

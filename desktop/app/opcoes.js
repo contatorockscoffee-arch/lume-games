@@ -5,7 +5,7 @@
     if(alvo?.closest?.('#jogosPage')){
       const J=window.lumeJogos,x=J?.atual;if(!x||!alvo.closest('.estante,.ficha'))return null;
       const rom=x.tipo==='rom',marcado=fav().isFavorite((rom?'retro:':'homebrew:')+x.id);
-      return {titulo:x.titulo,itens:[rom&&['Jogar',J.joga],['Ver detalhes',J.detalhes],[marcado?'Tirar dos favoritos':'Favoritar',J.favorita],rom&&['Abrir pasta',()=>window.desktop.retroShowGame(x.id)]]};
+      return {titulo:x.titulo,itens:[rom&&['Jogar',J.joga],['Ver detalhes',J.detalhes],[marcado?'Tirar dos favoritos':'Favoritar',J.favorita],rom&&['Abrir pasta',()=>window.desktop.retroShowGame(x.id)],rom?!x.g.source&&['Apagar do disco',()=>window.lumeRetroUi.apagarRom(x.id)]:['Apagar do disco',()=>window.lumeRetroUi.apagarBaixado(x.d.entry)]]};
     }
     const card=alvo?.closest?.('.media-card');if(!card)return null;
     const r=fav().recordOf(card);if(!r)return null;
@@ -14,6 +14,8 @@
     else itens.push([card.dataset.hbId?'Abrir':'Ver detalhes',()=>fav().abrir(r)]);
     itens.push([fav().isFavorite(r.key)?'Tirar dos favoritos':'Favoritar',()=>fav().toggle(r)]);
     if(card.dataset.retroId)itens.push(['Abrir pasta',()=>window.desktop.retroShowGame(card.dataset.retroId)]);
+    if(card.dataset.retroId&&!window.lumeRetroUi.library?.games?.find(g=>g.id===card.dataset.retroId)?.source)itens.push(['Apagar do disco',()=>window.lumeRetroUi.apagarRom(card.dataset.retroId)]);
+    if(card.dataset.hbId){const d=window.lumeRetroUi.downloaded.find(x=>(x.entry.id||x.entry.copy.path)===card.dataset.hbId);if(d)itens.push(['Apagar do disco',()=>window.lumeRetroUi.apagarBaixado(d.entry)])}
     if(card.closest('#grid')){
       const marcado=sel().selected.has(card.dataset.id);
       itens.push([marcado?'Tirar da seleção':'Selecionar para baixar',()=>{if(!sel().ligada)sel().liga(true);sel().marca(card.dataset.id)}]);

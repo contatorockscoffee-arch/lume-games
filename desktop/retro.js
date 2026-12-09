@@ -10,6 +10,7 @@ const {pathToFileURL}=require('url');
 const SCHEME='lume-retro';
 const {CONSOLES}=require('./retro-consoles');
 const {spawn}=require('child_process');
+const {apagarDoDisco,alvoDoJogo}=require('./apagar-disco');
 const {scanFolder,arquivosDoConsole}=require('./retro-scan');
 const {prepareEmulator,readiness}=require('./emu-setup');
 const botoes=require('./app/retro/botoes.js');
@@ -593,6 +594,12 @@ function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWind
     ipcMain.handle('retro-source-remove',async(_e,id)=>{await loadSources();sources=sources.filter(x=>x.id!==String(id));await saveSources();return true});
     ipcMain.handle('retro-source-unknown',async(_e,id)=>(await loadSources()).find(x=>x.id===String(id))?.unknown||[]);
     ipcMain.handle('retro-show-game',(_e,id)=>{const g=games.get(String(id));if(g)shell.showItemInFolder(g.path);return Boolean(g)});
+    // 3.1.4: apaga a ROM da pasta do Lume (nunca de pasta escaneada) e não mexe nos saves (dataDir).
+    ipcMain.handle('retro-delete-game',async(_e,id)=>{
+      const {romRoot}=await loadConfig();const g=games.get(String(id));
+      const alvo=alvoDoJogo(g);if(!alvo)throw new Error('Este jogo está fora da pasta do Lume; apague pelo Explorer.');
+      const r=await apagarDoDisco(alvo,[romRoot],{protegidos:[dataDir()]});games.delete(String(id));return r;
+    });
     ipcMain.handle('retro-pick-emulator',(_e,consoleId)=>pickEmulator(String(consoleId)));
     ipcMain.handle('retro-ready',(_e,consoleId)=>consoleReady(String(consoleId)));
     ipcMain.handle('retro-controls',async()=>{await loadConfig();return controlState()});
