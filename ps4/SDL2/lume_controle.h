@@ -108,6 +108,7 @@ static void emuPress(int b) {
 static void consolesPress(int b) {
     conLayout(); if (b == LB_SQUARE) { procuraJogos(); return; }
     if (!emuBannerVisivel()) emuBanner = false;
+    if (b == LB_OPTIONS && emuBannerVisivel()) { emuBanner = false; emuModo = true; pushAction(LUME_ACT_EMU_MODO, 1); setTab(TAB_LIB); return; }   // 2.6.9: botão direto
     if (emuBanner) {   // banner do modo emulador: X entra; seta para cima ou Bola volta para os consoles
         if (b == LB_CROSS) { emuBanner = false; emuModo = true; pushAction(LUME_ACT_EMU_MODO, 1); setTab(TAB_LIB); }
         else if (b == LB_UP || b == LB_CIRCLE) { emuBanner = false; if (!nCon) zone = Z_SECTION; }

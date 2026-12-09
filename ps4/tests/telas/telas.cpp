@@ -244,8 +244,11 @@ static void telasComuns() {
 #ifdef LUME_LINUX
     for (int i = 0; i < nVis; i++) if (groupSize(vis[i]) > 1) { sel = i; break; } ensureVisible(); ap(LB_CROSS); tela("detalhes-varias-opcoes"); ap(LB_CIRCLE);
 #else
-    const char* N[3] = {"loja-compactados", "loja-homebrew", "loja-roms"}; ap(LB_CIRCLE); ap(LB_UP); for (int i = 0; i < 3; i++) { ap(LB_RIGHT); tela(N[i]); }
-    ap(LB_LEFT, 3); ap(LB_DOWN); ap(LB_RIGHT, 2); ap(LB_CROSS); tela("loja-ps5-vazia"); ap(LB_LEFT, 2); ap(LB_CROSS); ap(LB_CROSS); tela("detalhes-varias-opcoes"); ap(LB_CIRCLE);
+    // 2.6.9: a Loja só tem Jogos (sem fileira de consoles) e ROMs (com a fileira)
+    ap(LB_CIRCLE); ap(LB_UP); if (nSecao() != 2) falha("a Loja tem %d seções (devia ter Jogos e ROMs)", nSecao());
+    ap(LB_RIGHT); tela("loja-roms"); if (storeSec() != SEC_ROMS) falha("a segunda seção da Loja não é ROMs");
+    ap(LB_LEFT); if (storeSec() != SEC_GAMES || chipN()) falha("Jogos da Loja ainda tem filtro de console");
+    ap(LB_DOWN); for (int i = 0; i < nVis; i++) if (groupSize(vis[i]) > 1) { sel = i; break; } ensureVisible(); ap(LB_CROSS); tela("detalhes-varias-opcoes"); ap(LB_CIRCLE);
 #endif
     ap(LB_OPTIONS); tela("loja-filtros"); ap(LB_DOWN, 8); tela("loja-filtros-fim"); ap(LB_CIRCLE);
     ap(LB_SQUARE); tela("busca"); ap(LB_CROSS); tela("busca-com-texto"); ap(LB_CROSS, 4); tela("busca-sem-resultado"); ap(LB_CIRCLE); espera(6000); tela("loja-busca-vazia"); ap(LB_SQUARE); ap(LB_SQUARE, 6); ap(LB_CIRCLE); espera(6000);
@@ -362,6 +365,13 @@ static void navega() {
 }
 // Lista nova com o app aberto: não troca com janela ou Filtros abertos e, depois da troca, cada aba continua certa.
 // 2.6.8: ROM que baixou mas não extraiu mostra "Descompactar" (o Tentar de novo só descompacta); falha comum segue "Tentar de novo".
+// 2.6.9: na aba Emuladores, OPTIONS entra no modo emulador de qualquer ponto
+static void emuOpcoes() {
+    if (!MODO_EMU) return;
+    telaNome = "modo emulador com OPTIONS"; vai(TAB_LIB); if (emuModo) { falha("já estava no modo emulador"); return; }
+    ap(LB_OPTIONS); if (!emuModo || tab != TAB_LIB) falha("OPTIONS não entrou no modo emulador");
+    ap(LB_CIRCLE); ap(LB_CROSS); if (emuModo) falha("não saiu do modo emulador");
+}
 static void descompactar() {
     telaNome = "descompactar"; lume_begin_catalog();
     int a = lume_add_avulso("https://example.com/jogo-teste.7z", "Jogo Teste", "", 0, "jogo-teste.7z");
@@ -422,7 +432,7 @@ static void tempos() {
 int main(int c, char** v) {
     if (c < 4) return 2;
     SW = atoi(v[1]); IMG = v[2]; modo = !strcmp(v[3], "fotos") ? FOTOS : !strcmp(v[3], "tempo") ? TEMPO : CONFERE; if (c > 4) PASTA = v[4];
-    if (modo == TEMPO) tempos(); else { todas(); if (modo == CONFERE) { navega(); trocaLista(); muitos(); descompactar(); } }
+    if (modo == TEMPO) tempos(); else { todas(); if (modo == CONFERE) { navega(); trocaLista(); muitos(); emuOpcoes(); descompactar(); } }
     if (falhas) printf("%d falhas\n", falhas); else printf("ok: %d telas\n", nTelas);
     return falhas ? 1 : 0;
 }
