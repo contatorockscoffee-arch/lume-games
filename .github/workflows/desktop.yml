@@ -74,6 +74,7 @@ jobs:
           node test/test-capas-dono-2910.js
           node test/test-nome-capa-311.js
           node test/test-capas-adm-312.js
+          node test/test-capas-extras-313.js
           node test/test-pastas-2911.js
           node test/test-scan.js
           node test/test-agrupamento-codigo.js

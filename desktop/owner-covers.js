@@ -6,6 +6,7 @@
 //
 // Banco do dono:  <Lume Games Data>\owner\capas\   banco.json  +  orig\<id>.<ext> (original)  +  img\<id>.jpg (240x320)  +  grande\<id>.jpg (até 360x480, nunca ampliada)
 // Busca automática (camadas): [PlayStation Store p/ CUSA] → libretro Named_Boxarts exato/sem tags/tolerante/parecido →
+//   [IGDB → SteamGridDB → ScreenScraper; ROM: ScreenScraper → IGDB → SteamGridDB] (3.1.3, só com conta: capas-extras.js) →
 //   imagem da Wikipédia/Wikimedia → libretro Named_Titles → Named_Snaps → capa gerada (só um registro; o app desenha).
 // A escolha manual é guardada com manual:true e NUNCA é sobrescrita por busca automática.
 const fs=require('fs');
@@ -18,6 +19,7 @@ const {choose,prepareIndex}=require('./loja-covers');
 const {sameGame,looksLikeGame,NOT_GAME}=require('./loja-info');
 const K=require('./app/capas-chave.js');
 const {createCapasFalhas,retryAfter}=require('./capas-falhas');
+const {createCapasExtras}=require('./capas-extras');
 
 const byId=Object.fromEntries(CONSOLES.map(c=>[c.id,c]));
 const TEST_BASE=/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.LUME_LOJA_CAPAS_TESTE||'')?process.env.LUME_LOJA_CAPAS_TESTE:'';
@@ -29,7 +31,8 @@ const sha1=b=>crypto.createHash('sha1').update(b).digest('hex');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const passageira=()=>Object.assign(new Error('O site da capa não respondeu agora. Tente de novo mais tarde.'),{passageira:true});
-function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+function createOwnerCovers({extras=null,falhas=null,converter=async()=>null,app,ipcMain,dialog,shell,nativeImage,getWindow,libraryRoot,appRoot,fetchImpl=fetch,documentsDir}){
+  extras||=createCapasExtras({fetchImpl});         // sem contas cadastradas, as fontes extras são puladas
   falhas||=createCapasFalhas({arquivo:()=>path.join(app.getPath('userData'),'cache','capas-falhas.json')});
   const stateFile=()=>path.join(app.getPath('userData'),'owner-estado.json');
   let adminCache=null;
@@ -208,6 +211,15 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
       return buf&&decode(buf)?{buf,origem:'libretro',fonte:url,how:tipo!=='capa'?FOLDERS[tipo]:pick.how==='parecido'?'semelhança '+Math.round(pick.score*100)+'%':pick.how}:null;
     });
     if(repo){const c=await libretro('capa');if(c)return c}
+    // 3.1.3: fontes com conta (puladas sem ela). ROM: ScreenScraper primeiro; PS4 e o resto: IGDB e SteamGridDB primeiro.
+    for(const qual of repo?['screenscraper','igdb','steamgriddb']:['igdb','steamgriddb','screenscraper']){
+      const c=await camada(async()=>{
+        const r=await extras.buscar(qual,{nome:it.nome,names:it.names||[],console:it.console||''});if(!r)return null;
+        const buf=r.baixar?await r.baixar():await getBuffer(r.url);
+        return buf&&decode(buf)?{buf,origem:r.origem,fonte:r.fonte,how:r.how}:null;
+      });
+      if(c)return c;
+    }
     // 3) Wikipédia/Wikimedia (pt, depois en)
     for(const lang of ['pt','en']){
       const c=await camada(async()=>{const w=await wikiImage(lang,it.nome),buf=w&&await getBuffer(w.url);return buf&&decode(buf)?{buf,origem:'wikipedia',fonte:w.page,how:'artigo ('+lang+')'}:null});
@@ -223,13 +235,14 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
   async function auto(items,{force=false}={}){
     if(run)return {busy:true};
     await load();
-    const queue=[],seen=new Set(),adiar=db.adiar||={};
+    const queue=[],seen=new Set(),adiar=db.adiar||={},ativas=extras.ativas();
+    const fonteNova=e=>ativas.some(f=>!(e.tentou||[]).includes(f));     // conta cadastrada depois que o item ficou sem capa
     for(const it of Array.isArray(items)?items:[]){
       const key=String(it?.chave||'');if(!key||seen.has(key))continue;seen.add(key);
       const e=db.itens[key];
       if(e?.manual)continue;                       // a escolha manual nunca é sobrescrita
       if(e&&e.estado==='auto'&&e.id)continue;      // já tem capa
-      if(e&&e.estado==='gerada'&&!force)continue;
+      if(e&&e.estado==='gerada'&&!force&&!fonteNova(e))continue;
       if(!force&&adiar[key]>Date.now())continue;   // não deu agora há pouco: não insiste a cada abertura
       queue.push(it);
     }
@@ -246,8 +259,8 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
           else if(found){
             const id=await storeImage(found.buf);
             if(id){db.itens[it.chave]={id,estado:'auto',origem:found.origem,fonte:found.fonte,how:found.how,nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.found++}
-            else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
-          }else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,em:new Date().toISOString().slice(0,10)};r.gerada++}
+            else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,tentou:ativas,em:new Date().toISOString().slice(0,10)};r.gerada++}
+          }else{db.itens[it.chave]={estado:'gerada',origem:'gerada',nome:it.nome,console:it.console,tipo:it.tipo,tentou:ativas,em:new Date().toISOString().slice(0,10)};r.gerada++}
           delete adiar[it.chave];
           send('owner-found',publicEntry(it.chave,db.itens[it.chave]));
         }catch{r.adiadas++;adiar[it.chave]=Date.now()+6*3600e3}
@@ -405,6 +418,8 @@ function createOwnerCovers({falhas=null,converter=async()=>null,app,ipcMain,dial
     const by={};for(const [id,m] of Object.entries(ids)){(by[m.origem]||=[]).push(m.fonte||id)}
     const lines=['CRÉDITOS DAS CAPAS — Lume','','As capas pertencem aos seus respectivos donos (jogos, editoras e artistas). Estas imagens foram reunidas apenas para identificar cada item.','',
       'libretro-thumbnails (https://github.com/libretro-thumbnails): '+(by.libretro||[]).length+' imagens','PlayStation Store (https://store.playstation.com): '+(by['playstation-store']||[]).length+' imagens',
+      'IGDB (https://www.igdb.com): '+(by.igdb||[]).length+' imagens','SteamGridDB (https://www.steamgriddb.com): '+(by.steamgriddb||[]).length+' imagens',
+      'ScreenScraper (https://www.screenscraper.fr): '+(by.screenscraper||[]).length+' imagens',
       'Wikipédia / Wikimedia Commons: '+(by.wikipedia||[]).length+' imagens — autores e licenças em cada página:',...[...new Set(by.wikipedia||[])].sort().map(u=>'  '+u),
       'Capas que já estavam no catálogo: '+(by.catalogo||[]).length+' imagens','Escolhidas à mão pelo dono: '+(by.manual||[]).length+' imagens','Capas geradas pelo app (sem imagem): '+gerados.length,''];
     await fsp.writeFile(path.join(out,'CREDITOS.txt'),lines.join('\r\n'));

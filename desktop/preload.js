@@ -161,6 +161,7 @@ contextBridge.exposeInMainWorld('desktop',{
   ownerClear:key=>ipcRenderer.invoke('owner-clear',key),
   ownerExport:(alvo,saida)=>ipcRenderer.invoke('owner-export',alvo,saida),
   ownerOpenFolder:()=>ipcRenderer.invoke('owner-open-folder'),
+  ownerContasCapa:(novos,opts)=>ipcRenderer.invoke('owner-contas-capa',novos||null,opts||{}),   // 3.1.3: só diz o que está preenchido
   onOwnerProgress:callback=>ipcRenderer.on('owner-progress',(_event,value)=>callback(value)),
   onOwnerFound:callback=>ipcRenderer.on('owner-found',(_event,value)=>callback(value))
 });

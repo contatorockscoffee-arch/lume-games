@@ -383,6 +383,19 @@
         <div id="catalogoAparelhos"></div>
         <p class="dialog-intro" id="coversIntro"></p>
         <label class="compact-field owner-only"><span>Chave do TheGamesDB (opcional)</span><input id="gamesKey" class="focusable" type="password" autocomplete="off"></label>
+        <div id="contasCapa" class="owner-only">
+          <p class="settings-label">Outras fontes de capa (opcional)</p>
+          <p class="item-count">Cada fonte só é usada se a conta dela estiver preenchida. Fica guardado só neste PC e só vai para o site da própria fonte.</p>
+          <label class="compact-field"><span>IGDB: Client ID (Twitch)</span><input id="contaCapa-igdbId" data-campo="igdbId" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>IGDB: Client Secret (Twitch)</span><input id="contaCapa-igdbSecret" data-campo="igdbSecret" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>SteamGridDB: chave da API</span><input id="contaCapa-sgdbKey" data-campo="sgdbKey" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>ScreenScraper: devid</span><input id="contaCapa-ssDevId" data-campo="ssDevId" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>ScreenScraper: devpassword</span><input id="contaCapa-ssDevPass" data-campo="ssDevPass" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>ScreenScraper: seu usuário (opcional)</span><input id="contaCapa-ssUser" data-campo="ssUser" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="compact-field"><span>ScreenScraper: sua senha (opcional)</span><input id="contaCapa-ssPass" data-campo="ssPass" class="focusable" type="password" autocomplete="off" spellcheck="false"></label>
+          <p id="contasCapaEstado" class="item-count" role="status"></p>
+          <div class="dialog-button-row"><button type="button" id="contasCapaApagar" class="ghost-button focusable">Esquecer estas contas</button></div>
+        </div>
         <p id="coverStats" class="cover-stats owner-only" aria-live="polite"></p>
         <div class="dialog-button-row"><button type="button" id="bulkMetadata" class="primary-button focusable owner-only">Abrir Capas</button><button type="button" id="exportCatalog" class="ghost-button focusable">Exportar catálogo</button></div>
         <p id="settingsStatus" class="item-count owner-only" role="status"></p>
