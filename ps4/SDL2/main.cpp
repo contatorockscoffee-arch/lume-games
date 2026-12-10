@@ -3139,6 +3139,12 @@ static bool padInit() {
 // Spotify completo (linux/app/compat/lume_spotify.h): OPTIONS + SHARE abre e esconde o painel à direita também no menu.
 // Aberto, o controle vira ponteiro e teclado do Spotify e nada vai para a interface do Lume.
 static LumeSpotCtl spotMenu; static bool spotMenuIni = false, spotMenuSujo = false; static uint32_t spotMenuVer = 0;
+static void spotMenuDesenha() {   // (present) depois do menu e antes de ir para a tela: a foto do lume-botao também mostra o painel
+    uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v); spotMenuVer = v;
+    LumeSpotEstado e; lume_spotify_estado(&e);
+    lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
+    lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
+}
 static bool spotMenuPasso(uint32_t b, const OrbisPadData& d) {
     if (!spotMenuIni) { lume_spot_ctl_init(&spotMenu); spotMenuIni = true; }
     LumeSpotSaida s;
@@ -3848,17 +3854,12 @@ int main(int, char**) {
         int dt = (int)(now - last); last = now;
 #ifdef LUME_LINUX
         bool quadro = lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro();   // foto pela rede ou computador que conectou, com a tela parada
-        if (quadro) present();
         if (spotMenu.aberto) {   // painel do Spotify por cima do menu: redesenha quando a página, o ponteiro ou o teclado mudam
-            uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v);
-            if (quadro || spotMenuSujo || v != spotMenuVer) {
-                LumeSpotEstado e; lume_spotify_estado(&e);
-                lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
-                lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
-                mostraQuadro(); entrega(); spotMenuSujo = false; spotMenuVer = v; quadro = true;
-            }
+            uint32_t v = 0; lume_spotify_imagem(spotMenu.grande, &v);
+            if (spotMenuSujo || v != spotMenuVer) { quadro = true; spotMenuSujo = false; spotMenuVer = v; }
         }
-        if (!quadro) SDL_Delay(8);
+        depoisDoMenu = spotMenu.aberto ? spotMenuDesenha : nullptr;
+        if (quadro) present(); else SDL_Delay(8);
 #else
         if (lume_tick(dt)) present();
         else SDL_Delay(8);

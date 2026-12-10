@@ -78,6 +78,11 @@ echo "medida ($TELA): Lume com o jogo, 5 s: painel fechado $((c1 - c0)) tiques d
 menu; $B cima; $B cruz; sleep 1; foto 09-sair; $B cruz; sleep 1; foto 10-cancelou; [ "$(cor 10-cancelou 55 50)" = escurecido ] && ok "Cancelar não sai do jogo" || falha "Cancelar saiu do jogo"
 $B cruz; sleep 1; $B esquerda; $B cruz; sleep 3; foto 11-jogos; [ "$(cor 11-jogos 50 50)" = nao ] && ok "Sair volta para o Lume" || falha "não saiu do jogo"
 vivo || falha "o Lume caiu ao sair do jogo"
+# --- Spotify no menu: o mesmo painel por cima da estante (a foto pega o quadro inteiro, com o painel)
+$B "options touchpad" 0.5; sleep 3; foto 11a-menu-spotify
+[ "$(corweb 11a-menu-spotify 80 50)" != nao ] && grep -q 'painel aberto no menu' "$F/registro.txt"     && ok "OPTIONS + SHARE abrem o Spotify também no menu" || falha "o painel não apareceu no menu ($(corweb 11a-menu-spotify 80 50))"
+$B "options touchpad" 0.5; sleep 2; foto 11b-menu-escondeu
+[ "$(corweb 11b-menu-escondeu 80 50)" = nao ] && ok "no menu, a mesma combinação esconde o painel" || falha "o painel não escondeu no menu"
 n=12; for a in loja emuladores tv downloads comunidade ajustes jogos; do $B r1; sleep 1; foto "$n-$a"; n=$((n + 1)); done
 [ -e /run/lume-proximo ] && falha "passar pela aba TV abriu algo sozinho" || ok "aba TV na volta das abas, sem abrir nada sozinha"
 for i in 1 2 3 4 5 6; do $B direita 3; $B esquerda 3; done; sleep 1      # movimento para a medição de fluidez
