@@ -36,6 +36,7 @@ const {createAcervo}=require('./acervo');
 const {createContaCatalogo}=require('./conta-catalogo');
 const {createCapasFalhas}=require('./capas-falhas');
 const {createCapasExtras,createContasCapa,doAmbiente}=require('./capas-extras');
+const {registerTv}=require('./tv');
 let cloudRef=null,ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
 // Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
@@ -201,6 +202,7 @@ app.whenReady().then(()=>{
   const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
   const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup,falhas,daConta:caminho=>contaRef?contaRef.capa(caminho):null,geral:()=>cloud?._internals.apiUrl()||''});
   session.defaultSession.protocol.handle(ESQUEMA_CAPA,capas.responde);
+  registerTv({app,ipcMain,net,session,dialog,getWindow:()=>mainWindow});   // 3.2.0: aba TV (listas M3U)
   // Saves na nuvem (conta Lume): sincroniza ao abrir o app, ao fechar um jogo e no botão "Sincronizar agora".
   let cloud=null;
   const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,

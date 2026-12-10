@@ -2,6 +2,7 @@
 (function(){
   const fav=()=>window.lumeFavorites,sel=()=>window.lumeQueueSelection;
   function lista(alvo){
+    const tv=window.lumeTv?.opcoes(alvo);if(tv)return tv;                 // 3.2.0: canal da aba TV
     if(alvo?.closest?.('#jogosPage')){
       const J=window.lumeJogos,x=J?.atual;if(!x||!alvo.closest('.estante,.ficha'))return null;
       const rom=x.tipo==='rom',marcado=fav().isFavorite((rom?'retro:':'homebrew:')+x.id);

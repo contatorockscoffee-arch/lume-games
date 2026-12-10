@@ -8,6 +8,7 @@
   <link rel="icon" href="lume.png">
   <link rel="stylesheet" href="retro/tema.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="tv.css">
   <link rel="stylesheet" href="conta-catalogo.css">
   <!-- antes de pintar a tela: o tema escolhido -->
   <script src="tema.js"></script>
@@ -46,6 +47,7 @@
       <span class="shoulder" aria-hidden="true">L1</span>
       <button id="openJogos" class="nav-link" type="button" data-view="jogos" tabindex="-1"><span class="aba-nome" data-n="Jogos">Jogos</span></button>
       <button id="openLoja" class="nav-link" type="button" data-view="loja" tabindex="-1"><span class="aba-nome" data-n="Loja">Loja</span></button>
+      <button id="openTv" class="nav-link" type="button" data-view="tv" tabindex="-1"><span class="aba-nome" data-n="TV">TV</span></button>
       <button id="openRetro" class="nav-link" type="button" data-view="emuladores" tabindex="-1"><span class="aba-nome" data-n="Emuladores">Emuladores</span></button>
       <button id="openDownloads" class="nav-link" type="button" data-view="downloads" tabindex="-1"><span class="aba-nome" data-n="Downloads">Downloads</span><span id="downloadIndicator" hidden role="img" aria-label="Transferência em andamento"></span></button>
       <button id="openCommunity" class="nav-link" type="button" data-view="comunidade" tabindex="-1"><span class="aba-nome" data-n="Comunidade">Comunidade</span><span id="communityBadge" class="nav-badge" hidden></span></button>
@@ -192,6 +194,42 @@
       <p>Use a estrela nas capas para guardar seus jogos preferidos aqui. No controle, aperte Triângulo no jogo e escolha Favoritar.</p>
     </div>
     <div id="favoritesGroups" class="favorites-groups"></div>
+  </section>
+
+  <!-- 3.2.0: TV (listas M3U) — tv.js -->
+  <section id="tvPage" class="library-section tv-page" aria-labelledby="tvHeading" hidden>
+    <div class="tv-topo">
+      <h2 id="tvHeading">TV</h2>
+      <select id="tvLista" class="focusable" aria-label="Lista de canais" hidden></select>
+      <input id="tvBusca" type="search" class="focusable" placeholder="Buscar canal" aria-label="Buscar canal" hidden>
+      <button id="tvListasBtn" type="button" class="ghost-button focusable" hidden>Listas</button>
+    </div>
+    <div id="tvVazio" class="tv-vazio" hidden>
+      <div class="tv-vazio-arte" aria-hidden="true"><span></span><span></span><span></span></div>
+      <h3>Sua TV no Lume</h3>
+      <p>Coloque o endereço da sua lista de canais (M3U) ou escolha o arquivo. Ela fica guardada só neste PC e é atualizada sozinha uma vez por dia.</p>
+      <form class="tv-form" id="tvFormVazio" autocomplete="off">
+          <label class="compact-field"><span>Nome (opcional)</span><input name="nome" type="text" class="focusable" placeholder="Ex.: TV de casa" maxlength="60"></label>
+          <label class="compact-field"><span>Endereço da lista (M3U)</span><input name="url" type="url" class="focusable" placeholder="http://… ou https://…" spellcheck="false"></label>
+          <div class="dialog-button-row"><button type="submit" class="primary-button focusable">Adicionar lista</button><button type="button" class="ghost-button focusable" data-tv="arquivo">Escolher arquivo .m3u</button></div>
+          <p class="tv-form-aviso" role="status"></p>
+        </form>
+    </div>
+    <div id="tvGrade" class="tv-grade" hidden>
+      <nav id="tvGrupos" class="tv-grupos" aria-label="Grupos"></nav>
+      <div class="tv-meio">
+        <h3 id="tvGrupoTitulo" class="tv-grupo-titulo"></h3>
+        <div id="tvCanais" class="tv-canais" role="list"></div>
+      </div>
+      <aside id="tvPrevia" class="tv-previa" aria-label="Prévia">
+        <div id="tvVideoBox" class="tv-video" data-estado="">
+          <video id="tvVideo" playsinline></video>
+          <div id="tvEstado" class="tv-estado" hidden></div>
+          <div id="tvVolume" class="tv-volume" aria-live="polite"></div>
+        </div>
+        <div id="tvInfo" class="tv-info"></div>
+      </aside>
+    </div>
   </section>
 
   <section id="ftpPage" class="library-section ftp-page" aria-labelledby="ftpHeading" hidden>
@@ -479,6 +517,26 @@
 
   <footer><span>Lume</span><span>Use apenas conteúdo próprio ou autorizado.</span></footer>
 
+  <dialog id="tvTela" class="tv-tela" aria-label="Canal em tela cheia">
+    <div id="tvTelaVideo" class="tv-tela-video"></div>
+    <button id="tvZap" type="button" class="tv-zap" data-zapper data-passo aria-label="Canal: para cima e para baixo troca de canal, para os lados muda o volume"></button>
+    <div id="tvFaixa" class="tv-faixa"></div>
+    <button type="button" class="dialog-close focusable" data-close aria-label="Voltar">×</button>
+  </dialog>
+  <dialog id="tvListasDlg" class="dialog" aria-labelledby="tvListasTitulo">
+    <div class="dialog-shell">
+      <button type="button" class="dialog-close focusable" data-close aria-label="Fechar">×</button>
+      <h2 id="tvListasTitulo">Listas de canais</h2>
+      <div id="tvListasLinhas" class="tv-listas-linhas"></div>
+      <h3>Adicionar outra lista</h3>
+      <form class="tv-form" id="tvFormDlg" autocomplete="off">
+          <label class="compact-field"><span>Nome (opcional)</span><input name="nome" type="text" class="focusable" placeholder="Ex.: TV de casa" maxlength="60"></label>
+          <label class="compact-field"><span>Endereço da lista (M3U)</span><input name="url" type="url" class="focusable" placeholder="http://… ou https://…" spellcheck="false"></label>
+          <div class="dialog-button-row"><button type="submit" class="primary-button focusable">Adicionar lista</button><button type="button" class="ghost-button focusable" data-tv="arquivo">Escolher arquivo .m3u</button></div>
+          <p class="tv-form-aviso" role="status"></p>
+        </form>
+    </div>
+  </dialog>
   <dialog id="filtrosDialog" class="dialog gaveta" aria-labelledby="filtrosTitulo">
     <div class="dialog-shell">
       <button type="button" class="dialog-close focusable" data-close aria-label="Fechar">×</button>
@@ -655,6 +713,10 @@
   <script src="ftp-page.js"></script>
   <script src="rp-page.js"></script>
   <script src="bartop-page.js"></script>
+  <script src="../node_modules/hls.js/dist/hls.min.js"></script>
+  <script src="../node_modules/mpegts.js/dist/mpegts.js"></script>
+  <script src="tv-m3u.js"></script>
+  <script src="tv.js"></script>
   <script src="nav.js"></script>
   <script src="retro/botoes.js"></script>
   <script src="settings-extra.js"></script>
