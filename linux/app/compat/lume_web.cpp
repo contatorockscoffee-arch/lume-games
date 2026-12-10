@@ -369,13 +369,23 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
     return g_lancado > 0 ? 0 : -1;
 }
 
+static bool vivo_de_fato(pid_t pid) {   // existe e não é zumbi (sem olhar a linha de comando)
+    if (pid <= 0 || (kill(pid, 0) != 0 && errno != EPERM)) return false;
+    char cam[64], b[512] = {0}; snprintf(cam, sizeof cam, "/proc/%d/stat", (int)pid);
+    FILE* f = fopen(cam, "r"); if (!f) return false;
+    size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0;
+    const char* fecha = strrchr(b, ')');
+    return !(fecha && fecha[1] == ' ' && (fecha[2] == 'Z' || fecha[2] == 'X'));
+}
 void matar_chrome() {
     pid_t pid = ler_pid();
     if (processo_ok(pid)) {
         kill(-pid, SIGTERM); kill(pid, SIGTERM);
-        for (int i = 0; i < 40 && processo_ok(pid); i++) usleep(100000);
+        for (int i = 0; i < 40 && vivo_de_fato(pid); i++) usleep(100000);   // até 4 s para gravar o perfil (login)
         kill(-pid, SIGKILL); kill(pid, SIGKILL);
-        for (int i = 0; i < 20 && processo_ok(pid); i++) usleep(50000);
+        // Fechando, o Chrome perde a linha de comando antes de acabar (processo_ok já diz "não é o Chrome"):
+        // espera o processo em si sumir ou virar zumbi, até 3 s.
+        for (int i = 0; i < 60 && vivo_de_fato(pid); i++) usleep(50000);
     }
     unlink(arquivo_pid().c_str());
 }
