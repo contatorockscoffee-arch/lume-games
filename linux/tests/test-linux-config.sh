@@ -276,6 +276,10 @@ done
 for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_LEDS_CLASS_MULTICOLOR=y CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SND_HDA_CODEC_HDMI=m CONFIG_SND_DYNAMIC_MINORS=y; do
     grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
 done
+# O /dev/uinput do Modo TV: o UINPUT fica dentro de INPUT_MISC; sem ele o kernel descarta o UINPUT em silêncio.
+for s in CONFIG_INPUT_MISC=y CONFIG_INPUT_UINPUT=y; do
+    grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
+done
 
 # --- saída de som: P2 por padrão, HDMI selecionável (aplay -l do PC de teste: Pentium G2030 + GT 440) ---
 grep -q 'S30lume-audio' "$LX/post-build.sh" && grep -q 'usr/bin/lume-audio' "$LX/post-build.sh" \

@@ -73,7 +73,8 @@ CONFIG_BT_HCIBTUSB_RTL=y
 CONFIG_HWMON=y
 CONFIG_SENSORS_CORETEMP=y
 
-# Modo TV: um programa do Lume simula mouse e teclado com o controle (/dev/uinput).
+# Modo TV: um programa do Lume simula mouse e teclado com o controle (/dev/uinput). O UINPUT fica dentro de INPUT_MISC.
+CONFIG_INPUT_MISC=y
 CONFIG_INPUT_UINPUT=y
 
 # Modo TV: o Chrome (baixado no aparelho) isola as abas com namespaces e seccomp. Sem isto só roda com --no-sandbox.
