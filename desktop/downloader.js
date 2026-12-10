@@ -72,6 +72,11 @@ function describeNetworkError(error){
 }
 function isNetworkError(error){
   if(errorCodes(error).some(code=>RETRYABLE_CODES.has(code)))return true;
+  // 3.1.7: o Archive baixa pela rede do Chromium (session.fetch), cujas quedas chegam só como texto
+  // "net::ERR_..." (sem código). Sem isto, a queda no meio de um arquivo grande parava o download.
+  // Certificado inválido e bloqueio continuam sendo erro de verdade.
+  const texto=String(error?.message||'')+' '+String(error?.cause?.message||'');
+  if(/net::ERR_(?!CERT_|BLOCKED_|INSECURE_|UNSAFE_|DISALLOWED_)[A-Z0-9_]+/.test(texto))return true;
   return /fetch failed|terminated|other side closed|socket hang up|premature close|network/i
     .test(String(error?.message||'')+' '+String(error?.cause?.message||''));
 }
