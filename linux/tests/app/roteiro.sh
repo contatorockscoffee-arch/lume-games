@@ -55,7 +55,7 @@ $B "options" 1.0; sleep 1; $B cruz; sleep 1; foto 08a-options
 ! grep -q 'painel aberto' "$F/registro.txt" && ok "só OPTIONS não abre o painel" || falha "o painel abriu só com OPTIONS"
 c0=$(cpu); m0=$(mem); sleep 5; c1=$(cpu); m1=$(mem)
 L=$(wc -l < "$F/registro.txt"); $B "options touchpad" 0.5; sleep 4; foto 08b-painel
-[ "$(corweb 08b-painel 80 50)" = magenta ] && [ "$(cor 08b-painel 45 50)" = verde ] && grep -q 'painel aberto pelo controle' "$F/registro.txt" \
+[ "$(corweb 08b-painel 80 50)" = magenta ] && [ "$(cor 08b-painel 25 50)" = verde ] && grep -q 'painel aberto pelo controle' "$F/registro.txt" \
     && ok "OPTIONS + SHARE abrem o Spotify à direita, por cima do jogo (o jogo continua na tela)" || falha "painel do Spotify não apareceu (direita: $(corweb 08b-painel 80 50))"
 c2=$(cpu); m2=$(mem); sleep 5; c3=$(cpu); m3=$(mem)
 q=$(quadros $((L + 1)) | tr '\n' ' '); n=$(echo "$q" | awk '{ k = 0; for (i = 1; i <= NF; i++) if ($i >= 50) k++; print k }')
@@ -65,7 +65,7 @@ $B quadrado; sleep 2; foto 08c-tocar
 $B cruz; sleep 2; foto 08d-clique
 [ "$(corweb 08d-clique 80 50)" = magenta ] && ok "X clica na página onde está o ponteiro" || falha "o clique não chegou na página ($(corweb 08d-clique 80 50))"
 $B "options touchpad" 0.5; sleep 2; foto 08e-escondeu
-[ "$(corweb 08e-escondeu 80 50)" = nao ] && [ "$(cor 08e-escondeu 45 50)" = verde ] && grep -q 'painel escondido' "$F/registro.txt" \
+[ "$(corweb 08e-escondeu 80 50)" = nao ] && [ "$(cor 08e-escondeu 25 50)" = verde ] && grep -q 'painel escondido' "$F/registro.txt" \
     && ok "a mesma combinação esconde o painel e devolve o controle ao jogo" || falha "o painel não escondeu"
 vivo || falha "o Lume caiu com o painel"
 pgrep -f "lume-spotify-teste.html" > /dev/null && ok "escondido, o navegador continua aberto (a música não para)" || falha "o navegador fechou ao esconder o painel"
