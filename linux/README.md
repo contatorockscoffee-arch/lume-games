@@ -167,11 +167,14 @@ e dá ao SSD uma assinatura própria. Depois: desligar, tirar o pendrive e ligar
 
 Aba **TV** no menu e a opção **Ajustes > Modo TV > Spotify no Bartop**. Tudo fica parado até ser usado: desligado não gasta memória.
 
-- **Spotify em segundo plano:** com a opção ligada, o `spotifyd` sobe no boot (`/usr/bin/lume-spotify`, `S60lume-tv`) e aparece como
-  "Lume Bartop" no app do Spotify do celular (Spotify Connect, sem senha guardada). O som sai misturado ao do jogo (dmix no `lume-audio`,
-  só com o Spotify ligado). Durante o jogo, **L1 + L2 + R1 + R2 + X + Bola juntos** abrem e fecham um painel no pé da tela: música atual,
-  X tocar/pausar, esquerda/direita anterior/próxima, cima/baixo volume, Bola fecha. O jogo não pausa; o controle que abriu o painel
-  fica com o painel até ele fechar. O controle local usa MPRIS no D-Bus (`lume_spotify.cpp` e `lume-spotify`), nunca a Web API.
+- **Spotify completo (1.2.6):** o site oficial (open.spotify.com) num Google Chrome **sem janela** (`--headless=new`, usuário `tv`,
+  perfil em `/data/lume-tv/perfil-spotify`), controlado pelo DevTools em 127.0.0.1:9333 (`linux/app/compat/lume_web.cpp`). Login, busca
+  e listas no próprio Bartop, sem celular. O Lume sobe o Chrome na abertura se a opção estiver ligada; ele continua aberto quando o
+  Lume reabre (a música não para). Usa o mesmo Chrome do cartão **Navegador**. O som sai misturado ao do jogo (dmix no `lume-audio`).
+  **OPTIONS + SHARE** (Start + Select) abrem e escondem o painel à direita, por cima, no menu e no jogo (`lume_spotify.h`,
+  `lume_draw_spotify`). No jogo, com o painel aberto, o jogo fica em espera (o emulador não roda) e volta de onde estava.
+  Controle: analógico esquerdo/direcional = ponteiro, X clica, analógico direito rola, Bola volta, Quadrado toca/pausa, L1/R1 música,
+  Triângulo teclado, R3 amplia (página deitada 1600x900) e volta ao painel. O `spotifyd` da 1.2.4 não sobe mais (`S60lume-tv`).
 - **Netflix, Disney+, Prime Video, Max, YouTube:** o Lume fecha, o `lume-tv` abre o Chrome em quiosque (cage, usuário `tv` sem root,
   perfil em `/data/lume-tv`) e o Lume volta quando o navegador fecha. O Chrome não vai na imagem: o cartão **Navegador** baixa o
   pacote oficial do Google no aparelho (`lume-tv navegador instalar`). As senhas a pessoa digita no próprio serviço.
@@ -180,11 +183,11 @@ Aba **TV** no menu e a opção **Ajustes > Modo TV > Spotify no Bartop**. Tudo f
   fio" usa o adb pela rede depois de uma primeira vez pelo cabo.
 - **Miracast:** não entra. O iPhone não tem, e no Linux o receptor depende de Wi-Fi Direct, que a placa e os programas livres não
   fazem de forma confiável.
-- **Testes** (dados inventados, no `linux-app.yml`): combinação e thread do painel (`linux/tests/spotify`), scripts com dbus-send e
-  spotifyd de mentira, mapa do controle (`linux/tests/tv`) e o Lume de verdade abrindo e fechando o painel com o jogo a ~60 quadros/s
-  (`linux/tests/app/roteiro.sh`, que também anota processador e memória com o painel fechado e aberto).
-- **Sem teste no aparelho:** som misturado de verdade (atraso do dmix), spotifyd conectando ao celular, Chrome na GT 440 com nouveau
-  (o vídeo deve ser decodificado pelo processador; Netflix e Disney+ podem limitar a qualidade no Linux), cage e o usuário `tv`,
+- **Testes** (dados inventados, no `linux-app.yml`): botões, ponteiro e teclado do painel com um Chrome de mentira (`linux/tests/spotify`),
+  o Chrome do runner sem janela com uma página inventada (`linux/tests/web`, job `web`: quadros, clique, texto, Widevine e som), mapa
+  do controle (`linux/tests/tv`) e o Lume de verdade (`linux/tests/app/roteiro.sh`): painel no menu e no jogo, R3, jogo em espera e de volta.
+- **Testado no aparelho (10/12/2026):** login no Spotify e o painel no menu e no jogo. **Sem teste no aparelho:** Chrome na GT 440 com nouveau
+  (o vídeo deve ser decodificado pelo processador; Netflix e Disney+ podem limitar a qualidade no Linux),
   UxPlay disputando a tela, scrcpy e adb com celulares reais, e o controle virando mouse.
 
 ## Atualizar o Bartop
