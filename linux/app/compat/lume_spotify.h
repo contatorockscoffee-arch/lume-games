@@ -165,6 +165,8 @@ void lume_spotify_estado(LumeSpotEstado* out);
 // Última imagem da página, no tamanho de lume_spot_imagem_tam(grande) (0x00RRGGBB), ou nulo se ainda não chegou nenhuma.
 // *versao muda quando chega uma imagem nova. Só uma tela desenha por vez (menu ou jogo): não chame de duas threads juntas.
 const uint32_t* lume_spotify_imagem(int grande, uint32_t* versao);
+// Muda quando chega imagem nova da página (sem copiar: pode ser chamada da thread do emulador).
+uint32_t lume_spotify_novidade(void);
 #ifdef __cplusplus
 }
 #endif

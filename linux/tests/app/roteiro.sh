@@ -58,8 +58,9 @@ L=$(wc -l < "$F/registro.txt"); $B "options touchpad" 0.5; sleep 4; foto 08b-pai
 [ "$(corweb 08b-painel 80 50)" = magenta ] && [ "$(cor 08b-painel 25 50)" = verde ] && grep -q 'painel aberto pelo controle' "$F/registro.txt" \
     && ok "OPTIONS + SHARE abrem o Spotify à direita, por cima do jogo (o jogo continua na tela)" || falha "painel do Spotify não apareceu (direita: $(corweb 08b-painel 80 50))"
 c2=$(cpu); m2=$(mem); sleep 5; c3=$(cpu); m3=$(mem)
-q=$(quadros $((L + 1)) | tr '\n' ' '); n=$(echo "$q" | awk '{ k = 0; for (i = 1; i <= NF; i++) if ($i >= 50) k++; print k }')
-[ "${n:-0}" -ge 2 ] && ok "com o painel aberto o jogo segue a $(echo $q | awk '{ print $NF }') quadros/s (não pausou)" || falha "o jogo parou com o painel aberto: $q"
+E=$(grep -nF '[spotify] jogo em espera' "$F/registro.txt" | tail -n 1 | cut -d: -f1)
+q=$(quadros $((${E:-$L} + 1)) | tr '\n' ' '); n=$(echo "$q" | awk '{ k = 0; for (i = 1; i <= NF; i++) if ($i >= 50) k++; print k }')
+[ "${n:-0}" -eq 0 ] && grep -qF '[spotify] jogo em espera' "$F/registro.txt" && ok "com o painel aberto o jogo fica em espera (tela parada atrás, o painel com o processador)" || falha "o jogo continuou rodando com o painel aberto: $q"
 $B quadrado; sleep 2; foto 08c-tocar
 [ "$(corweb 08c-tocar 80 50)" = ciano ] && ok "Quadrado aperta o tocar da página" || falha "Quadrado não chegou na página ($(corweb 08c-tocar 80 50))"
 $B cruz; sleep 2; foto 08d-clique
@@ -71,6 +72,10 @@ $B r3; sleep 3; foto 08d3-painel
 $B "options touchpad" 0.5; sleep 2; foto 08e-escondeu
 [ "$(corweb 08e-escondeu 80 50)" = nao ] && [ "$(cor 08e-escondeu 25 50)" = verde ] && grep -q 'painel escondido' "$F/registro.txt" \
     && ok "a mesma combinação esconde o painel e devolve o controle ao jogo" || falha "o painel não escondeu"
+sleep 5; C=$(grep -nF '[spotify] jogo continua' "$F/registro.txt" | tail -n 1 | cut -d: -f1)
+q=$(quadros $((${C:-99999} + 1)) | tr '\n' ' ')
+[ -n "$C" ] && [ "$(echo "$q" | awk '{ k = 0; for (i = 1; i <= NF; i++) if ($i >= 50) k++; print k }')" -ge 1 ] \
+    && ok "escondido o painel, o jogo continua de onde estava ($q quadros/s)" || falha "o jogo não voltou depois de esconder o painel: $q"
 vivo || falha "o Lume caiu com o painel"
 pgrep -f "lume-spotify-teste.html" > /dev/null && ok "escondido, o navegador continua aberto (a música não para)" || falha "o navegador fechou ao esconder o painel"
 # medida no runner do GitHub (processador de software): serve para comparar fechado x aberto, não é o Bartop

@@ -1647,17 +1647,17 @@ static int16_t inputState(unsigned port, unsigned device, unsigned index, unsign
 // ---- OPTIONS + SHARE: painel do Spotify à direita, por cima do jogo (linux/app/compat/lume_spotify.h).
 // O emulador NÃO para: só o controle que abriu o painel deixa de mandar botões para o jogo, até esconder e soltar.
 // A conversa com o Chrome é de outra thread (lume_web.cpp); aqui só se pega a última imagem da página.
-static LumeSpotCtl spotCtl; static volatile int spotVisivel = 0;
+static LumeSpotCtl spotCtl; static volatile int spotVisivel = 0; static int spotEspera = 0;   // espera: o jogo parado atrás do painel
 static void spotReinicia() {   // jogo abrindo ou fechando: painel escondido (a música continua)
     if (spotCtl.aberto) lume_spotify_painel(0);
-    lume_spot_ctl_init(&spotCtl); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE);
+    lume_spot_ctl_init(&spotCtl); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE); spotEspera = 0;
 }
 static void spotPasso() {   // (thread do emulador) logo depois de ler os controles
     uint32_t agora = SDL_GetTicks();
     for (int p = 0; p < LUME_MAX_JOG && p < LUME_SPOT_PORTAS; p++) {
         PadState& s = ps[p]; LumeSpotSaida o;
         int a = lume_spot_botoes(&spotCtl, p, s.raw, s.ax[0][0] / 256, s.ax[0][1] / 256, s.ax[1][0] / 256, s.ax[1][1] / 256, agora, &o);
-        if (a == SPOT_ABRIU) { lume_spotify_painel(1); __atomic_store_n(&spotVisivel, 1, __ATOMIC_RELEASE); printf("[spotify] painel aberto pelo controle %d; o jogo continua\n", p + 1); }
+        if (a == SPOT_ABRIU) { lume_spotify_painel(1); __atomic_store_n(&spotVisivel, 1, __ATOMIC_RELEASE); printf("[spotify] painel aberto pelo controle %d\n", p + 1); }
         else if (a == SPOT_FECHOU) { lume_spotify_painel(0); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE); printf("[spotify] painel escondido; os botoes voltam ao jogo e a musica continua\n"); }
         else if (a != SPOT_NADA || o.mexeu || o.rolar) lume_spotify_saida(&o, &spotCtl);
         if (lume_spot_consome(&spotCtl, p)) { s.raw = 0; s.mask = 0; s.ax[0][0] = s.ax[0][1] = s.ax[1][0] = s.ax[1][1] = 0; s.l2 = s.r2 = 0; }
@@ -2058,7 +2058,7 @@ static int emuThreadMain(void*) {
     while (!emuExit) {
         pollPads();
 #ifdef LUME_LINUX
-        spotPasso();   // OPTIONS + SHARE: painel do Spotify; o jogo segue rodando
+        spotPasso();   // OPTIONS + SHARE: painel do Spotify (o jogo fica em espera)
 #endif
         uint32_t b0 = ps[0].raw;
         if (inputBlocked && !(b0 & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_TOUCH_PAD | ORBIS_PAD_BUTTON_L3 | ORBIS_PAD_BUTTON_R3))) inputBlocked = false;
@@ -2073,6 +2073,27 @@ static int emuThreadMain(void*) {
             continue;
         }
         if (wantExit) break;
+#ifdef LUME_LINUX
+        // Painel do Spotify aberto: o jogo fica em espera (o emulador não roda) e a tela mostra o último quadro com o
+        // painel por cima. Assim o processador fica para o Chrome e o painel anda liso. A música do Spotify continua.
+        // Só reenvia o quadro quando o painel muda (imagem nova da página, ponteiro, teclado ou tamanho), no máximo 30 por segundo.
+        if (__atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) {
+            static char ultimo[96]; char k[96];
+            snprintf(k, sizeof k, "%u %d %d %d %d %d %d %d", lume_spotify_novidade(), (int)spotCtl.px, (int)spotCtl.py, spotCtl.grande, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
+            if (strcmp(k, ultimo) || !spotEspera) {
+                snprintf(ultimo, sizeof ultimo, "%s", k);
+                SDL_LockMutex(presMtx);
+                if (cvReady < 0 && cvShown >= 0) __atomic_store_n(&cvReady, cvShown, __ATOMIC_RELEASE);   // o mesmo quadro de novo
+                SDL_UnlockMutex(presMtx);
+                __atomic_add_fetch(&emuFrames, 1, __ATOMIC_ACQ_REL);
+            }
+            if (!spotEspera) { spotEspera = 1; printf("[spotify] jogo em espera enquanto o painel está aberto\n"); }
+            sceKernelUsleep(33000);
+            next = SDL_GetPerformanceCounter();
+            continue;
+        }
+        if (spotEspera) { spotEspera = 0; printf("[spotify] jogo continua\n"); }
+#endif
 
         // compasso: espera a tela liberar o próximo quadro
         uint64_t tw0 = SDL_GetPerformanceCounter();

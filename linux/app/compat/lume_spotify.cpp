@@ -85,6 +85,8 @@ extern "C" const uint32_t* lume_spotify_imagem(int g, uint32_t* versao) {
     return r;
 }
 
+extern "C" uint32_t lume_spotify_novidade(void) { return ligado ? lume_web_versao() : 0; }
+
 extern "C" void lume_spotify_estado(LumeSpotEstado* e) {
     memset(e, 0, sizeof *e);
     pthread_mutex_lock(&mtx);

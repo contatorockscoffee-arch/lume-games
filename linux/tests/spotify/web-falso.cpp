@@ -20,6 +20,7 @@ int lume_web_quadro(uint32_t* px, int w, int h, uint32_t* versao) {
     for (int i = 0; i < w * h; i++) px[i] = 0x00ABCDEF;
     *versao = 1; return 1;
 }
+uint32_t lume_web_versao(void) { return web_rodando_falso ? 1 : 0; }
 void lume_web_mouse(int x, int y, int tipo) { char t[64]; snprintf(t, sizeof t, "mouse %d %d %d", x, y, tipo); anota(t); }
 void lume_web_rolar(int x, int y, int dy) { char t[64]; snprintf(t, sizeof t, "rolar %d %d %d", x, y, dy); anota(t); }
 void lume_web_tecla(const char* nome) { char t[64]; snprintf(t, sizeof t, "tecla %s", nome); anota(t); }

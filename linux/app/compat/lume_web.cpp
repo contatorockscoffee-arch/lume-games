@@ -743,6 +743,10 @@ extern "C" void lume_web_parar(void) {
     pthread_mutex_unlock(&mx);
 }
 
+extern "C" uint32_t lume_web_versao(void) {
+    pthread_mutex_lock(&mx); uint32_t v = q_versao; pthread_mutex_unlock(&mx); return v;
+}
+
 extern "C" void lume_web_tamanho(int w, int h) {
     if (w <= 0 || h <= 0) return;
     pthread_mutex_lock(&mx);
