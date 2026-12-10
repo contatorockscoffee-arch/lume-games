@@ -252,8 +252,9 @@ static void desenhaIPTVCheia() {
     if (ivEstado == LUME_IPTV_TOCANDO) ivAoVivo(tx, y + 28);
     drawTextFit(LF_L58, tx, y + 64, c->nome.c_str(), C_BRANCO, dir - tx - 200);
     t.clear(); t.s(c->grupo.c_str()); if (lume_iptv_favorito(c->url)) t.s("  •  Favorito");
-    drawTextFit(LF_R24, tx, y + 140, t.b, Col{200, 190, 180, 255}, dir - tx - 520);
-    drawTextFitR(LF_R24, dir, y + 140, "Cima e baixo trocam  •  Triângulo favorita  •  Bola volta", Col{200, 190, 180, 255}, 560);
+    int dicasW = imin(560, (dir - tx) / 2);   // em 4:3 o grupo e as dicas dividem a linha sem encostar
+    drawTextFit(LF_R24, tx, y + 140, t.b, Col{200, 190, 180, 255}, dir - tx - dicasW - 40);
+    drawTextFitR(LF_R24, dir, y + 140, "Cima e baixo trocam  •  Triângulo favorita  •  Bola volta", Col{200, 190, 180, 255}, dicasW);
 }
 static const char* ivEspecial(int k) { return k == 0 ? (ivTPag == 1 ? "abc" : "ABC") : k == 1 ? (ivTPag == 2 ? "abc" : "#+=") : k == 2 ? (ivTecEndereco ? "http://" : "Espaço") : k == 3 ? "Apagar" : ivTecEndereco ? "Adicionar" : "Pronto"; }
 static void iptvJanela() {
