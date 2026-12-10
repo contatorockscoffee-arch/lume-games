@@ -63,8 +63,8 @@ bool limpo(const std::string& s) { for (unsigned char c : s) if (c == '\t' || c 
 bool enderecoBom(const std::string& u) { return (!strncasecmp(u.c_str(), "http://", 7) || !strncasecmp(u.c_str(), "https://", 8)) && u.size() < 4096 && u.find(' ') == std::string::npos; }
 }
 
-int lume_iptv_conta_ler(const char* json, size_t n, std::vector<LumeContaLista>& out) {
-    out.clear(); if (!json) return 0;
+static int lerDentro(const char* json, size_t n, std::vector<LumeContaLista>& out) {
+    if (!json) return 0;
     Leitor L{json, json + n};
     if (!L.ve('{')) return 0;
     bool achou = false;
@@ -93,6 +93,10 @@ int lume_iptv_conta_ler(const char* json, size_t n, std::vector<LumeContaLista>&
     }
     L.espaco(); if (!achou || L.p != L.f) { out.clear(); return 0; }   // sobra no fim: resposta estranha
     return 1;
+}
+int lume_iptv_conta_ler(const char* json, size_t n, std::vector<LumeContaLista>& out) {
+    out.clear(); if (lerDentro(json, n, out)) return 1;
+    out.clear(); return 0;   // cortada no meio: nada do que veio vale
 }
 
 std::string lume_iptv_conta_texto(const std::vector<LumeContaLista>& v) {
