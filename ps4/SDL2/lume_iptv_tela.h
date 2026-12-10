@@ -72,11 +72,14 @@ static void ivMontaCanais() {
         if (g.tipo == IVG_TODOS || (g.tipo == IVG_BUSCA && ivContem(C[i].nome, ivBusca)) || (g.tipo == IVG_LISTA && C[i].grupo == g.nome)) ivVis.push_back(i);
 }
 static void ivRemonta(bool manterCanal) {
-    std::string url = ivCanal < (int)ivVis.size() ? lume_iptv_canais()[ivVis[ivCanal]].url : "";
-    ivMontaGrupos(); ivMontaCanais(); int novo = 0;
+    // ivVis pode ser da lista anterior (os canais acabaram de mudar): o foco volta pelo canal que está tocando
+    const std::vector<LumeCanal>& C0 = lume_iptv_canais(); int antes = ivCanal;
+    std::string url = !ivTocando.empty() ? ivTocando : ivCanal < (int)ivVis.size() && ivVis[ivCanal] < (int)C0.size() ? C0[ivVis[ivCanal]].url : "";
+    ivMontaGrupos(); ivMontaCanais(); int novo = manterCanal ? imax(0, imin(antes, (int)ivVis.size() - 1)) : 0;
     if (manterCanal) for (int i = 0; i < (int)ivVis.size(); i++) if (lume_iptv_canais()[ivVis[i]].url == url) { novo = i; break; }
     ivCanal = novo; dirty = true;
 }
+static void ivEmDia() { if (lume_iptv_versao() != ivVer) { ivVer = lume_iptv_versao(); ivRemonta(true); } }   // antes de usar ivVis
 static const LumeCanal* ivCanalFoco() { return ivCanal >= 0 && ivCanal < (int)ivVis.size() ? &lume_iptv_canais()[ivVis[ivCanal]] : nullptr; }
 
 // ---------------------------------------------------------------- tocar
@@ -113,7 +116,7 @@ static void ivVideoTam(int w, int h) {
 static bool iptvTick(int dt) {
     if (tab != TAB_IPTV) return false;
     bool suja = false;
-    if (lume_iptv_versao() != ivVer) { ivVer = lume_iptv_versao(); ivRemonta(true); suja = true; }
+    if (lume_iptv_versao() != ivVer) { ivEmDia(); suja = true; }
     if (lume_iptv_logos_versao() != ivLogosVer) { ivLogosVer = lume_iptv_logos_versao(); suja = true; }
     IvCols k = ivCols(); if (ivCheia) ivVideoTam(SW, SH); else ivVideoTam(k.vw, k.vh);
     if (!ivTocando.empty()) {
@@ -167,6 +170,7 @@ static void ivVazio(const IvCols& k) {
     acaoJanela(SW / 2 - 200, y + h - 108, 400, 72, "Adicionar lista", true); (void)k;
 }
 static void desenhaIPTV() {
+    ivEmDia();
     const std::vector<LumeCanal>& C = lume_iptv_canais(); IvCols k = ivCols(); SB t;
     drawText(LF_L64, MX(), textYCenter(LF_L64, 120, 56), "TV ao vivo", T->texto);
     t.clear(); if (lume_iptv_baixando()) t.s("Atualizando as listas…  •  "); ivNumero(t, (int)C.size()); t.s(C.size() == 1 ? " canal" : " canais").s("  •  "); t.i((int)lume_iptv_listas().size()).s(lume_iptv_listas().size() == 1 ? " lista" : " listas");
@@ -230,6 +234,7 @@ static void desenhaIPTV() {
 }
 // Tela cheia: só o vídeo; a faixa com logo e nome aparece ao trocar de canal (e com qualquer botão)
 static void desenhaIPTVCheia() {
+    ivEmDia();
     fillRect(0, 0, SW, SH, C_PRETO); const LumeCanal* c = ivCanalFoco();
     if (ivEstado == LUME_IPTV_TOCANDO && ivVideo.px && ivVideo.w == SW) drawImg(ivVideo, 0, 0, 0);
     else if (c) {
@@ -276,6 +281,7 @@ static void iptvJanela() {
     if (ivListaSel < (int)L.size() && !L[ivListaSel].arquivo) dica(B_TRI, "Tirar a lista"); dica(B_BOLA, "Fechar"); janelaDicas(j); janelaFim();
 }
 static void iptvDicas() {
+    ivEmDia();
     if (lume_iptv_canais().empty()) { dica(B_OPT, "Listas"); return; }
     if (ivZona == 0) { dica(B_X, "Ver canais"); dica(B_QUAD, "Buscar"); dica(B_OPT, "Listas"); return; }
     if (const LumeCanal* c = ivCanalFoco()) { dica(B_X, "Tela cheia"); dica(B_TRI, lume_iptv_favorito(c->url) ? "Tirar dos favoritos" : "Favoritar"); }
@@ -332,6 +338,7 @@ static void ivListasPress(int b) {
 }
 static bool iptvPegaTudo() { return tab == TAB_IPTV && (ivCheia || ivTeclado || ivJanListas); }   // L1/R1 não trocam de aba
 static void iptvPress(int b) {
+    ivEmDia();
     if (ivTeclado) { ivTecladoPress(b); return; }
     if (ivJanListas) { ivListasPress(b); return; }
     if (ivCheia) {
