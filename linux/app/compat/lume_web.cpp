@@ -1,12 +1,15 @@
 // Lume no Linux (Bartop): Google Chrome fora da tela, controlado pelo Chrome DevTools Protocol (CDP).
 // O que é e para que serve: veja lume_web.h.
 //
-// COMO O CHROME SOBE SEM TELA (escolha feita com o teste linux/tests/web no runner do GitHub):
-//   MODO_PADRAO abaixo. Os dois jeitos existem (LUME_WEB_MODO=headless ou cage) para comparar no teste:
-//   - "headless": chrome --headless=new. Um processo só, sem compositor.
-//   - "cage":     compositor cage sem tela (WLR_BACKENDS=headless, WLR_RENDERER=pixman) com o Chrome normal dentro
-//                 (--ozone-platform=wayland), como o lume-tv faz na tela de verdade.
-//   O motivo da escolha está escrito junto de MODO_PADRAO.
+// COMO O CHROME SOBE SEM TELA: chrome --headless=new (um processo só, sem compositor).
+//   Escolha feita com o teste linux/tests/web no runner do GitHub (Chrome 158, dezembro de 2026). O headless=new
+//   passou nas três coisas que importam: (a) a página desenha e o screencast chega no tamanho pedido; (b) o Widevine
+//   está lá (requestMediaKeySystemAccess('com.widevine.alpha') resolve); (c) o som NÃO é falso: o tom de teste saiu
+//   de verdade na saída de som do runner (gravado, pico de 50%). O Chrome escolhe a saída de som do mesmo jeito com
+//   ou sem tela: PulseAudio se houver, senão ALSA (no Bartop, ALSA).
+//   A alternativa testada, o compositor cage sem tela (WLR_BACKENDS=headless, WLR_RENDERER=pixman) com o Chrome
+//   normal dentro (--ozone-platform=wayland), mandava os quadros no tamanho da tela virtual do cage (página
+//   achatada), precisava de mais um programa rodando e não ganhava nada em Widevine ou som. Ficou de fora.
 //
 // Tudo o que fala com o Chrome fica numa thread só (fio_cdp). As funções públicas só mexem na fila e no último quadro,
 // sempre com o mutex: são seguras de chamar da thread do emulador e da principal ao mesmo tempo.
@@ -41,9 +44,6 @@
 #include <stb/stb_image.h>
 
 extern char** environ;
-
-// Jeito de subir o Chrome quando LUME_WEB_MODO não diz nada. Ver o comentário no começo do arquivo.
-#define MODO_PADRAO "headless"
 
 namespace {
 
@@ -85,10 +85,6 @@ int porta() {
 std::string arquivo_pid() {
     const char* p = getenv("LUME_WEB_PID");
     return p && *p ? p : "/run/lume-web.pid";
-}
-std::string modo() {
-    const char* m = getenv("LUME_WEB_MODO");
-    return m && *m ? m : MODO_PADRAO;
 }
 
 void acordar() {
@@ -214,7 +210,7 @@ pid_t ler_pid() {
     fclose(f);
     return (pid_t)p;
 }
-// O pid é mesmo o nosso Chrome (ou o cage com ele dentro)? Confere se está vivo, se não é zumbi e se a linha de
+// O pid é mesmo o nosso Chrome? Confere se está vivo, se não é zumbi e se a linha de
 // comando tem a nossa porta (o número pode ter sido reaproveitado por outro programa). O processo que este Lume
 // acabou de lançar vale mesmo antes de virar o Chrome (nos primeiros milissegundos ele ainda é uma cópia do Lume).
 volatile pid_t g_lancado = 0;
@@ -269,17 +265,15 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
             grupos.resize(ng > 0 ? ng : 0);   // inclui "audio", se o usuário estiver nele (som pelo ALSA)
         } else fprintf(stderr, "[lume-web] usuário %s não existe: o Chrome roda como root\n", usuario.c_str());
     }
-    const bool cage = modo() == "cage";
-    const std::string casa = perfil + "/casa", xdg = perfil + "/xdg";
+    const std::string casa = perfil + "/casa";
     criar_pasta(perfil, 0755); criar_pasta(casa, 0755);
-    if (cage) { criar_pasta(xdg, 0700); chmod(xdg.c_str(), 0700); }
     if (trocar) {   // o perfil é do usuário do Chrome (o Lume, root, pode ter criado as pastas)
         struct stat st;
         if (stat(perfil.c_str(), &st) == 0 && (st.st_uid != uid || st.st_gid != gid)) {
             dono_uid = uid; dono_gid = gid;
             nftw(perfil.c_str(), trocar_dono, 16, FTW_PHYS);
         }
-        if (lchown(casa.c_str(), uid, gid) != 0 || (cage && lchown(xdg.c_str(), uid, gid) != 0)) {}
+        if (lchown(casa.c_str(), uid, gid) != 0) {}
     }
 
     // Argumentos (os mesmos cuidados do lume-tv: sem primeira execução, sem avisos, senhas só no perfil).
@@ -287,10 +281,8 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
     snprintf(sporta, sizeof sporta, "--remote-debugging-port=%d", porta());
     snprintf(sjanela, sizeof sjanela, "--window-size=%d,%d", w, h);
     std::vector<std::string> a;
-    if (cage) { a.push_back("cage"); a.push_back("-d"); a.push_back("--"); }
     a.push_back(chrome);
-    if (cage) a.push_back("--ozone-platform=wayland");
-    else a.push_back("--headless=new");
+    a.push_back("--headless=new");   // o porquê está no começo do arquivo
     const char* fixos[] = {
         "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check", "--noerrdialogs",
         "--disable-infobars", "--disable-translate", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
@@ -313,29 +305,22 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
     argv.push_back(NULL);
 
     // Ambiente: o do Lume, menos a tela dele (o Chrome não pode se ligar no X/Wayland do Lume), mais o nosso.
+    // Trocando de usuário, a pasta de execução do root também sai (o "tv" não entra nela).
     std::vector<std::string> env;
     for (char** e = environ; e && *e; e++) {
         const char* v = *e;
         if (!strncmp(v, "DISPLAY=", 8) || !strncmp(v, "WAYLAND_DISPLAY=", 16) || !strncmp(v, "HOME=", 5) ||
-            (cage && !strncmp(v, "XDG_RUNTIME_DIR=", 16)) || !strncmp(v, "WLR_", 4) || !strncmp(v, "SDL_", 4) ||
+            (trocar && !strncmp(v, "XDG_RUNTIME_DIR=", 16)) || !strncmp(v, "SDL_", 4) ||
             !strncmp(v, "USER=", 5) || !strncmp(v, "LOGNAME=", 8))
             continue;
         env.push_back(v);
     }
     env.push_back("HOME=" + casa);
     if (trocar) { env.push_back("USER=" + usuario); env.push_back("LOGNAME=" + usuario); }
-    if (cage) {
-        env.push_back("XDG_RUNTIME_DIR=" + xdg);
-        env.push_back("WLR_BACKENDS=headless");
-        env.push_back("WLR_RENDERER=pixman");
-        env.push_back("WLR_LIBINPUT_NO_DEVICES=1");
-        env.push_back("WLR_HEADLESS_OUTPUTS=1");
-    }
     std::vector<char*> envp;
     for (auto& s : env) envp.push_back((char*)s.c_str());
     envp.push_back(NULL);
 
-    std::string caminho = cage ? "" : chrome;   // cage: procura no PATH (execvpe)
     const char* lg = getenv("LUME_WEB_LOG");
     std::string log = lg && *lg ? lg : perfil + "/lume-web.log";
     std::string pidf = arquivo_pid(), pidtmp = pidf + ".novo";
@@ -357,7 +342,7 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
             if (fd >= 0) { if (write(fd, b, k) != k) {} close(fd); rename(pidtmp.c_str(), pidf.c_str()); }
             _exit(0);
         }
-        // neto: vira o Chrome (ou o cage). Grupo próprio: lume_web_parar fecha todos os processos dele de uma vez.
+        // neto: vira o Chrome. Grupo próprio: lume_web_parar fecha todos os processos dele de uma vez.
         setpgid(0, 0);
         setpriority(PRIO_PROCESS, 0, 10);        // prioridade baixa: o jogo vem primeiro
         sigset_t vazio; sigemptyset(&vazio); sigprocmask(SIG_SETMASK, &vazio, NULL);
@@ -372,8 +357,7 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
             if (setgroups(grupos.size(), grupos.data()) != 0 || setgid(gid) != 0 || setuid(uid) != 0) _exit(126);
         }
         if (chdir("/") != 0) {}
-        if (cage) execvpe(argv[0], argv.data(), envp.data());
-        else execve(caminho.c_str(), argv.data(), envp.data());
+        execve(argv[0], argv.data(), envp.data());
         _exit(127);
     }
     // O filho do meio só faz fork, grava o pid e sai: a espera é de milissegundos, nunca a subida do Chrome.
@@ -710,7 +694,7 @@ static int iniciar(const char* chrome, const char* perfil, const char* url, int 
     pthread_mutex_unlock(&mx);
     if (!processo_ok(ler_pid())) {
         if (subir_chrome(chrome, perfil, url, w, h) != 0) { fprintf(stderr, "[lume-web] não deu para abrir o Chrome\n"); return -1; }
-        fprintf(stderr, "[lume-web] Chrome aberto (pid %d, %s)\n", (int)ler_pid(), modo().c_str());
+        fprintf(stderr, "[lume-web] Chrome aberto (pid %d)\n", (int)ler_pid());
     } else fprintf(stderr, "[lume-web] reaproveitando o Chrome que já estava aberto (pid %d)\n", (int)ler_pid());
     if (!vivo) {
         if (acorda[0] < 0 && pipe2(acorda, O_CLOEXEC | O_NONBLOCK) != 0) return -1;
