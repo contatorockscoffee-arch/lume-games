@@ -1072,7 +1072,7 @@ static int voltaPara = -1; static bool esperava = false;     // onde o foco esta
 #include "lume_telas.h"
 #include "lume_tv.h"          // Bartop: aba TV (streaming, espelhamento e Spotify)
 #ifdef LUME_LINUX
-#include "lume_spotify.h"     // Bartop: teclas e tamanhos do painel do Spotify
+#include "../../linux/app/compat/lume_spotify.h"   // Bartop (caminho inteiro: os testes compilam o lume_core sem a pasta compat): teclas e tamanhos do painel do Spotify
 #endif
 #include "lume_janelas.h"
 #include "lume_menu_jogo.h"
