@@ -72,14 +72,17 @@ bin_sem_strip() {   # $1 = padrão da pasta de compilação (a cópia SEM strip 
     ls $1 2> /dev/null | head -n 1
 }
 # uxplay e scrcpy: C puro, nenhum AVX é aceito
-for f in "$(bin_sem_strip "$out/build/uxplay-*/buildroot-build/uxplay")" "$(bin_sem_strip "$out/build/scrcpy-*/build/app/scrcpy")"; do
-    test -s "$f" || { echo "não achei o programa sem strip: $f"; fal=1; continue; }
+# (o uxplay compila dentro da própria pasta, o scrcpy em build/app: procura o executável em qualquer lugar da pasta)
+achar_bin() { find "$out"/build/$1-[0-9]* -name "$1" -type f -perm -u+x 2> /dev/null | head -n 1; }
+for f in "$(achar_bin uxplay)" "$(achar_bin scrcpy)"; do
+    test -s "$f" || { echo "não achei o programa sem strip (uxplay ou scrcpy)"; fal=1; continue; }
     sh "$sa" "$f" || { echo "instruções AVX em $f"; fal=1; }
 done
 # spotifyd (Rust) e adb (C++ com BoringSSL): o código próprio sai sem AVX (x86-64-v2), mas as rotinas de criptografia
 # (ring, aws-lc, BoringSSL) e as bibliotecas Rust com versões "avx2" trazem montagem com AVX que só roda se a CPU
 # declarar (cpuid). Essas ficam liberadas e são listadas; qualquer outra função com AVX derruba a montagem.
-LIB_CPUID='(avx|AVX|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
+# fma_with_fma: o compiler_builtins do Rust pergunta à CPU (cpuid) se há FMA; o G2030 não tem e usa a versão comum.
+LIB_CPUID='(fma_with_fma|avx|AVX|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
 for f in "$(bin_sem_strip "$out/build/spotifyd-*/target/x86_64-unknown-linux-gnu/release/spotifyd")" \
          "$(find "$out"/build/lume-adb-*/buildroot-build -name adb -type f -perm -u+x 2> /dev/null | head -n 1)"; do
     test -s "$f" || { echo "não achei o programa sem strip: $f"; fal=1; continue; }
