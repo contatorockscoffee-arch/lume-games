@@ -13,7 +13,13 @@ const {createAparencia}=require('./aparencia');
 const {registerFtpManager}=require('./ftp-manager');
 const {registerRemotePlay}=require('./remote-play');
 const {registerBartop}=require('./bartop');
-const {registerTorrentEngine}=require('./torrent-engine');
+const {registerTorrentEngine,erroDeRedePassageiro}=require('./torrent-engine');
+// 3.1.8: falta de recurso de rede (ENOBUFS etc.) num timer do torrent não derruba o app; o resto continua indo para a caixa de erro.
+process.on('uncaughtException',error=>{
+  if(erroDeRedePassageiro(error)){console.warn('[lume] rede sem recurso no momento; seguindo:',error?.message||error);return}
+  console.error(error);
+  try{dialog.showErrorBox('Erro no Lume',String(error?.stack||error))}catch{}
+});
 const {createDownloader,archiveLogado}=require('./downloader');
 const {createRenovador}=require('./link-lista');
 const {createResolvedor}=require('./link-resolver');
