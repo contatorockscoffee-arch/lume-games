@@ -231,7 +231,7 @@ uint32_t lume_iptv_logos_versao(void) { return logosVer.load(); }
 // O relógio é o do sistema: vídeo e som seguem o horário de cada pedaço (pts) contado a partir do primeiro.
 enum { TAXA = 48000, BLOCO = 1024 };
 struct Sessao {
-    uint32_t id; LumeCanal c; std::atomic<int> parar{0};
+    uint32_t id; LumeCanal c; std::atomic<int> parar{0}; std::atomic<int> comSom{0};   // comSom: a saída de som abriu (sem ela, o som da fila é jogado fora e o vídeo segue)
     std::mutex mSom; std::deque<int16_t> som; double somPts = 0; bool somTem = false;   // fila de som (estéreo) e o horário da primeira amostra
     std::mutex mRel; double base = 0; bool temBase = false;                             // relógio: agora - base = pts
     double relogio() { std::lock_guard<std::mutex> g(mRel); return temBase ? agora() - base : -1; }
@@ -264,7 +264,7 @@ static void threadSom(std::shared_ptr<Sessao> s) {
         if (porta < 0) usleep(100000);
     }
     if (porta < 0) return;
-    somAbertos++;
+    somAbertos++; s->comSom = 1;
     const double LAT = 4.0 * BLOCO / TAXA;   // fila do aparelho
     while (!s->parar) {
         bool toca = false; double rel = s->relogio();
@@ -283,7 +283,7 @@ static void threadSom(std::shared_ptr<Sessao> s) {
         if (!toca) memset(bloco, 0, sizeof bloco);
         if (sceAudioOutOutput(porta, bloco) < 0) usleep(20000);
     }
-    sceAudioOutClose(porta); somAbertos--;
+    s->comSom = 0; sceAudioOutClose(porta); somAbertos--;
 }
 
 static void entrega(Sessao* s, const uint32_t* px, int w, int h) {
@@ -343,7 +343,8 @@ static void threadTocar(std::shared_ptr<Sessao> s) {
                 std::vector<int16_t> b((size_t)max * 2); uint8_t* o = (uint8_t*)b.data();
                 int n = swr_convert(swr, &o, max, (const uint8_t**)fr->extended_data, fr->nb_samples); if (n <= 0) continue;
                 for (;;) {   // no máximo ~1,5 s de som esperando
-                    { std::lock_guard<std::mutex> g(s->mSom); if (s->som.size() / 2 < TAXA * 3 / 2) { if (!s->somTem || s->som.empty()) { s->somPts = pts >= 0 ? pts : (rel >= 0 ? rel : 0); s->somTem = true; } s->som.insert(s->som.end(), b.begin(), b.begin() + n * 2); break; } }
+                    { std::lock_guard<std::mutex> g(s->mSom); if (!s->comSom && s->som.size() / 2 >= TAXA * 3 / 2) { size_t j = (size_t)n * 2; if (j > s->som.size()) j = s->som.size(); s->som.erase(s->som.begin(), s->som.begin() + j); s->somPts += (double)(j / 2) / TAXA; }   // saída de som ocupada (um jogo) ou sem placa: não segura o vídeo
+                      if (s->som.size() / 2 < TAXA * 3 / 2) { if (!s->somTem || s->som.empty()) { s->somPts = pts >= 0 ? pts : (rel >= 0 ? rel : 0); s->somTem = true; } s->som.insert(s->som.end(), b.begin(), b.begin() + n * 2); break; } }
                     if (s->parar) break; usleep(10000);
                 }
                 if (!tocouSom) { tocouSom = true; if (!vc) { mostrou = true; poeEstado(s.get(), LUME_IPTV_TOCANDO, "Só som"); } }
