@@ -164,6 +164,7 @@ static void guarda() {
     fprintf(f, "P6\n%d %d\n255\n", SW, SH); fwrite(v.data(), 1, v.size(), f); fclose(f);
 }
 static bool escrito(const char* t) { if (modo != CONFERE) return true; for (int i = 0; i < nMarca; i++) if (marcas[i].tipo == 0 && !strcmp(marcas[i].t, t)) return true; return false; }
+static bool escritoParte(const char* t) { if (modo != CONFERE) return true; for (int i = 0; i < nMarca; i++) if (marcas[i].tipo == 0 && strstr(marcas[i].t, t)) return true; return false; }
 static void tela(const char* nome, bool quieta = true) {
     telaNome = nome; nTelas++; if (quieta) assenta();
     nFaltou = 0; tudoSujo = true; lume_render(); guarda(); if (modo != CONFERE) return;
@@ -303,7 +304,11 @@ static void telasTvAoVivo() {
     ap(LB_LEFT); ap(LB_UP, 9); ap(LB_RIGHT); ap(LB_DOWN, 6); espera(1300); if (ivEstado != LUME_IPTV_ERRO) falha("o canal com erro não mostrou o erro"); tela("tv-ao-vivo-erro");
     ap(LB_CROSS); tela("tv-ao-vivo-cheia-erro"); ap(LB_CIRCLE);
     ap(LB_OPTIONS); if (!ivJanListas) falha("OPTIONS não abriu as listas"); tela("tv-ao-vivo-listas"); ap(LB_TRIANGLE); tela("tv-ao-vivo-listas-tirar"); ap(LB_UP);
-    ap(LB_DOWN, 3); ap(LB_CROSS); if (!ivTeclado || !ivTecEndereco) falha("Adicionar lista não abriu o teclado"); tela("tv-ao-vivo-endereco"); ap(LB_CIRCLE, 2);
+    // lista da conta Lume: selo "Na conta", não sai pelo Bartop; sem conta, a dica de vincular
+    ap(LB_DOWN, 2); tela("tv-ao-vivo-listas-conta"); if (!escritoParte("Na conta")) falha("a lista da conta não mostra o selo Na conta");
+    ap(LB_TRIANGLE, 2); if (lume_iptv_listas().size() != 4) falha("Triângulo tirou a lista da conta pelo Bartop");
+    iptvFalsoVinculado(0); tela("tv-ao-vivo-listas-sem-conta"); if (!escritoParte("Vincule este Bartop")) falha("sem conta, a janela das listas não diz para vincular"); iptvFalsoVinculado(1);
+    ap(LB_UP, 2); ap(LB_DOWN, 4); ap(LB_CROSS); if (!ivTeclado || !ivTecEndereco) falha("Adicionar lista não abriu o teclado"); tela("tv-ao-vivo-endereco"); ap(LB_CIRCLE, 2);
     ap(LB_SQUARE); ap(LB_UP); ap(LB_RIGHT, 4); ap(LB_CROSS); tela("tv-ao-vivo-busca"); ap(LB_OPTIONS);
     if (ivTeclado || ivGrupos.empty() || ivGrupos[0].tipo != IVG_BUSCA || ivVis.size() != 15) falha("a busca por 5 achou %d canais (devia achar 15)", (int)ivVis.size()); tela("tv-ao-vivo-busca-resultado");
     ap(LB_SQUARE); ap(LB_CIRCLE); if (ivBusca[0]) falha("Bola no teclado não limpou a busca");

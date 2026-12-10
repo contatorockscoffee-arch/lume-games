@@ -38,7 +38,7 @@ COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o $(OUT)/obj/compat/lume_web.o $(OUT)/obj/compat/lume_m3u.o $(OUT)/obj/compat/lume_iptv.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o $(OUT)/obj/compat/lume_web.o $(OUT)/obj/compat/lume_m3u.o $(OUT)/obj/compat/lume_iptv.o $(OUT)/obj/compat/lume_iptv_conta.o
 
 all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar $(OUT)/lume-tv-controle
 
@@ -130,6 +130,10 @@ $(OUT)/obj/compat/lume_m3u.o: $(CURDIR)/compat/lume_m3u.cpp $(CURDIR)/compat/lum
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(OUT)/obj/compat/lume_iptv.o: $(CURDIR)/compat/lume_iptv.cpp $(CURDIR)/compat/lume_iptv.h $(CURDIR)/compat/lume_m3u.h
+$(OUT)/obj/compat/lume_iptv_conta.o: $(CURDIR)/compat/lume_iptv_conta.cpp $(CURDIR)/compat/lume_iptv_conta.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OUT)/obj/compat/lume_iptv.o: $(CURDIR)/compat/lume_iptv.cpp $(CURDIR)/compat/lume_iptv.h $(CURDIR)/compat/lume_m3u.h $(CURDIR)/compat/lume_iptv_conta.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(AV_CFLAGS) -c $< -o $@

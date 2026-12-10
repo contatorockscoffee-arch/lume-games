@@ -22,6 +22,7 @@ static void iptvFalsoMonta() {
     }
     LumeIptvLista a; a.endereco = "http://example.com/lista.m3u"; a.nome = "example.com"; a.canais = 60; fListas.push_back(a);
     LumeIptvLista b; b.endereco = "http://example.net/outra.m3u8"; b.nome = "example.net"; b.erro = 1; b.aviso = "Sem conexão com o servidor da lista. Usando a última cópia."; fListas.push_back(b);
+    LumeIptvLista d; d.endereco = "https://example.org/da-conta.m3u"; d.nome = "Lista da Sala (conta)"; d.contaId = "conta-teste-1"; d.canais = 12; fListas.push_back(d);
     LumeIptvLista c; c.endereco = "/mnt/usb0/canais-teste.m3u"; c.nome = "canais-teste.m3u"; c.arquivo = 1; c.canais = 4; fListas.push_back(c);
     fFavs.insert("http://example.com/canal2.m3u8"); fVistos = {"http://example.com/canal3.m3u8", "http://example.com/canal1.m3u8"}; fVer++;
 }
@@ -34,7 +35,9 @@ const std::vector<LumeIptvLista>& lume_iptv_listas(void) { return fListas; }
 const std::vector<LumeCanal>& lume_iptv_canais(void) { return fCanais; }
 int lume_iptv_adicionar(const char* e) { if (strncmp(e, "http", 4)) return 0; LumeIptvLista l; l.endereco = e; l.nome = "example.org"; l.baixando = 1; fListas.insert(fListas.begin(), l); fVer++; return 1; }
 const char* lume_iptv_motivo(void) { return "O endereço começa com http:// ou https://"; }
-void lume_iptv_remover(int i) { if (i >= 0 && i < (int)fListas.size()) fListas.erase(fListas.begin() + i); fVer++; }
+static int fVinculado = 1; static void iptvFalsoVinculado(int v) { fVinculado = v; }
+int lume_iptv_vinculado(void) { return fVinculado; }
+int lume_iptv_remover(int i) { if (i < 0 || i >= (int)fListas.size() || !fListas[i].contaId.empty()) return 0; fListas.erase(fListas.begin() + i); fVer++; return 1; }
 void lume_iptv_atualizar(void) {}
 int lume_iptv_baixando(void) { return 0; }
 int lume_iptv_favorito(const std::string& u) { return fFavs.count(u) ? 1 : 0; }

@@ -6,6 +6,7 @@
 //   listas.txt        um endereço (http/https) ou caminho de arquivo por linha
 //   *.m3u / *.m3u8    arquivo posto na pasta (ou num pendrive, em /media/*/) entra sozinho como lista
 //   cache/<n>.m3u     última cópia baixada de cada endereço (vale sem internet)
+//   conta.txt         última cópia das listas da conta Lume (lume_iptv_conta.h)
 //   favoritos.txt, vistos.txt   endereços dos canais
 //   logos/<n>         logos baixadas
 #pragma once
@@ -14,7 +15,8 @@
 #include <vector>
 #include "lume_m3u.h"
 
-struct LumeIptvLista { std::string endereco, nome, aviso; int canais = 0, arquivo = 0, baixando = 0, erro = 0; };
+// contaId: a lista veio da conta Lume (selo "Na conta"; o Bartop não tira, só o PC ou a página /tv)
+struct LumeIptvLista { std::string endereco, nome, aviso, contaId; int canais = 0, arquivo = 0, baixando = 0, erro = 0; };
 
 void lume_iptv_iniciar(void);
 int  lume_iptv_aba(void);                   // da tela (lume_iptv_tela.h): 1 = a aba TV ao vivo está na tela
@@ -25,7 +27,8 @@ const std::vector<LumeIptvLista>& lume_iptv_listas(void);
 const std::vector<LumeCanal>& lume_iptv_canais(void);
 int  lume_iptv_adicionar(const char* endereco);   // 0 = endereço não serve (devolve o motivo em lume_iptv_motivo)
 const char* lume_iptv_motivo(void);
-void lume_iptv_remover(int lista);
+int  lume_iptv_remover(int lista);         // 0 = não tirou (lista da conta: motivo em lume_iptv_motivo)
+int  lume_iptv_vinculado(void);            // 1 = este Bartop está numa conta Lume (vê as listas postas pelo PC)
 void lume_iptv_atualizar(void);             // baixa todas de novo agora
 int  lume_iptv_baixando(void);
 

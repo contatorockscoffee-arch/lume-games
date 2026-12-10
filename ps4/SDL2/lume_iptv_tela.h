@@ -266,20 +266,22 @@ static void iptvJanela() {
         dicasLimpa(); dica(B_X, "Digitar"); dica(B_QUAD, "Apagar"); dica(B_TRI, "Maiúsculas"); dica(B_OPT, ivTecEndereco ? "Adicionar" : "Pronto"); dica(B_BOLA, "Voltar"); janelaDicas(j); janelaFim(); return;
     }
     const std::vector<LumeIptvLista>& L = lume_iptv_listas(); int n = (int)L.size() + 2; ivListaSel = iclamp(ivListaSel, 0, n - 1);
-    Jan j = janela(1180, 820, "Listas de canais", "Os canais de todas as listas aparecem juntos. Cada lista é atualizada sozinha uma vez por dia e quando você abre a aba.", jv());
+    // sem conta: a dica de vincular no lugar da explicação (as listas postas pelo PC só aparecem com a conta)
+    Jan j = janela(1180, 820, "Listas de canais", lume_iptv_vinculado() ? "Os canais de todas as listas aparecem juntos. Cada lista é atualizada sozinha uma vez por dia e quando você abre a aba."
+                                                                      : "Vincule este Bartop à sua conta Lume para ver as listas que você colocou pelo PC.", jv());
     const int lh = 76, cabe = imax(1, (j.y + j.h - 110 - j.cy) / (lh + 10)); int ini = ivListaSel >= cabe ? ivListaSel - cabe + 1 : 0; SB t;
     for (int i = ini; i < n && i < ini + cabe; i++) {
         int y = j.cy + (i - ini) * (lh + 10); bool f = i == ivListaSel;
         if (i < (int)L.size()) {
             const LumeIptvLista& l = L[i]; t.clear();
-            if (ivConfirma == i) t.s("Triângulo de novo tira a lista"); else if (l.baixando) t.s("Atualizando…"); else if (l.erro) t.s(l.aviso.c_str()); else { ivNumero(t, l.canais); t.s(l.canais == 1 ? " canal" : " canais"); }
+            if (ivConfirma == i) t.s("Triângulo de novo tira a lista"); else if (l.baixando) t.s("Atualizando…"); else if (l.erro) t.s(l.aviso.c_str()); else { if (!l.contaId.empty()) t.s("Na conta  •  "); ivNumero(t, l.canais); t.s(l.canais == 1 ? " canal" : " canais"); }
             SB nome; nome.clear(); nome.s(l.arquivo ? "Arquivo: " : "").s(l.nome.c_str());
             linhaLista(j.cx, y, j.cw, lh, nome.b, t.b, f, 0, ivConfirma == i || l.erro ? T->erro : Col{0, 0, 0, 0}, false, T->carvao);
         } else acaoJanela(j.cx, y, j.cw, lh, i == (int)L.size() ? "Adicionar lista" : lume_iptv_baixando() ? "Atualizando…" : "Atualizar todas agora", f);
     }
     rolagem(j.cx + j.cw + 18, j.cy, cabe * (lh + 10) - 10, (float)ini, cabe, n);
     dicasLimpa(); dica(B_X, ivListaSel == (int)L.size() ? "Adicionar" : ivListaSel > (int)L.size() ? "Atualizar" : "");
-    if (ivListaSel < (int)L.size() && !L[ivListaSel].arquivo) dica(B_TRI, "Tirar a lista"); dica(B_BOLA, "Fechar"); janelaDicas(j); janelaFim();
+    if (ivListaSel < (int)L.size() && !L[ivListaSel].arquivo && L[ivListaSel].contaId.empty()) dica(B_TRI, "Tirar a lista"); dica(B_BOLA, "Fechar"); janelaDicas(j); janelaFim();
 }
 static void iptvDicas() {
     ivEmDia();
@@ -333,8 +335,9 @@ static void ivListasPress(int b) {
     else if (b == LB_CROSS && ivListaSel > (int)L.size()) { if (!lume_iptv_baixando()) { lume_iptv_atualizar(); toast("Atualizando as listas de canais"); } }
     else if (b == LB_TRIANGLE && ivListaSel < (int)L.size()) {
         if (L[ivListaSel].arquivo) { toast("Para tirar um arquivo, apague-o da pasta ou do pendrive"); return; }
+        if (!L[ivListaSel].contaId.empty()) { toast("Esta lista está na sua conta Lume. Tire pelo Lume do PC."); return; }
         if (ivConfirma != ivListaSel) { ivConfirma = ivListaSel; return; }
-        ivConfirma = -1; lume_iptv_remover(ivListaSel); toast("Lista tirada do Bartop");
+        ivConfirma = -1; toast(lume_iptv_remover(ivListaSel) ? "Lista tirada do Bartop" : lume_iptv_motivo());
     }
 }
 static bool iptvPegaTudo() { return tab == TAB_IPTV && (ivCheia || ivTeclado || ivJanListas); }   // L1/R1 não trocam de aba
