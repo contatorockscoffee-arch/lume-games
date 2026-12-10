@@ -80,12 +80,12 @@ static int atoi_(const char* s) { int v = 0; while (*s == ' ') s++; while (*s >=
 // ---------------------------------------------------------------- estado da interface
 // Jogos = tudo que dá para jogar agora (ROMs guardadas e, no PS4, o que foi baixado da Loja); Loja = o que dá para baixar.
 // TAB_HOME é a Loja do PS4 e TAB_ROMS a do Bartop, que só tem ROMs; cada aparelho mostra uma delas.
-enum { TAB_JOGOS, TAB_HOME, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_TV, TAB_COUNT };   // TAB_TV: só no Bartop (lume_tv.h)
-static const char* TAB_NAME[TAB_COUNT] = {"Jogos", "Loja", "Loja", "Emuladores", "Downloads", "Ajustes", "Comunidade", "TV"};
+enum { TAB_JOGOS, TAB_HOME, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_SETTINGS, TAB_COMM, TAB_TV, TAB_IPTV, TAB_COUNT };   // TAB_TV e TAB_IPTV: só no Bartop (lume_tv.h, lume_iptv_tela.h)
+static const char* TAB_NAME[TAB_COUNT] = {"Jogos", "Loja", "Loja", "Emuladores", "Downloads", "Ajustes", "Comunidade", "TV", "TV ao vivo"};
 #ifdef LUME_LINUX
 #define LUME_LINUX_OU(linux, ps4) linux
 static const bool LOJA_ROMS = true;
-static const int NAV_TABS[] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};
+static const int NAV_TABS[] = {TAB_JOGOS, TAB_ROMS, TAB_IPTV, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};
 #else
 #define LUME_LINUX_OU(linux, ps4) ps4
 static const bool LOJA_ROMS = false;
@@ -1071,6 +1071,7 @@ static void enPress(int b) {
 static int voltaPara = -1; static bool esperava = false;     // onde o foco estava antes de ler as pastas de novo
 #include "lume_telas.h"
 #include "lume_tv.h"          // Bartop: aba TV (streaming, espelhamento e Spotify)
+#include "lume_iptv_tela.h"   // Bartop: aba TV ao vivo (listas de canais M3U)
 #ifdef LUME_LINUX
 #include "../../linux/app/compat/lume_spotify.h"   // Bartop (caminho inteiro: os testes compilam o lume_core sem a pasta compat): teclas e tamanhos do painel do Spotify
 #endif
@@ -1748,6 +1749,9 @@ int lume_tick(int dt) {
     if (bgDirty && !dirty && nowMs - bgLastMs >= (tab == TAB_DOWNLOADS ? 250 : 500)) dirty = true;
     acompanha(); if (anda(dt) || faltaArte) dirty = true;
     if (subidaMs < 1400) { subidaMs += dt; dirty = true; }
+#ifdef LUME_LINUX
+    if (iptvTick(dt)) dirty = true;
+#endif
     return dirty ? 1 : 0;
 }
 

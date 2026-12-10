@@ -26,9 +26,18 @@ cat > "$SP" <<EOS
 </body></html>
 EOS
 printf 'tempos=1\nspotify=1\n' > "$D/settings.txt"
+# TV ao vivo com canais inventados: vídeos gerados aqui (vermelho em HLS, azul em MPEG-TS) num servidor só dentro do
+# unshare -n (127.0.0.1:8765). Uma lista vem por endereço (listas.txt), com um canal fora do ar; a outra é arquivo na pasta.
+# Em Todos: 1 vermelho (HLS), 3 fora do ar, 2 azul (TS), 4 vermelho.
+TV=/tmp/lume-iptv-teste; H=/tmp/lume-iptv-http; rm -rf "$TV" "$H"; mkdir -p "$TV" "$H/canal1"
+ffmpeg -loglevel error -f lavfi -i color=c=red:size=640x360:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 90 -c:v libx264 -preset ultrafast -g 25 -c:a aac -f hls -hls_time 2 -hls_list_size 0 "$H/canal1/index.m3u8"
+ffmpeg -loglevel error -f lavfi -i color=c=blue:size=640x360:rate=25 -f lavfi -i sine=frequency=660:sample_rate=48000 -t 90 -c:v libx264 -preset ultrafast -g 25 -c:a aac -f mpegts "$H/canal2.ts"
+printf '#EXTM3U\r\n#EXTINF:-1 group-title="Teste",Canal Teste 2\r\nhttp://127.0.0.1:8765/canal2.ts\r\n#EXTINF:-1 group-title="Teste",Canal Teste 4\r\nhttp://127.0.0.1:8765/canal1/index.m3u8\r\n' > "$TV/canais-teste.m3u"
+printf '#EXTM3U\n#EXTINF:-1 group-title="Outro",Canal Teste 1\nhttp://127.0.0.1:8765/canal1/index.m3u8\n#EXTINF:-1 group-title="Outro",Canal Teste 3\nhttp://127.0.0.1:8765/nao-existe.m3u8\n' > "$H/lista.m3u"
+echo "http://127.0.0.1:8765/lista.m3u" > "$TV/listas.txt"
 CHROME=$(command -v google-chrome || command -v google-chrome-stable || echo /nao-tem-chrome); rm -rf /tmp/lume-spotify-perfil /tmp/lume-web.pid
 Xvfb :8 -screen 0 "${TELA}x24" & XV=$!; sleep 2
-sudo -E unshare -n sh -c 'ip link set lo up; exec "$@"' sh sudo -u "$(id -un)" env DISPLAY=:8 LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_CHROME="$CHROME" LUME_SPOTIFY_URL="file://$SP" LUME_SPOTIFY_PERFIL=/tmp/lume-spotify-perfil LUME_WEB_PID=/tmp/lume-web.pid LUME_WEB_SANDBOX=0 /app0/lume > "$F/registro.txt" 2>&1 &
+sudo -E unshare -n sh -c 'ip link set lo up; (cd /tmp/lume-iptv-http && exec python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &); sleep 1; exec "$@"' sh sudo -u "$(id -un)" env DISPLAY=:8 LUME_IPTV_DIR=/tmp/lume-iptv-teste LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_CHROME="$CHROME" LUME_SPOTIFY_URL="file://$SP" LUME_SPOTIFY_PERFIL=/tmp/lume-spotify-perfil LUME_WEB_PID=/tmp/lume-web.pid LUME_WEB_SANDBOX=0 /app0/lume > "$F/registro.txt" 2>&1 &
 vivo() { pgrep -x lume > /dev/null; }
 foto() { if $B foto > /dev/null; then convert /tmp/lume-tela.bmp "$F/$1.png"; else falha "sem foto em $1"; fi; }
 # cor media de um pedaço (x% y% da tela): "verde" (jogando), "escurecido" (atrás do menu) ou "nao"
@@ -88,13 +97,28 @@ $B "options touchpad" 0.5; sleep 3; foto 11a-menu-spotify
 [ "$(corweb 11a-menu-spotify 80 50)" != nao ] && grep -q 'painel aberto no menu' "$F/registro.txt"     && ok "OPTIONS + SHARE abrem o Spotify também no menu" || falha "o painel não apareceu no menu ($(corweb 11a-menu-spotify 80 50))"
 $B "options touchpad" 0.5; sleep 2; foto 11b-menu-escondeu
 [ "$(corweb 11b-menu-escondeu 80 50)" = nao ] && ok "no menu, a mesma combinação esconde o painel" || falha "o painel não escondeu no menu"
-n=12; for a in loja emuladores tv downloads comunidade ajustes jogos; do $B r1; sleep 1; foto "$n-$a"; n=$((n + 1)); done
+n=12; for a in loja tv-ao-vivo emuladores tv downloads comunidade ajustes jogos; do $B r1; sleep 1; foto "$n-$a"; n=$((n + 1)); done
 [ -e /run/lume-proximo ] && falha "passar pela aba TV abriu algo sozinho" || ok "aba TV na volta das abas, sem abrir nada sozinha"
+# --- TV ao vivo: prévia, tela cheia, troca de canal (HLS e TS), canal fora do ar e o Spotify por cima
+corTv() { convert "$F/$1.png" -alpha off -gravity NorthWest -crop "2%x2%+$(identify -format "%[fx:int(w*$2/100)]" "$F/$1.png")+$(identify -format "%[fx:int(h*$3/100)]" "$F/$1.png")" +repage -resize '1x1!' -format '%[fx:(r>0.6&&g<0.3&&b<0.3)?2:((b>0.6&&r<0.3&&g<0.3)?1:0)]' info: | sed 's/^2$/vermelho/; s/^1$/azul/; s/^0$/nao/'; }
+grep -qF '[iptv] 2 lista(s), 4 canais' "$F/registro.txt" && ok "TV ao vivo leu a lista por endereço e a do arquivo (4 canais)" || falha "TV ao vivo não leu as listas: $(grep -F '[iptv]' "$F/registro.txt" | head -n 3)"
+$B r1; $B r1; sleep 8; foto 20-tv-previa      # Jogos -> Loja -> TV ao vivo; a prévia do Canal Teste 1 começa depois de 1 s
+[ "$(corTv 20-tv-previa 78 33)" = vermelho ] && grep -qF '[iptv] primeiro quadro' "$F/registro.txt" && ok "a prévia toca o canal HLS em que o foco parou" || falha "sem prévia do canal ($(corTv 20-tv-previa 78 33))"
+$B cruz; sleep 3; foto 21-tv-cheia
+[ "$(corTv 21-tv-cheia 50 45)" = vermelho ] && ok "X abre o canal em tela cheia" || falha "a tela cheia não mostra o canal ($(corTv 21-tv-cheia 50 45))"
+$B baixo; sleep 6; foto 22-tv-fora-do-ar
+grep -qF '[iptv] canal não abriu' "$F/registro.txt" && ok "canal fora do ar: aviso na tela, sem travar" || falha "o canal fora do ar não avisou"
+$B baixo; sleep 8; foto 23-tv-canal-ts
+[ "$(corTv 23-tv-canal-ts 50 45)" = azul ] && ok "baixo troca para o canal MPEG-TS" || falha "a troca de canal não mostrou o canal TS ($(corTv 23-tv-canal-ts 50 45))"
+$B "options touchpad" 0.5; sleep 3; foto 24-tv-spotify
+[ "$(corweb 24-tv-spotify 80 50)" != nao ] && ok "o Spotify abre por cima da TV" || falha "o Spotify não abriu por cima da TV"
+$B "options touchpad" 0.5; sleep 2; $B bola; sleep 1; $B l1; $B l1; sleep 2
+grep -F '[iptv]' "$F/registro.txt" | head -n 12
 for i in 1 2 3 4 5 6; do $B direita 3; $B esquerda 3; done; sleep 1      # movimento para a medição de fluidez
 vivo || falha "o Lume caiu"
 grep '^quadros' "$D/fluidez.txt" 2>/dev/null || falha "a medição de fluidez não gravou"
 [ -e /tmp/lume-aberto ] || falha "a abertura não marcou que já passou"
-pkill -f lume-spotify-teste.html 2> /dev/null; sudo pkill -TERM -x lume; i=0; while vivo && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done; vivo && { falha "não fechou"; sudo pkill -KILL -x lume; }
+pkill -f lume-spotify-teste.html 2> /dev/null; sudo pkill -f "http.server 8765" 2> /dev/null; sudo pkill -TERM -x lume; i=0; while vivo && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done; vivo && { falha "não fechou"; sudo pkill -KILL -x lume; }
 kill $XV; wait 2>/dev/null
 grep -v -E 'https?://' "$F/registro.txt" > "$F/r"; mv "$F/r" "$F/registro.txt"; grep -E '\[retro\] (ritmo|imagem)|\[queda\]|threads' "$F/registro.txt"
 exit $R

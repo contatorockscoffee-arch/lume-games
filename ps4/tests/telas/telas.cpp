@@ -1,6 +1,9 @@
 // Todas as telas do Lume com dados inventados: confere cada uma nos pontos desenhados, mede o tempo e, se pedir, grava as fotos.
 // Uso: telas LARGURA IMAGENS fotos PASTA | confere | tempo        (IMAGENS: saída de imagens.py abre). Ver telas.sh.
 #include "../../SDL2/lume_core.cpp"
+#ifdef LUME_LINUX
+#include "../../../linux/tests/iptv/iptv-falso.cpp"   // TV ao vivo com canais inventados
+#endif
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -282,6 +285,30 @@ static void salas(int e, const char* a = "") {
     lume_comm_ui_end();
 }
 static void abreAjuste(int tp) { vai(TAB_SETTINGS); ajMonta(); for (int i = 0; i < nAj; i++) if (ajs[i].tipo == tp) ajSel = i; ap(LB_CROSS); }
+// TV ao vivo (linux/tests/iptv/iptv-falso.cpp): lista vazia, prévia depois de 1 s, grupos, tela cheia, erro, listas e busca
+static void telasTvAoVivo() {
+    iptvFalsoVazio(1); vai(TAB_IPTV); tela("tv-ao-vivo-vazia"); if (!escrito("Nenhuma lista de canais ainda")) falha("a TV ao vivo vazia não diz como começar");
+    ap(LB_CROSS); if (!ivJanListas) falha("X na TV ao vivo vazia não abriu as listas"); ap(LB_CIRCLE);
+    iptvFalsoVazio(0); espera(200); ivGrupo = 0; ivZona = 1; ivCanal = 0; ivRemonta(false); tela("tv-ao-vivo");
+    if (ivGrupos.size() != 8) falha("a TV ao vivo tem %d grupos (devia ter Todos, Favoritos, Vistos e os 5 da lista)", (int)ivGrupos.size());
+    ap(LB_DOWN, 3); int t0 = fTocou; espera(300); if (fTocou != t0) falha("a prévia começou antes de 1 s"); espera(1000);
+    if (fTocou != t0 + 1 || ivEstado != LUME_IPTV_TOCANDO) falha("a prévia não começou depois de 1 s parado no canal"); tela("tv-ao-vivo-previa");
+    ap(LB_DOWN, 2); espera(1300); tela("tv-ao-vivo-nome-comprido");
+    ap(LB_LEFT); ap(LB_DOWN); if (ivVis.size() != 1) falha("Favoritos tem %d canais (devia ter 1)", (int)ivVis.size()); tela("tv-ao-vivo-favoritos");
+    ap(LB_DOWN, 4); tela("tv-ao-vivo-grupo-comprido");
+    ap(LB_RIGHT); ap(LB_CROSS); if (!ivCheia) falha("X no canal não abriu a tela cheia"); tela("tv-ao-vivo-cheia");
+    int c = ivCanal; ap(LB_DOWN); if (ivCanal != c + 1 || fTocando != lume_iptv_canais()[ivVis[ivCanal]].url) falha("baixo na tela cheia não trocou de canal"); tela("tv-ao-vivo-cheia-faixa");
+    ap(LB_R1); if (tab != TAB_IPTV || !ivCheia) falha("R1 na tela cheia saiu da TV");
+    espera(6000); tela("tv-ao-vivo-cheia-sem-faixa"); ap(LB_CIRCLE); if (ivCheia) falha("Bola não saiu da tela cheia");
+    ap(LB_LEFT); ap(LB_UP, 9); ap(LB_RIGHT); ap(LB_DOWN, 6); espera(1300); if (ivEstado != LUME_IPTV_ERRO) falha("o canal com erro não mostrou o erro"); tela("tv-ao-vivo-erro");
+    ap(LB_CROSS); tela("tv-ao-vivo-cheia-erro"); ap(LB_CIRCLE);
+    ap(LB_OPTIONS); if (!ivJanListas) falha("OPTIONS não abriu as listas"); tela("tv-ao-vivo-listas"); ap(LB_TRIANGLE); tela("tv-ao-vivo-listas-tirar"); ap(LB_UP);
+    ap(LB_DOWN, 3); ap(LB_CROSS); if (!ivTeclado || !ivTecEndereco) falha("Adicionar lista não abriu o teclado"); tela("tv-ao-vivo-endereco"); ap(LB_CIRCLE, 2);
+    ap(LB_SQUARE); ap(LB_UP); ap(LB_RIGHT, 4); ap(LB_CROSS); tela("tv-ao-vivo-busca"); ap(LB_OPTIONS);
+    if (ivTeclado || ivGrupos.empty() || ivGrupos[0].tipo != IVG_BUSCA || ivVis.size() != 15) falha("a busca por 5 achou %d canais (devia achar 15)", (int)ivVis.size()); tela("tv-ao-vivo-busca-resultado");
+    ap(LB_SQUARE); ap(LB_CIRCLE); if (ivBusca[0]) falha("Bola no teclado não limpou a busca");
+    vai(TAB_JOGOS); if (!fTocando.empty() || ivCheia) falha("sair da aba TV ao vivo não parou o canal");
+}
 static void telasBartop() {
     vai(TAB_COMM); commAberta = -1; salas(0); tela("comunidade-sem-conta"); salas(1); tela("comunidade-abrindo"); if (!escrito("Abrindo a Comunidade…")) falha("não diz que está abrindo");
     salas(1, "Sem conexão com a Comunidade (rede inventada)"); tela("comunidade-sem-conexao"); if (escrito("Abrindo a Comunidade…") || !escrito("A Comunidade não abriu")) falha("sem conexão e ainda diz que está abrindo");
@@ -292,6 +319,7 @@ static void telasBartop() {
     abreAjuste(AJ_CTL); lume_controles_ui_comeco(); for (int i = 0; i < 7; i++) { char id[20]; snprintf(id, 20, "AA:BB:CC:00:00:%02d", i); lume_controles_ui_um(id, i == 2 ? "Controle Inventado com um Nome Muito Comprido Mesmo" : "Controle de PS4", i == 0, i ? -1 : 45); }
     lume_controles_ui_fim(1); lume_controles_ui_pronto("Pronto. Nenhum controle novo por perto."); tela("controles"); ap(LB_CIRCLE); lume_remote_prompt("PC Inventado com Nome Comprido", "123456"); tela("acesso-remoto"); ap(LB_CIRCLE);
     lume_update_restart_prompt("9.9.10"); tela("atualizacao-reiniciar"); ap(LB_CIRCLE);
+    telasTvAoVivo();
 }
 #endif
 // O texto mais comprido que a lista da conta mostra em Ajustes (listaTexto, em lume_lista_app.h) cabe inteiro.

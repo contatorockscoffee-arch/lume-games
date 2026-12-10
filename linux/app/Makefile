@@ -18,6 +18,9 @@ SDL_LIBS   := $(shell $(PKG_CONFIG) --libs sdl2)
 CURL_LIBS  := $(shell $(PKG_CONFIG) --libs libcurl)
 ALSA_LIBS  := $(shell $(PKG_CONFIG) --libs alsa)
 JPEG_LIBS  := $(shell $(PKG_CONFIG) --libs libjpeg)
+# TV ao vivo (lume_iptv.cpp): as bibliotecas do ffmpeg que a imagem já tem (o scrcpy e o gst1-libav usam)
+AV_CFLAGS  := $(shell $(PKG_CONFIG) --cflags libavformat libavcodec libavutil libswscale libswresample)
+AV_LIBS    := $(shell $(PKG_CONFIG) --libs libavformat libavcodec libavutil libswscale libswresample)
 
 # compat/ vem antes: <orbis/...> resolve para os nossos cabeçalhos.
 COMMON   := -O2 $(ARCH) -fno-math-errno -DLUME_LINUX -I$(CURDIR)/compat -I$(SRC) -I$(PS4)/vendor/cores/include $(SDL_CFLAGS) -w
@@ -25,7 +28,7 @@ CFLAGS   += $(COMMON)
 CXXFLAGS += $(COMMON) -std=gnu++17 -fno-exceptions
 TORRENT_FLAGS := -I$(PS4)/torrent/include -fexceptions
 # -lm fixo (--no-as-needed): cores como o PUAE usam funções da libm sem ligar a ela, contando com o programa
-LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) $(JPEG_LIBS) -lbearssl -lpthread -ldl -Wl,--no-as-needed -lm
+LDLIBS   += $(SDL_LIBS) $(CURL_LIBS) $(ALSA_LIBS) $(JPEG_LIBS) $(AV_LIBS) -lbearssl -lpthread -ldl -Wl,--no-as-needed -lm
 
 APP_C    := $(wildcard $(SRC)/*.c)
 APP_CXX  := $(wildcard $(SRC)/*.cpp)
@@ -35,7 +38,7 @@ COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o $(OUT)/obj/compat/lume_web.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o $(OUT)/obj/compat/lume_web.o $(OUT)/obj/compat/lume_m3u.o $(OUT)/obj/compat/lume_iptv.o
 
 all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar $(OUT)/lume-tv-controle
 
@@ -121,3 +124,12 @@ $(OUT)/obj/compat/lume_tv_app.o: $(CURDIR)/compat/lume_tv_app.cpp $(CURDIR)/comp
 $(OUT)/obj/compat/lume_web.o: $(CURDIR)/compat/lume_web.cpp $(CURDIR)/compat/lume_web.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# TV ao vivo: leitor de listas M3U (teste em linux/tests/iptv) e listas, logos e tocador (ffmpeg)
+$(OUT)/obj/compat/lume_m3u.o: $(CURDIR)/compat/lume_m3u.cpp $(CURDIR)/compat/lume_m3u.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OUT)/obj/compat/lume_iptv.o: $(CURDIR)/compat/lume_iptv.cpp $(CURDIR)/compat/lume_iptv.h $(CURDIR)/compat/lume_m3u.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(AV_CFLAGS) -c $< -o $@
