@@ -1,9 +1,10 @@
 #!/bin/sh
-# Modo TV: liga o Spotify no boot se a pessoa deixou ligado em Ajustes (spotify=1 no settings.txt do Lume).
-# O navegador e o espelhamento não ficam rodando: só abrem pelos cards da aba TV.
+# Modo TV: nada fica rodando no boot. O Spotify completo (Chrome sem janela, lume_spotify.cpp) é aberto pelo próprio
+# Lume quando a pessoa deixou ligado em Ajustes; o navegador e o espelhamento só abrem pelos cards da aba TV.
+# O spotifyd (Spotify Connect da 1.2.4) não é mais usado: não conectava e dependia do celular.
 case "${1:-}" in
-    start) /usr/bin/lume-spotify boot > /dev/null 2>&1 & ;;
-    stop)  killall spotifyd uxplay scrcpy cage 2> /dev/null ;;
+    start) : ;;
+    stop)  killall spotifyd uxplay scrcpy cage chrome 2> /dev/null ;;
     restart) "$0" stop; "$0" start ;;
     *) echo "uso: $0 {start|stop|restart}"; exit 1 ;;
 esac

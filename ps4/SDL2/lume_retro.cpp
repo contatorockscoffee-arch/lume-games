@@ -24,7 +24,7 @@
 #include "lume_linux_gpu.h"   // a placa de vídeo amplia a imagem de todos os emuladores
 #include "lume_remoto.h"      // a tela também vai para o Lume do computador
 #include "lume_linux_gl.h"     // placa de vídeo para os emuladores que desenham com ela (N64)
-#include "lume_spotify.h"      // L1 + L2 + R1 + R2 + X + Bola: painel do Spotify por cima do jogo
+#include "lume_spotify.h"      // OPTIONS + SHARE: painel do Spotify à direita, por cima do jogo
 #endif
 
 #include "libretro.h"
@@ -1644,31 +1644,36 @@ static int16_t inputState(unsigned port, unsigned device, unsigned index, unsign
 }
 
 #ifdef LUME_LINUX
-// ---- L1 + L2 + R1 + R2 + X + Bola: painel do Spotify por cima do jogo (linux/app/compat/lume_spotify.h).
-// O emulador NÃO para: só o controle que abriu o painel deixa de mandar botões para o jogo, até fechar e soltar.
-// A conversa com o Spotify é de outra thread (lume_spotify.cpp); aqui só se lê o último estado.
+// ---- OPTIONS + SHARE: painel do Spotify à direita, por cima do jogo (linux/app/compat/lume_spotify.h).
+// O emulador NÃO para: só o controle que abriu o painel deixa de mandar botões para o jogo, até esconder e soltar.
+// A conversa com o Chrome é de outra thread (lume_web.cpp); aqui só se pega a última imagem da página.
 static LumeSpotCtl spotCtl; static volatile int spotVisivel = 0;
-static void spotReinicia() {   // jogo abrindo ou fechando: painel escondido e a thread dormindo
+static void spotReinicia() {   // jogo abrindo ou fechando: painel escondido (a música continua)
     if (spotCtl.aberto) lume_spotify_painel(0);
     lume_spot_ctl_init(&spotCtl); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE);
 }
 static void spotPasso() {   // (thread do emulador) logo depois de ler os controles
+    uint32_t agora = SDL_GetTicks();
     for (int p = 0; p < LUME_MAX_JOG && p < LUME_SPOT_PORTAS; p++) {
-        int a = lume_spot_botoes(&spotCtl, p, ps[p].raw);
+        PadState& s = ps[p]; LumeSpotSaida o;
+        int a = lume_spot_botoes(&spotCtl, p, s.raw, s.ax[0][0] / 256, s.ax[0][1] / 256, s.ax[1][0] / 256, s.ax[1][1] / 256, agora, &o);
         if (a == SPOT_ABRIU) { lume_spotify_painel(1); __atomic_store_n(&spotVisivel, 1, __ATOMIC_RELEASE); printf("[spotify] painel aberto pelo controle %d; o jogo continua\n", p + 1); }
-        else if (a == SPOT_FECHOU) { lume_spotify_painel(0); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE); printf("[spotify] painel fechado; os botoes voltam ao jogo\n"); }
-        else if (a != SPOT_NADA) { lume_spotify_comando(a); printf("[spotify] comando %d\n", a); }
-        if (lume_spot_consome(&spotCtl, p)) { PadState& s = ps[p]; s.raw = 0; s.mask = 0; s.ax[0][0] = s.ax[0][1] = s.ax[1][0] = s.ax[1][1] = 0; s.l2 = s.r2 = 0; }
+        else if (a == SPOT_FECHOU) { lume_spotify_painel(0); __atomic_store_n(&spotVisivel, 0, __ATOMIC_RELEASE); printf("[spotify] painel escondido; os botoes voltam ao jogo e a musica continua\n"); }
+        else if (a != SPOT_NADA || o.mexeu || o.rolar) lume_spotify_saida(&o, &spotCtl);
+        if (lume_spot_consome(&spotCtl, p)) { s.raw = 0; s.mask = 0; s.ax[0][0] = s.ax[0][1] = s.ax[1][0] = s.ax[1][1] = 0; s.l2 = s.r2 = 0; }
     }
     lastRaw = ps[0].raw;
 }
+static const uint32_t* spotImg = nullptr; static uint32_t spotVer = 0;
 static void spotChave(char* k, int n) {   // muda só quando o que aparece no painel muda (aí a camada é redesenhada)
-    LumeSpotEstado e; lume_spotify_estado(&e); uint32_t h = 2166136261u;
-    const char* ts[3] = {e.titulo, e.artista, e.aviso};
-    for (int i = 0; i < 3; i++) for (const char* c = ts[i]; ; c++) { h = (h ^ (uint8_t)*c) * 16777619u; if (!*c) break; }
-    snprintf(k, n, "spotify %d%d%d %d %08x", e.ligado, e.conectado, e.tocando, e.volume, h);
+    spotImg = lume_spotify_imagem(&spotVer);
+    snprintf(k, n, "spotify %u %d %d %d %d %d %d %d", spotVer, spotImg != nullptr, (int)spotCtl.px, (int)spotCtl.py, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
 }
-static void spotDesenha() { LumeSpotEstado e; lume_spotify_estado(&e); lume_draw_spotify(e.ligado, e.conectado, e.tocando, e.volume, e.titulo, e.artista, e.aviso); }
+static void spotDesenha() {
+    spotImg = lume_spotify_imagem(&spotVer);
+    LumeSpotEstado e; lume_spotify_estado(&e);
+    lume_draw_spotify(spotImg, e.aviso, (int)spotCtl.px, (int)spotCtl.py, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
+}
 #endif
 
 // ------------------------------------------------------------------ saves e estados
@@ -1962,7 +1967,7 @@ static bool presentGpu(int idx) {
     int hud = lume_setting("hud");
     if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; }
     if (ok && hud) { hudUpdate(hud); ok = gpuCamada(1, hudL1, hud == 2 ? hudL2 : "", 24, 20, 760, 130, tela); }
-    if (ok && __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) { char k[512]; int x, y, w, h; spotChave(k, sizeof k); lume_spotify_area(&x, &y, &w, &h); ok = gpuCamada(2, k, "", x, y, w, h, tela); }
+    if (ok && __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) { char k[512]; int x, y, w, h; spotChave(k, sizeof k); lume_spotify_area(spotCtl.teclado, &x, &y, &w, &h); ok = gpuCamada(2, k, "", x, y, w, h, tela); }
     if (!ok) { printf("[retro] placa de video: %s; a imagem volta para o processador\n", SDL_GetError()); gpuFalhou = true; lastDw = -1; poolStart(); return false; }
     lume_gpu_foto(r);
     lume_remoto_quadro(c.px, (int)c.w, (int)c.h, (int)c.w * 4, W, H, d.x, d.y, d.w, d.h, lume_setting("smooth") == 1);
@@ -2005,9 +2010,11 @@ static void presentBuffer(int idx) {
       if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; lastDw = -1; } // desligou: limpa o canto no próximo quadro
       if (hud) hudOnTarget(dst, stride, hud); }
 #ifdef LUME_LINUX
-    { static bool spotEra = false; bool v = __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE) != 0;
+    { static bool spotEra = false; static int tecEra = 0; bool v = __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE) != 0;
+      if (v && spotCtl.teclado != tecEra) lastDw = -1;   // o teclado saiu: o próximo quadro limpa o pedaço que ele cobria
+      tecEra = v ? spotCtl.teclado : 0;
       if (v) {   // painel do Spotify: desenhado no framebuffer da interface e copiado só aquele pedaço
-          int rx, ry, rw, rh; lume_spotify_area(&rx, &ry, &rw, &rh); uint32_t* fb = lume_framebuffer();
+          int rx, ry, rw, rh; lume_spotify_area(spotCtl.teclado, &rx, &ry, &rw, &rh); uint32_t* fb = lume_framebuffer();
           for (int y = ry; y < ry + rh; y++) memcpy(fb + y * FB_W + rx, dst + (size_t)y * stride + rx, rw * 4);
           spotDesenha();
           for (int y = ry; y < ry + rh; y++) memcpy(dst + (size_t)y * stride + rx, fb + y * FB_W + rx, rw * 4);
@@ -2050,7 +2057,7 @@ static int emuThreadMain(void*) {
     while (!emuExit) {
         pollPads();
 #ifdef LUME_LINUX
-        spotPasso();   // L1 + L2 + R1 + R2 + X + Bola: painel do Spotify; o jogo segue rodando
+        spotPasso();   // OPTIONS + SHARE: painel do Spotify; o jogo segue rodando
 #endif
         uint32_t b0 = ps[0].raw;
         if (inputBlocked && !(b0 & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_TOUCH_PAD | ORBIS_PAD_BUTTON_L3 | ORBIS_PAD_BUTTON_R3))) inputBlocked = false;

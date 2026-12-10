@@ -184,12 +184,14 @@ void        lume_draw_loading(const char* title, const char* sub);
 void        lume_draw_hud(const char* line1, const char* line2); // contador de FPS/temperatura no jogo
 void        lume_draw_osd(const char* text);       // aviso curto no canto (ex.: "Estado salvo")
 #ifdef LUME_LINUX
-// Bartop: painel do Spotify por cima do jogo (linux/app/compat/lume_spotify.h) e o pedaço da tela que ele ocupa
-void        lume_spotify_area(int* x, int* y, int* w, int* h);
+// Bartop: painel do Spotify à direita, por cima do menu e do jogo (linux/app/compat/lume_spotify.h), e o pedaço da tela que ele ocupa
+void        lume_spotify_area(int teclado, int* x, int* y, int* w, int* h);   // teclado: 1 = inclui o teclado (no pé da tela)
 // Aba TV: estado do navegador (0 não instalado, 1 baixando com pct, 2 instalado com a versão) e se a aba está na tela
 void        lume_tv_navegador(int estado, int pct, const char* versao);
 int         lume_tv_visivel(void);
-void        lume_draw_spotify(int ligado, int conectado, int tocando, int volume, const char* titulo, const char* artista, const char* aviso);
+// img: a página (LUME_SPOT_IW x LUME_SPOT_IH, 0x00RRGGBB) ou nulo (aí aparece o aviso). px, py: ponteiro em pixels da página.
+// teclado: 1 = teclado na tela, com a página kbPag e a tecla kbLin/kbCol marcada.
+void        lume_draw_spotify(const uint32_t* img, const char* aviso, int px, int py, int teclado, int kbPag, int kbLin, int kbCol);
 #endif
 void        lume_invalidate(void);                 // redesenhar a interface inteira no próximo lume_tick
 

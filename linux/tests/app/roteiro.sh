@@ -17,17 +17,18 @@ Z() { head -c "$1" /dev/zero; }
   printf '\040\000\007\000\001\000\000\377\377\000\000'; Z 28; printf '\000\200'; Z 2; } > "/data/lume/roms/snes/Jogo Teste.sfc"
 cp "/data/lume/roms/snes/Jogo Teste.sfc" "/data/lume/roms/snes/Outro Teste.sfc"
 
-# Spotify de mentira para o painel (linux/app/compat/lume_spotify.h): anota cada pedido e responde uma música inventada
-SP=/tmp/lume-spotify-teste; rm -f "$SP.txt"
+# Spotify completo de mentira (linux/app/compat/lume_spotify.h): o Chrome do runner abre esta página no lugar do
+# open.spotify.com. Fundo magenta; o botão de tocar (mesmo data-testid do Spotify) cobre a página e troca o fundo para ciano.
+SP=/tmp/lume-spotify-teste.html
 cat > "$SP" <<EOS
-#!/bin/sh
-echo "\$1" >> $SP.txt
-[ "\$1" = estado ] && printf 'ligado=1\nconectado=1\ntocando=1\nvolume=40\ntitulo=Musica Teste\nartista=Artista Inventado\n'
-exit 0
+<!doctype html><html><body style="margin:0;background:#ff00ff">
+<div data-testid="control-button-playpause" style="position:fixed;inset:0" onclick="document.body.style.background=document.body.style.background=='rgb(0, 255, 255)'?'#ff00ff':'#00ffff'"></div>
+</body></html>
 EOS
-chmod +x "$SP"
+printf 'tempos=1\nspotify=1\n' > "$D/settings.txt"
+CHROME=$(command -v google-chrome || command -v google-chrome-stable || echo /nao-tem-chrome); rm -rf /tmp/lume-spotify-perfil /tmp/lume-web.pid
 Xvfb :8 -screen 0 "${TELA}x24" & XV=$!; sleep 2
-sudo -E unshare -n sudo -u "$(id -un)" env DISPLAY=:8 LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_SPOTIFY="$SP" /app0/lume > "$F/registro.txt" 2>&1 &
+sudo -E unshare -n sudo -u "$(id -un)" env DISPLAY=:8 LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_CHROME="$CHROME" LUME_SPOTIFY_URL="file://$SP" LUME_SPOTIFY_PERFIL=/tmp/lume-spotify-perfil LUME_WEB_PID=/tmp/lume-web.pid LUME_WEB_SANDBOX=0 /app0/lume > "$F/registro.txt" 2>&1 &
 vivo() { pgrep -x lume > /dev/null; }
 foto() { if $B foto > /dev/null; then convert /tmp/lume-tela.bmp "$F/$1.png"; else falha "sem foto em $1"; fi; }
 # cor media de um pedaço (x% y% da tela): "verde" (jogando), "escurecido" (atrás do menu) ou "nao"
@@ -44,27 +45,30 @@ $B baixo; $B cruz; sleep 1; foto 05-salvar; $B cruz; sleep 2
 [ -n "$(find "$D/previas" -type f 2>/dev/null)" ] && ok "foto do estado guardada" || falha "estado sem foto"
 foto 06-volta; [ "$(cor 06-volta 50 50)" = verde ] && ok "o jogo continua depois de salvar" || falha "o jogo não voltou"
 menu; $B baixo 2; $B cruz; sleep 1; foto 07-carregar; $B cruz; sleep 2; foto 08-carregado; [ "$(cor 08-carregado 50 50)" = verde ] && ok "estado carregado" || falha "carregar estado"
-# --- painel do Spotify por cima do jogo: L1 + L2 + R1 + R2 sozinhos não abrem; com X e Bola, abre e o jogo NÃO para
+# --- Spotify completo por cima do jogo: OPTIONS sozinho não abre; OPTIONS + SHARE abrem à direita e o jogo NÃO para
 cpu() { awk '{ print $14 + $15 }' /proc/$(pgrep -x lume | head -n 1)/stat; }
 mem() { awk '/^VmRSS/ { print $2 }' /proc/$(pgrep -x lume | head -n 1)/status; }
 quadros() { tail -n +"$1" "$F/registro.txt" | sed -n 's/.*\[retro\] \([0-9]*\) quadros\/s do jogo.*/\1/p'; }   # do jogo, a cada 2 s
-$B "l1 l2 r1 r2" 1.0; sleep 1; foto 08a-quatro
-[ "$(cor 08a-quatro 50 85)" = verde ] && ! grep -q 'painel aberto' "$F/registro.txt" \
-    && ok "só L1 + L2 + R1 + R2 não abrem o painel" || falha "o painel abriu só com os gatilhos"
+# cor média de um pedaço (x% y%): magenta, ciano ou nao (a página de mentira do Spotify)
+corweb() { convert "$F/$1.png" -alpha off -gravity NorthWest -crop "2%x2%+$(identify -format "%[fx:int(w*$2/100)]" "$F/$1.png")+$(identify -format "%[fx:int(h*$3/100)]" "$F/$1.png")" +repage -resize '1x1!' -format '%[fx:(g<0.3&&r>0.7&&b>0.7)?2:((r<0.3&&g>0.7&&b>0.7)?1:0)]' info: | sed 's/^2$/magenta/; s/^1$/ciano/; s/^0$/nao/'; }
+$B "options" 1.0; sleep 1; $B cruz; sleep 1; foto 08a-options
+! grep -q 'painel aberto' "$F/registro.txt" && ok "só OPTIONS não abre o painel" || falha "o painel abriu só com OPTIONS"
 c0=$(cpu); m0=$(mem); sleep 5; c1=$(cpu); m1=$(mem)
-L=$(wc -l < "$F/registro.txt"); $B "l1 l2 r1 r2 cruz bola" 0.5; sleep 2; foto 08b-painel
-[ "$(cor 08b-painel 50 85)" = nao ] && [ "$(cor 08b-painel 50 40)" = verde ] && grep -q 'painel aberto pelo controle' "$F/registro.txt" \
-    && ok "os 6 botões abrem o painel por cima do jogo (o jogo continua na tela)" || falha "painel do Spotify não apareceu"
-grep -q '^estado' "$SP.txt" 2>/dev/null && ok "o painel pergunta a música ao lume-spotify" || falha "o painel não leu o Spotify"
+L=$(wc -l < "$F/registro.txt"); $B "options touchpad" 0.5; sleep 4; foto 08b-painel
+[ "$(corweb 08b-painel 80 50)" = magenta ] && [ "$(cor 08b-painel 45 50)" = verde ] && grep -q 'painel aberto pelo controle' "$F/registro.txt" \
+    && ok "OPTIONS + SHARE abrem o Spotify à direita, por cima do jogo (o jogo continua na tela)" || falha "painel do Spotify não apareceu (direita: $(corweb 08b-painel 80 50))"
 c2=$(cpu); m2=$(mem); sleep 5; c3=$(cpu); m3=$(mem)
 q=$(quadros $((L + 1)) | tr '\n' ' '); n=$(echo "$q" | awk '{ k = 0; for (i = 1; i <= NF; i++) if ($i >= 50) k++; print k }')
 [ "${n:-0}" -ge 2 ] && ok "com o painel aberto o jogo segue a $(echo $q | awk '{ print $NF }') quadros/s (não pausou)" || falha "o jogo parou com o painel aberto: $q"
-$B cruz; sleep 0.5; $B direita; sleep 0.5; $B cima; sleep 1
-grep -q '^tocar' "$SP.txt" && grep -q '^proxima' "$SP.txt" && grep -q '^mais' "$SP.txt" && ok "X, direita e cima chegam ao Spotify" || falha "comandos do painel: $(tr '\n' ' ' < "$SP.txt")"
-$B "l1 l2 r1 r2 cruz bola" 0.5; sleep 2; foto 08c-fechou
-[ "$(cor 08c-fechou 50 85)" = verde ] && grep -q 'painel fechado' "$F/registro.txt" && ok "a mesma combinação fecha o painel e devolve o controle ao jogo" || falha "o painel não fechou"
+$B quadrado; sleep 2; foto 08c-tocar
+[ "$(corweb 08c-tocar 80 50)" = ciano ] && ok "Quadrado aperta o tocar da página" || falha "Quadrado não chegou na página ($(corweb 08c-tocar 80 50))"
+$B cruz; sleep 2; foto 08d-clique
+[ "$(corweb 08d-clique 80 50)" = magenta ] && ok "X clica na página onde está o ponteiro" || falha "o clique não chegou na página ($(corweb 08d-clique 80 50))"
+$B "options touchpad" 0.5; sleep 2; foto 08e-escondeu
+[ "$(corweb 08e-escondeu 80 50)" = nao ] && [ "$(cor 08e-escondeu 45 50)" = verde ] && grep -q 'painel escondido' "$F/registro.txt" \
+    && ok "a mesma combinação esconde o painel e devolve o controle ao jogo" || falha "o painel não escondeu"
 vivo || falha "o Lume caiu com o painel"
-n0=$(grep -c '^estado' "$SP.txt"); sleep 3; [ "$(grep -c '^estado' "$SP.txt")" = "$n0" ] && ok "painel fechado: o Lume não consulta o Spotify" || falha "painel fechado ainda consulta o Spotify"
+pgrep -f "lume-spotify-teste.html" > /dev/null && ok "escondido, o navegador continua aberto (a música não para)" || falha "o navegador fechou ao esconder o painel"
 # medida no runner do GitHub (processador de software): serve para comparar fechado x aberto, não é o Bartop
 echo "medida ($TELA): Lume com o jogo, 5 s: painel fechado $((c1 - c0)) tiques de CPU, $m1 kB; painel aberto $((c3 - c2)) tiques, $m3 kB (1 tique = 10 ms)" | tee -a "$F/medida.txt"
 menu; $B cima; $B cruz; sleep 1; foto 09-sair; $B cruz; sleep 1; foto 10-cancelou; [ "$(cor 10-cancelou 55 50)" = escurecido ] && ok "Cancelar não sai do jogo" || falha "Cancelar saiu do jogo"
@@ -76,7 +80,7 @@ for i in 1 2 3 4 5 6; do $B direita 3; $B esquerda 3; done; sleep 1      # movim
 vivo || falha "o Lume caiu"
 grep '^quadros' "$D/fluidez.txt" 2>/dev/null || falha "a medição de fluidez não gravou"
 [ -e /tmp/lume-aberto ] || falha "a abertura não marcou que já passou"
-sudo pkill -TERM -x lume; i=0; while vivo && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done; vivo && { falha "não fechou"; sudo pkill -KILL -x lume; }
+pkill -f lume-spotify-teste.html 2> /dev/null; sudo pkill -TERM -x lume; i=0; while vivo && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done; vivo && { falha "não fechou"; sudo pkill -KILL -x lume; }
 kill $XV; wait 2>/dev/null
 grep -v -E 'https?://' "$F/registro.txt" > "$F/r"; mv "$F/r" "$F/registro.txt"; grep -E '\[retro\] (ritmo|imagem)|\[queda\]|threads' "$F/registro.txt"
 exit $R

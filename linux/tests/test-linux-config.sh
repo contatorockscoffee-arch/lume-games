@@ -642,12 +642,12 @@ else
     echo "aviso: sem xz, teste da atualização pulado"
 fi
 
-# --- Modo TV: painel do Spotify (6 botões, o jogo segue), lume-spotify, som misturado, lume-tv e o controle no navegador ---
+# --- Modo TV: painel do Spotify (OPTIONS + SHARE, o jogo segue), lume-spotify, som misturado, lume-tv e o controle no navegador ---
 if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
     mkdir -p "$T/spotify"
     c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -I "$REPO/linux/app/compat" -o "$T/spotify/painel" \
-        "$REPO/linux/tests/spotify/teste-painel.cpp" "$REPO/linux/app/compat/lume_spotify.cpp" -lpthread || falha "teste do painel do Spotify não compilou"
-    if ASAN_OPTIONS=detect_leaks=0 "$T/spotify/painel" "$T/spotify" > "$T/spotify.txt" 2>&1; then ok "painel do Spotify: 6 botões abrem e fecham, o controle volta ao jogo, a thread dorme fechada"
+        "$REPO/linux/tests/spotify/teste-painel.cpp" "$REPO/linux/tests/spotify/web-falso.cpp" "$REPO/linux/app/compat/lume_spotify.cpp" -lpthread || falha "teste do painel do Spotify não compilou"
+    if ASAN_OPTIONS=detect_leaks=0 "$T/spotify/painel" "$T/spotify" > "$T/spotify.txt" 2>&1; then ok "painel do Spotify: OPTIONS + SHARE abrem e escondem, ponteiro, clique, teclado e o navegador sem janela"
     else falha "painel do Spotify:"; grep -v '^ok' "$T/spotify.txt"; fi
     if sh "$REPO/linux/tests/spotify/teste-scripts.sh" > "$T/spotify-scripts.txt" 2>&1; then ok "lume-spotify (MPRIS), som misturado só com o Spotify ligado, lume-tv e S95lume"
     else falha "scripts do Modo TV:"; grep -v '^ok' "$T/spotify-scripts.txt"; fi
