@@ -215,7 +215,9 @@ pid_t ler_pid() {
     return (pid_t)p;
 }
 // O pid é mesmo o nosso Chrome (ou o cage com ele dentro)? Confere se está vivo, se não é zumbi e se a linha de
-// comando tem a nossa porta (o número pode ter sido reaproveitado por outro programa).
+// comando tem a nossa porta (o número pode ter sido reaproveitado por outro programa). O processo que este Lume
+// acabou de lançar vale mesmo antes de virar o Chrome (nos primeiros milissegundos ele ainda é uma cópia do Lume).
+volatile pid_t g_lancado = 0;
 bool processo_ok(pid_t pid) {
     if (pid <= 0) return false;
     if (kill(pid, 0) != 0 && errno != EPERM) return false;
@@ -228,6 +230,7 @@ bool processo_ok(pid_t pid) {
         const char* fecha = strrchr(b, ')');
         if (fecha && fecha[1] == ' ' && fecha[2] == 'Z') return false;
     }
+    if (pid == g_lancado) return true;
     snprintf(cam, sizeof cam, "/proc/%d/cmdline", (int)pid);
     f = fopen(cam, "r");
     if (!f) return false;
@@ -314,7 +317,7 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
     for (char** e = environ; e && *e; e++) {
         const char* v = *e;
         if (!strncmp(v, "DISPLAY=", 8) || !strncmp(v, "WAYLAND_DISPLAY=", 16) || !strncmp(v, "HOME=", 5) ||
-            !strncmp(v, "XDG_RUNTIME_DIR=", 16) || !strncmp(v, "WLR_", 4) || !strncmp(v, "SDL_", 4) ||
+            (cage && !strncmp(v, "XDG_RUNTIME_DIR=", 16)) || !strncmp(v, "WLR_", 4) || !strncmp(v, "SDL_", 4) ||
             !strncmp(v, "USER=", 5) || !strncmp(v, "LOGNAME=", 8))
             continue;
         env.push_back(v);
@@ -377,7 +380,8 @@ int subir_chrome(const std::string& chrome, const std::string& perfil, const std
     int st; pid_t w2;
     while ((w2 = waitpid(p, &st, 0)) < 0 && errno == EINTR) {}
     if (w2 < 0) for (int i = 0; i < 25 && !ler_pid(); i++) usleep(2000);   // o Lume ignora SIGCHLD: o waitpid volta na hora
-    return ler_pid() > 0 ? 0 : -1;
+    g_lancado = ler_pid();
+    return g_lancado > 0 ? 0 : -1;
 }
 
 void matar_chrome() {
@@ -520,6 +524,7 @@ void guardar_quadro(const std::vector<unsigned char>& jpg) {
     stbi_image_free(rgb);
     pthread_mutex_lock(&mx);
     if (g_quadros) {   // quadro que chegou depois do lume_web_quadros(0) não conta
+        if (w != q_w || h != q_h) fprintf(stderr, "[lume-web] quadros de %d x %d\n", w, h);
         q_px.swap(px); q_w = w; q_h = h;
         if (++q_versao == 0) q_versao = 1;
     }

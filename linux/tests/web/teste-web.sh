@@ -27,10 +27,17 @@ HTTP=$!
 sleep 1
 URL=http://127.0.0.1:8765/pagina.html
 
-# Placa de som virtual (snd-aloop): o que o Chrome toca na placa 0 sai na gravação do outro lado.
-PLACA=""
-if aplay -l 2>/dev/null | grep -q Loopback; then PLACA=1; echo "placa de som virtual: $(aplay -l | grep -m 1 Loopback)"
-else echo "sem placa de som virtual (snd-aloop): o som não é medido"; fi
+# Som: placa virtual do ALSA (snd-aloop; o que o Chrome toca na placa 0 sai na gravação do outro lado) ou, se o kernel
+# do runner não tiver o módulo, uma saída nula do PulseAudio (pactl load-module module-null-sink sink_name=lume_teste).
+# O ALSA puro sem placa nenhuma não serve: sem placa o Chrome usa saída falsa em qualquer modo.
+PLACA=""; GRAVA=""
+if aplay -l 2>/dev/null | grep -q Loopback; then
+    PLACA="ALSA"; GRAVA="arecord -q -D plughw:Loopback,1,0 -f S16_LE -r 48000 -c 2 -d 3"
+    echo "placa de som virtual: $(aplay -l | grep -m 1 Loopback)"
+elif pactl list short sinks 2>/dev/null | grep -q lume_teste; then
+    PLACA="PulseAudio"; GRAVA="timeout 3 parec -d lume_teste.monitor --format=s16le --rate=48000 --channels=2"
+    echo "som: saída nula do PulseAudio (lume_teste)"
+else echo "sem placa de som virtual nem PulseAudio: o som não é medido"; fi
 
 pico() { # maior amostra (0..32767) de um arquivo S16_LE
     python3 -I -c 'import sys, array
@@ -49,7 +56,7 @@ $modo: pulado (sem cage)"; [ "$modo" = "$PADRAO" ] && R=1; continue
     export LUME_WEB_MODO=$modo LUME_WEB_PORTA=$porta LUME_WEB_PID="$T/$modo.pid" LUME_WEB_USUARIO= LUME_WEB_LOG="$T/chrome-$modo.log"
     perfil="$T/perfil-$modo"; som="$T/som-$modo.raw"
     LUME_TESTE_GRAVAR=""
-    [ -n "$PLACA" ] && LUME_TESTE_GRAVAR="arecord -q -D plughw:Loopback,1,0 -f S16_LE -r 48000 -c 2 -d 3 $som"
+    [ -n "$GRAVA" ] && LUME_TESTE_GRAVAR="$GRAVA > $som"
     export LUME_TESTE_GRAVAR
     e=0
     "$T/teste-web" "$CHROME" "$perfil" "$URL" deixar > "$T/saida1.txt" 2>&1 || e=1
@@ -58,20 +65,21 @@ $modo: pulado (sem cage)"; [ "$modo" = "$PADRAO" ] && R=1; continue
         echo "--- o Lume fechou e abriu de novo"
         "$T/teste-web" "$CHROME" "$perfil" "$URL" completo > "$T/saida2.txt" 2>&1 || e=1
         cat "$T/saida2.txt"
+        sobrou=$(pgrep -f "remote-debugging-port=$porta" | tr '\n' ' ')
+        [ -n "$sobrou" ] && { echo "FALHOU: processos do Chrome ficaram para trás: $sobrou"; e=1; }
     else : > "$T/saida2.txt"; fi
-    sobrou=$(pgrep -f "remote-debugging-port=$porta" || true)
-    if [ -n "$sobrou" ]; then echo "FALHOU: processos do Chrome ficaram para trás: $sobrou"; e=1; pkill -9 -f "remote-debugging-port=$porta"; fi
+    pkill -9 -f "remote-debugging-port=$porta" 2>/dev/null
     wv=$(sed -n 's/^WIDEVINE: //p' "$T/saida2.txt"); ctx=$(sed -n 's/^SOM-CONTEXTO: //p' "$T/saida2.txt")
     if [ -n "$PLACA" ] && [ -s "$som" ]; then
         p=$(pico "$som")
-        if [ "$p" -gt 1000 ]; then s="TOCA pelo ALSA (pico $p de 32767)"; else s="SILÊNCIO no ALSA (pico $p)"; fi
+        if [ "$p" -gt 1000 ]; then s="TOCA ($PLACA, pico $p de 32767)"; else s="SILÊNCIO ($PLACA, pico $p)"; fi
     elif [ -n "$PLACA" ]; then s="sem gravação"
     else s="não medido (sem placa virtual)"; fi
     [ $e = 0 ] && f=ok || f=FALHOU
     RESUMO="$RESUMO
 $modo: funcionamento=$f | Widevine: ${wv:-?} | som: $s | AudioContext: ${ctx:-?}"
     if [ $e != 0 ]; then
-        echo "--- fim do log do Chrome ($modo)"; tail -n 40 "$T/chrome-$modo.log" 2>/dev/null
+        echo "--- fim do log do Chrome ($modo)"; grep -v dbus "$T/chrome-$modo.log" 2>/dev/null | tail -n 40
         [ "$modo" = "$PADRAO" ] && R=1
     fi
     grep -iE 'alsa|audio|pulse|widevine|cdm' "$T/chrome-$modo.log" 2>/dev/null | head -n 15

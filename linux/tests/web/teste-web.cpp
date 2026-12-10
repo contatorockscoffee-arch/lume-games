@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
     double t0 = agora();
     if (lume_web_iniciar(chrome, perfil, url, W, H) != 0) { falha("lume_web_iniciar"); return 1; }
     double gasto = agora() - t0;
-    char b[512];
+    char b[1200];
     snprintf(b, sizeof b, "lume_web_iniciar voltou em %.0f ms (não espera o Chrome)", gasto * 1000);
     if (gasto < 0.5) ok(b); else falha(b);
     lume_web_quadros(1);   // pedido antes de conectar: tem que valer quando conectar
