@@ -1,0 +1,105 @@
+/* 3.2.0 — Aba TV (tv.js). Cores e medidas vêm de retro/tema.css. */
+.tv-page{display:flex;flex-direction:column;gap:16px;height:calc(100vh - var(--topo-h) - 8px);min-height:520px;padding-bottom:20px}
+.tv-topo{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tv-topo h2{margin:0 8px 0 0;font-size:28px}
+.tv-topo select,.tv-topo input{min-height:44px;padding:8px 16px;border:1px solid var(--linha);border-radius:var(--r-pilula);background:var(--chapa);color:var(--texto)}
+.tv-topo input{flex:1;max-width:420px}
+
+/* ---------- três colunas: grupos · canais · prévia */
+.tv-grade{flex:1;min-height:0;display:grid;grid-template-columns:minmax(190px,17%) minmax(300px,1fr) minmax(360px,40%);gap:18px}
+.tv-grupos,.tv-canais{overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.tv-grupos{display:flex;flex-direction:column;gap:2px;padding:10px;border-radius:var(--r-painel);background:var(--chapa)}
+.tv-grupos hr{margin:8px 4px}
+.tv-grupo{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;padding:8px 14px;border:0;border-radius:var(--r-campo);background:transparent;color:var(--texto);text-align:left;transition:background var(--t-foco),transform var(--t-foco) var(--sai)}
+.tv-grupo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-grupo small{flex:none;min-width:28px;padding:0 8px;border-radius:var(--r-pilula);background:var(--chapa2);color:var(--apoio);text-align:center}
+.tv-grupo[data-ic] span{font-weight:500}
+.tv-grupo[data-ic="fav"] span::before{content:"★ ";color:var(--luz)}
+.tv-grupo:hover,.tv-grupo:focus-visible,body.pad-mode .tv-grupo:focus{background:var(--chapa2)}
+.tv-grupo.ativo{background:var(--brasa);color:var(--sobre-brasa)}
+.tv-grupo.ativo small{background:var(--carvao-28);color:var(--sobre-brasa)}
+
+.tv-meio{display:flex;flex-direction:column;min-height:0;gap:10px}
+.tv-grupo-titulo{display:flex;align-items:baseline;gap:12px;margin:2px 4px 0;font-size:20px}
+.tv-grupo-titulo::after{content:attr(data-n);color:var(--apoio);font-size:14px;font-weight:400}
+.tv-canais{flex:1;display:flex;flex-direction:column;gap:6px;padding:2px 8px 24px 2px}
+.tv-canal{flex:none;display:grid;grid-template-columns:38px 56px 1fr 12px;align-items:center;gap:12px;min-height:58px;padding:7px 14px 7px 8px;border:0;border-radius:var(--r-linha);background:var(--chapa);color:var(--texto);text-align:left;
+  transition:background var(--t-foco),transform var(--t-foco) var(--sai),box-shadow var(--t-foco)}
+.tv-canal:hover{background:var(--chapa2)}
+.tv-canal:focus-visible,body.pad-mode .tv-canal:focus{background:var(--chapa2);transform:translateX(6px);outline-offset:2px}
+.tv-num{color:var(--apoio);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.tv-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-canal.fav .tv-nome::after{content:"  ★";color:var(--luz)}
+.tv-canal.tocando{box-shadow:inset 3px 0 0 var(--brasa)}
+.tv-canal.tocando .tv-ao-vivo{width:10px;height:10px;border-radius:50%;background:var(--brasa);box-shadow:0 0 0 0 var(--brasa-brilho);animation:tv-pulsa 1.6s ease-out infinite}
+@keyframes tv-pulsa{to{box-shadow:0 0 0 10px transparent}}
+
+.tv-logo{display:grid;place-items:center;width:56px;height:40px;border-radius:10px;overflow:hidden;background:color-mix(in oklab,hsl(var(--tom,24) 60% 50%) 30%,var(--chapa2))}
+.tv-logo img{width:100%;height:100%;object-fit:contain;padding:3px}
+.tv-logo b{font-size:18px;color:var(--texto)}
+.tv-logo.grande{width:84px;height:60px;flex:none;border-radius:14px}
+.tv-logo.grande b{font-size:28px}
+
+/* ---------- prévia */
+.tv-previa{display:flex;flex-direction:column;gap:14px;min-height:0}
+.tv-video{position:relative;aspect-ratio:16/9;width:100%;overflow:hidden;border-radius:var(--r-painel);background:var(--palco);box-shadow:var(--sombra)}
+.tv-video video{width:100%;height:100%;display:block;object-fit:contain;background:var(--palco)}
+.tv-estado{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:var(--carvao-74);color:var(--texto);text-align:center}
+.tv-estado p{margin:0;max-width:34ch}
+.tv-video[data-estado="erro"] .tv-estado p{color:var(--erro)}
+.tv-roda{display:inline-block;width:30px;height:30px;border-radius:50%;border:3px solid var(--linha);border-top-color:var(--brasa);animation:tv-gira .8s linear infinite;vertical-align:middle}
+.tv-aviso .tv-roda{width:18px;height:18px;border-width:2px;margin-right:8px}
+@keyframes tv-gira{to{transform:rotate(1turn)}}
+.tv-volume{position:absolute;top:18px;right:18px;padding:6px 16px;border-radius:var(--r-pilula);background:var(--carvao-92);opacity:0;transition:opacity var(--t-foco)}
+.tv-volume.on{opacity:1}
+.tv-info{display:flex;flex-direction:column;gap:16px;padding:18px;border-radius:var(--r-painel);background:var(--chapa)}
+.tv-info-topo{display:flex;align-items:center;gap:16px;min-width:0}
+.tv-info-topo div{min-width:0}
+.tv-info h3{margin:0;font-size:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-info p{margin:2px 0 0;color:var(--apoio)}
+.tv-acoes{display:flex;gap:10px;flex-wrap:wrap}
+.tv-dica,.tv-aviso{margin:0;color:var(--apoio)}
+.tv-aviso{padding:18px 6px}
+.tv-erro{color:var(--erro)}
+
+/* ---------- tela cheia */
+.tv-tela{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--palco);color:var(--texto);overflow:hidden}
+.tv-tela::backdrop{background:var(--palco)}
+.tv-tela-video,.tv-tela-video .tv-video{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;box-shadow:none}
+.tv-zap{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:default}
+.tv-zap:focus,.tv-zap:focus-visible,body.pad-mode .tv-zap:focus{outline:none}
+.tv-faixa{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:center;gap:22px;padding:72px clamp(24px,5vw,80px) 40px;
+  background:linear-gradient(to top,var(--carvao-92),transparent);opacity:0;transform:translateY(16px);transition:opacity var(--t-tela),transform var(--t-tela) var(--sai);pointer-events:none}
+.tv-faixa.on{opacity:1;transform:none}
+.tv-faixa-texto{flex:1;min-width:0}
+.tv-faixa-texto small{color:var(--luz-texto);font-size:15px}
+.tv-faixa h3{margin:2px 0 0;font-size:34px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-faixa-dicas{display:flex;gap:18px;margin:0;color:var(--apoio);font-size:14px;white-space:nowrap}
+.tv-tela .dialog-close{z-index:3;opacity:.7}
+.tv-tela .tv-estado{z-index:2}
+
+/* ---------- sem lista ainda, e janela das listas */
+.tv-vazio{align-self:center;display:flex;flex-direction:column;align-items:center;gap:10px;width:min(620px,100%);margin:auto;padding:36px;border-radius:var(--r-painel);background:var(--chapa);text-align:center;box-shadow:var(--sombra)}
+.tv-vazio h3{margin:8px 0 0;font-size:26px}
+.tv-vazio p{margin:0;color:var(--apoio)}
+.tv-vazio-arte{position:relative;width:150px;height:96px}
+.tv-vazio-arte span{position:absolute;inset:0;border-radius:16px;border:3px solid var(--brasa);background:var(--chapa2)}
+.tv-vazio-arte span:nth-child(1){transform:translate(-22px,10px) rotate(-8deg);opacity:.35}
+.tv-vazio-arte span:nth-child(2){transform:translate(22px,10px) rotate(8deg);opacity:.6}
+.tv-vazio-arte span:nth-child(3){background:radial-gradient(circle at 50% 120%,var(--brasa-brilho),var(--chapa2) 70%)}
+.tv-form{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:8px;text-align:left}
+.tv-form input{width:100%}
+.tv-form .dialog-button-row{justify-content:flex-start;flex-wrap:wrap}
+.tv-form-aviso{min-height:1.45em;margin:0;color:var(--apoio)}
+.tv-listas-linhas{display:flex;flex-direction:column}
+.tv-lista-linha{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--linha)}
+.tv-lista-linha div{display:flex;flex-direction:column;min-width:0}
+.tv-lista-linha small{color:var(--apoio)}
+
+@media (max-width:1100px){
+  .tv-page{height:auto}
+  .tv-grade{grid-template-columns:minmax(170px,30%) 1fr}
+  .tv-previa{grid-column:1/-1;order:-1;flex-direction:row;align-items:flex-start}
+  .tv-previa .tv-video{width:58%;flex:none}
+  .tv-grupos,.tv-canais{max-height:70vh}
+}

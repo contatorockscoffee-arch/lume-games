@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "basic-ftp": "^5.0.5",
+    "hls.js": "^1.7.5",
+    "mpegts.js": "^1.8.2",
     "webtorrent": "1.9.7"
   },
   "devDependencies": {
@@ -62,6 +64,9 @@
       "acervo.js",
       "conta-catalogo.js",
       "retro.js",
+      "tv.js",
+      "node_modules/hls.js/dist/hls.min.js",
+      "node_modules/mpegts.js/dist/mpegts.js",
       "retro-consoles.js",
       "retro-scan.js",
       "retro-sniff.js",

@@ -22,6 +22,8 @@ Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao
 **Visual:** as regras de tela, cores, fontes e sons estão em [docs/visual/README.md](docs/visual/README.md), com o modelo em
 `docs/visual/modelo.html`. O site fica no branch `site` (serviço `lume-site` no Railway) e vai ao ar quando muda.
 
+**TV (Desktop 3.2.0):** aba TV com listas M3U que a pessoa cadastra (endereço ou arquivo). A lista fica só no PC (`<userData>/tv`), é lida por `desktop/app/tv-m3u.js` e atualizada sozinha uma vez por dia (`desktop/tv.js`). O vídeo toca com hls.js (HLS) e mpegts.js (TS/FLV); cada pedaço passa pelo esquema `lume-tv://`, que busca direto no endereço do canal pelo próprio PC (nunca pelo servidor). Testes: `test-tv-m3u-320.js` e `test-tv-listas-320.js`. Nunca abra a lista de verdade de ninguém: teste com lista inventada.
+
 **Lista e capas:** como a lista da conta chega a cada aparelho, as contas ligadas e a ordem das capas estão em [docs/catalogo.md](docs/catalogo.md).
 
 ## 2. O caminho de uma mudança

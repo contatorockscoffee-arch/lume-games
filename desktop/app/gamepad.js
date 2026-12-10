@@ -47,6 +47,7 @@
     const lado=dir==='left'?-1:dir==='right'?1:0;
     if(cur.matches('.estante')&&lado)return window.lumeJogos.passo(lado);
     if(cur.dataset?.passo!==undefined&&lado){cur.dispatchEvent(new CustomEvent('lume-passo',{bubbles:true,detail:lado}));return true}
+    if(cur.dataset?.zapper!==undefined&&!lado){cur.dispatchEvent(new CustomEvent('lume-zapper',{bubbles:true,detail:dir==='up'?-1:1}));return true}   // 3.2.0: TV em tela cheia troca de canal
     if(cur.tagName==='INPUT'&&cur.type==='range'&&lado){nudge(cur,lado);return true}
     if(cur.matches('.ftp-table')&&!lado){                    // lista de arquivos: o direcional anda nela; no começo e no fim, sai
       const s=window.lumeFtpPage?.sides[cur.id==='ftpLocalTable'?'local':'remote'],n=s?.entries.length||0;

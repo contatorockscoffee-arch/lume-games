@@ -247,10 +247,14 @@
     if(view==='loja')input=q('#searchInput');
     else if(view==='emuladores'&&retroUi()?.emuConsole)input=q('#retroSearch');
     else if(view==='admin')input=q('#adminPage input[type=search]:not([hidden])');
+    else if(view==='tv'&&!q('#tvBusca').hidden)return focaBusca(q('#tvBusca'));   // 3.2.0: busca de canal
     if(!input||!input.checkVisibility()){                       // na estante, nos consoles e no resto: busca em todos os seus jogos
       if(!['tudo','games','roms'].includes(view))nav().show('tudo');
       input=q('#contentSearch');
     }
+    return focaBusca(input);
+  }
+  function focaBusca(input){
     input.scrollIntoView({block:'center'});
     input.focus({preventScroll:true});input.select?.();
     return input;

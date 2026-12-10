@@ -1,11 +1,11 @@
-// Abas do cabeçalho: Jogos · Loja · Emuladores · Downloads · Comunidade · Ajustes (e Administração, só no modo dono).
+// Abas do cabeçalho: Jogos · Loja · TV · Emuladores · Downloads · Comunidade · Ajustes (e Administração, só no modo dono).
 // - Jogos reúne a estante, a grade de tudo, Games, ROMs e Favoritos (segunda linha, #jogosNav).
 // - Troca de aba com L1/R1 no controle (Ctrl+Shift+Tab / Ctrl+Tab no teclado) ou com o mouse.
 //   O direcional e as setas não passam pelas abas; para cima, no alto da tela, chega em Buscar, Aparelhos, Big Picture e perfil (gamepad.js).
 // - FTP do PS4, Conectar PS4 e Conectar Bartop ficam na tela Aparelhos.
 // - A busca é de cada tela e é limpa ao trocar de aba.
 (function(){
-  const TABS=['jogos','loja','emuladores','downloads','comunidade','configuracoes'];
+  const TABS=['jogos','loja','tv','emuladores','downloads','comunidade','configuracoes'];
   const VIEWS={
     jogos:{page:'#jogosPage',tab:'jogos'},
     tudo:{page:'#contentPage',tab:'jogos'},
@@ -14,6 +14,7 @@
     emuladores:{page:'#retroPage',tab:'emuladores'},
     favoritos:{page:'#favoritesPage',tab:'jogos'},
     loja:{page:'#inicio',tab:'loja'},
+    tv:{page:'#tvPage',tab:'tv'},          // 3.2.0: listas M3U (tv.js)
     downloads:{page:'#downloadsPage',tab:'downloads'},
     comunidade:{page:'#communityPage',tab:'comunidade'},
     configuracoes:{page:'#settingsPage',tab:'configuracoes'},
@@ -23,8 +24,8 @@
     bartop:{page:'#btPage',tab:''},
     admin:{page:'#adminPage',tab:'admin'}   // 2.9.7: Administração do catálogo (só modo dono, admin-ui.js)
   };
-  const PAGES=['#jogosPage','#inicio','#retroPage','#contentPage','#favoritesPage','#aparelhosPage','#ftpPage','#rpPage','#btPage','#communityPage','#downloadsPage','#settingsPage','#adminPage'];
-  const SEARCHES=['#searchInput','#contentSearch','#retroSearch'];
+  const PAGES=['#jogosPage','#inicio','#retroPage','#contentPage','#favoritesPage','#tvPage','#aparelhosPage','#ftpPage','#rpPage','#btPage','#communityPage','#downloadsPage','#settingsPage','#adminPage'];
+  const SEARCHES=['#searchInput','#contentSearch','#retroSearch','#tvBusca'];
   const APARELHOS=new Set(['aparelhos','ftp','remoteplay','bartop']),CONTEUDO=new Set(['tudo','games','roms']);
   let current='',ultimaAba='jogos';
   const listeners=[];
@@ -94,6 +95,7 @@
     if(view==='ftp')window.lumeFtpPage?.enter();
     window.lumeRemotePlay?.visible(view==='remoteplay');
     window.lumeBartop?.visible(view==='bartop');
+    window.lumeTv?.visible(view==='tv');
     window.lumeCommunity?.visible(view==='comunidade');
     if(view==='downloads'){
       if(typeof activeTransfer!=='undefined'&&activeTransfer&&typeof setDownloadTab==='function')setDownloadTab('progress');

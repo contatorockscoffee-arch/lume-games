@@ -1,6 +1,13 @@
 const {contextBridge,ipcRenderer,webUtils,webFrame}=require('electron');
 contextBridge.exposeInMainWorld('desktop',{
   platform:'windows',
+  // 3.2.0: aba TV (tv.js)
+  tvListas:()=>ipcRenderer.invoke('tv-listas'),
+  tvAdicionar:dados=>ipcRenderer.invoke('tv-adicionar',dados||{}),
+  tvAtualizar:id=>ipcRenderer.invoke('tv-atualizar',id),
+  tvRemover:id=>ipcRenderer.invoke('tv-remover',id),
+  tvCanais:id=>ipcRenderer.invoke('tv-canais',id),
+  tvTelaCheia:on=>ipcRenderer.invoke('tv-tela-cheia',Boolean(on)),
   // Aparência (aparencia.js) e modo emulação (app/emulacao.js): solta da memória as imagens que ninguém mais usa
   tema:escolha=>ipcRenderer.invoke('tema',escolha),
   somMenu:som=>ipcRenderer.invoke('som-menu',som),

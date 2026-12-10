@@ -33,7 +33,8 @@ const hash=text=>crypto.createHash('sha1').update(text).digest('hex');
 
 function registerRetroScheme(protocol){
   protocol.registerSchemesAsPrivileged([{scheme:SCHEME,privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}},
-    {scheme:'lume-capa',privileges:{standard:true,secure:true}}]);   // capas-guardadas.js (o Electron só aceita uma chamada desta)
+    {scheme:'lume-capa',privileges:{standard:true,secure:true}},   // capas-guardadas.js (o Electron só aceita uma chamada desta)
+    {scheme:'lume-tv',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);   // 3.2.0: canais da TV (tv.js)
 }
 
 function createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow,onGameClosed=()=>{},som=()=>({volume:4,mudo:false}),packageCover=()=>'',packageOnly=()=>false,libraryRoot:libraryRootProvider=()=>path.join(app.getPath('documents'),'Lume','roms')}){
