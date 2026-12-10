@@ -28,7 +28,7 @@ EOS
 printf 'tempos=1\nspotify=1\n' > "$D/settings.txt"
 CHROME=$(command -v google-chrome || command -v google-chrome-stable || echo /nao-tem-chrome); rm -rf /tmp/lume-spotify-perfil /tmp/lume-web.pid
 Xvfb :8 -screen 0 "${TELA}x24" & XV=$!; sleep 2
-sudo -E unshare -n sudo -u "$(id -un)" env DISPLAY=:8 LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_CHROME="$CHROME" LUME_SPOTIFY_URL="file://$SP" LUME_SPOTIFY_PERFIL=/tmp/lume-spotify-perfil LUME_WEB_PID=/tmp/lume-web.pid LUME_WEB_SANDBOX=0 /app0/lume > "$F/registro.txt" 2>&1 &
+sudo -E unshare -n sh -c 'ip link set lo up; exec "$@"' sh sudo -u "$(id -un)" env DISPLAY=:8 LUME_JANELA="$TELA" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LUME_CHROME="$CHROME" LUME_SPOTIFY_URL="file://$SP" LUME_SPOTIFY_PERFIL=/tmp/lume-spotify-perfil LUME_WEB_PID=/tmp/lume-web.pid LUME_WEB_SANDBOX=0 /app0/lume > "$F/registro.txt" 2>&1 &
 vivo() { pgrep -x lume > /dev/null; }
 foto() { if $B foto > /dev/null; then convert /tmp/lume-tela.bmp "$F/$1.png"; else falha "sem foto em $1"; fi; }
 # cor media de um pedaço (x% y% da tela): "verde" (jogando), "escurecido" (atrás do menu) ou "nao"
