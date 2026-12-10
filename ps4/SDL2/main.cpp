@@ -41,6 +41,7 @@
 #include "lume_wifi.h"         // Configurações > Wi-Fi
 #include "lume_controles.h"    // Configurações > Controles sem fio
 #include "lume_tv_app.h"       // aba TV: Netflix, YouTube, espelhar o celular (o Lume fecha e o lume-tv assume a tela)
+#include "lume_spotify.h"       // Spotify completo: painel à direita (OPTIONS + SHARE), Chrome sem janela
 #include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
 
@@ -3134,10 +3135,30 @@ static bool padInit() {
     return padHandle >= 0;
 }
 
+#ifdef LUME_LINUX
+// Spotify completo (linux/app/compat/lume_spotify.h): OPTIONS + SHARE abre e esconde o painel à direita também no menu.
+// Aberto, o controle vira ponteiro e teclado do Spotify e nada vai para a interface do Lume.
+static LumeSpotCtl spotMenu; static bool spotMenuIni = false, spotMenuSujo = false; static uint32_t spotMenuVer = 0;
+static void spotMenuDesenha();   // mais abaixo (usa a tela, que vem depois)
+static bool spotMenuPasso(uint32_t b, const OrbisPadData& d) {
+    if (!spotMenuIni) { lume_spot_ctl_init(&spotMenu); spotMenuIni = true; }
+    LumeSpotSaida s;
+    int a = lume_spot_botoes(&spotMenu, 0, b, (int)d.leftStick.x - 128, (int)d.leftStick.y - 128, (int)d.rightStick.x - 128, (int)d.rightStick.y - 128, SDL_GetTicks(), &s);
+    if (a == SPOT_ABRIU) {   // nada fica apertado na interface por baixo
+        setDirection(-1); for (int k = 0; k < LB_COUNT; k++) lume_button(k, 0);
+        lume_spotify_painel(1); spotMenuSujo = true; printf("[spotify] painel aberto no menu\n");
+    } else if (a == SPOT_FECHOU) { lume_spotify_painel(0); lume_invalidate(); printf("[spotify] painel escondido no menu; a música continua\n"); }
+    else if (a != SPOT_NADA || s.mexeu || s.rolar) { lume_spotify_saida(&s, &spotMenu); spotMenuSujo = true; if (a == SPOT_AMPLIAR) lume_invalidate(); }   // voltou ao painel: o menu redesenha o que estava coberto
+    return lume_spot_consome(&spotMenu, 0);
+}
+#endif
 static void padPoll() {
     OrbisPadData d;
     if (scePadReadState(padHandle, &d) != 0) return;
     uint32_t b = d.buttons;
+#ifdef LUME_LINUX
+    if (spotMenuPasso(b, d)) { prevButtons = b; return; }
+#endif
     static const struct { uint32_t mask; int lb; } MAP[] = {
         {ORBIS_PAD_BUTTON_CROSS, LB_CROSS}, {ORBIS_PAD_BUTTON_CIRCLE, LB_CIRCLE}, {ORBIS_PAD_BUTTON_SQUARE, LB_SQUARE},
         {ORBIS_PAD_BUTTON_TRIANGLE, LB_TRIANGLE}, {ORBIS_PAD_BUTTON_L1, LB_L1}, {ORBIS_PAD_BUTTON_R1, LB_R1}, {ORBIS_PAD_BUTTON_OPTIONS, LB_OPTIONS},
@@ -3189,6 +3210,14 @@ static void presentRaw();
 static void marco(const char* etapa);   // abertura.txt (perto do main)
 #include "lume_apagar.h"      // 2.6.4: o que "Apagar do disco" pode apagar
 #include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
+#ifdef LUME_LINUX
+static void spotMenuDesenha() {   // (present) depois do menu e antes de ir para a tela: a foto do lume-botao também mostra o painel
+    uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v); spotMenuVer = v;
+    LumeSpotEstado e; lume_spotify_estado(&e);
+    lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
+    lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
+}
+#endif
 static void entrega() {
 #ifdef LUME_LINUX
     SDL_Surface* ws = SDL_GetWindowSurface(window); SDL_UpdateWindowSurface(window);
@@ -3220,10 +3249,12 @@ static void lume_linux_aplicar() {
     int som = lume_setting("som"), res = lume_setting("tela_res"), fmt = lume_setting("tela_formato");
     int somAntes = linuxAplicado[0] < 0 ? 0 : linuxAplicado[0], resAntes = linuxAplicado[1] < 0 ? 0 : linuxAplicado[1], fmtAntes = linuxAplicado[2] < 0 ? 0 : linuxAplicado[2];
     bool reabrir = res != resAntes || fmt != fmtAntes;
-    // Spotify: liga ou desliga o receptor; o som passa a misturar (ou não) com o do jogo, então o Lume reabre
+    // Spotify: sobe ou fecha o Chrome sem janela (lume_spotify.cpp). O som passa a misturar (ou não) com o do jogo
+    // (o lume-audio lê spotify= do settings.txt, já gravado), então o Lume reabre; o Chrome continua tocando na reabertura.
     int spot = lume_setting("spotify");
     if (spot != (spotifyAplicado < 0 ? 0 : spotifyAplicado)) {
-        if (system(spot ? "/usr/bin/lume-spotify ligar >> /data/lume.log 2>&1" : "/usr/bin/lume-spotify desligar >> /data/lume.log 2>&1") != 0) printf("[spotify] lume-spotify %s falhou\n", spot ? "ligar" : "desligar");
+        lume_spotify_ligar(spot);
+        if (system("/usr/bin/lume-audio aplicar >> /data/lume.log 2>&1") != 0) printf("[spotify] lume-audio aplicar falhou\n");
         spotifyAplicado = spot; reabrir = true;
     }
     if (som != somAntes) {
@@ -3435,6 +3466,7 @@ int main(int, char**) {
       int r = lume_linux_setting_txt(st, "tela_res"); lume_linux_esticar = lume_linux_setting_txt(st, "tela_formato") == 1;
       linuxAplicado[0] = lume_linux_setting_txt(st, "som"); linuxAplicado[1] = r; linuxAplicado[2] = lume_linux_esticar;
       spotifyAplicado = lume_linux_setting_txt(st, "spotify"); free(st);
+      lume_spotify_ligar(spotifyAplicado == 1);   // ligado: o Chrome sem janela já está tocando, ou sobe agora
       window = lume_linux_create_window_res(FRAME_WIDTH, FRAME_HEIGHT, r > 0 ? lume_setting_choice("tela_res", r) : NULL); }
     lume_queda_instalar();
 #else
@@ -3824,11 +3856,17 @@ int main(int, char**) {
         uint32_t now = SDL_GetTicks();
         int dt = (int)(now - last); last = now;
 #ifdef LUME_LINUX
-        if (lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro()) present();   // foto pela rede ou computador que conectou, com a tela parada
+        bool quadro = lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro();   // foto pela rede ou computador que conectou, com a tela parada
+        if (spotMenu.aberto) {   // painel do Spotify por cima do menu: redesenha quando a página, o ponteiro ou o teclado mudam
+            uint32_t v = 0; lume_spotify_imagem(spotMenu.grande, &v);
+            if (spotMenuSujo || v != spotMenuVer) { quadro = true; spotMenuSujo = false; spotMenuVer = v; }
+        }
+        depoisDoMenu = spotMenu.aberto ? spotMenuDesenha : nullptr;
+        if (quadro) present(); else SDL_Delay(8);
 #else
         if (lume_tick(dt)) present();
-#endif
         else SDL_Delay(8);
+#endif
     }
     return 0;
 }

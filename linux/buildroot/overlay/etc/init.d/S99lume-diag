@@ -24,6 +24,12 @@ painel() {
             echo
             echo "  Login de emergencia: Alt+F3"
         } > "$TTY" 2>/dev/null
+        # SSH: na 1.2.4 o dropbear parou sozinho e só voltou com o aparelho reiniciado (o registro do boot se perdeu).
+        # Se ele cair, sobe de novo e o motivo provável (fim do kernel) fica em /data/lume.log, que não se apaga.
+        if ! pidof dropbear > /dev/null 2>&1; then
+            { echo "[diag] $(date '+%d/%m %H:%M:%S') o SSH (dropbear) tinha parado; ligando de novo"; dmesg | tail -n 15; } >> /data/lume.log 2>&1
+            /etc/init.d/S50dropbear start > /dev/null 2>&1
+        fi
         # a logo, só até o Lume abrir (com ele aberto, não gasta processador)
         pidof lume > /dev/null 2>&1 || /usr/bin/lume-logo > /dev/null 2>&1
         sleep 5

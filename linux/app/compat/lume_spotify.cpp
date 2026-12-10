@@ -1,103 +1,101 @@
-// Ver lume_spotify.h. O /usr/bin/lume-spotify (LUME_SPOTIFY troca o programa nos testes) roda por posix_spawn,
-// que no glibc não copia a memória do Lume (vfork): abrir o programa durante o jogo não trava as outras threads.
+// Ver lume_spotify.h. O Chrome sem janela e a conversa com ele ficam em lume_web.cpp; aqui só a parte do Spotify:
+// onde está o Chrome, que página abrir, o que cada botão faz na página e o aviso enquanto ela não aparece.
+// Para os testes: LUME_CHROME (o programa), LUME_SPOTIFY_URL (página inventada no lugar do Spotify) e
+// LUME_SPOTIFY_PERFIL (pasta do perfil do navegador).
 #include "lume_spotify.h"
+#include "lume_web.h"
 #include <pthread.h>
-#include <fcntl.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
-extern char** environ;
+static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+static int ligado = 0, aberto = 0, clicando = 0, grande = 0, imgGrande = -1;
+static uint32_t imgVer = 0, webVer = 0; static uint32_t* img = nullptr; static bool temImg = false;
 
-static void copia(char* d, size_t n, const char* s, size_t len) { if (len >= n) len = n - 1; memcpy(d, s, len); d[len] = 0; }
+static const char* env(const char* k, const char* padrao) { const char* v = getenv(k); return v && *v ? v : padrao; }
+static const char* chrome() { return env("LUME_CHROME", "/data/lume-tv/chrome/opt/google/chrome/chrome"); }
+static const char* pagina() { return env("LUME_SPOTIFY_URL", "https://open.spotify.com/"); }
+static const char* perfil() { return env("LUME_SPOTIFY_PERFIL", "/data/lume-tv/perfil-spotify"); }
 
-extern "C" void lume_spotify_ler(const char* t, LumeSpotEstado* e) {
-    uint32_t v = e->versao; memset(e, 0, sizeof *e); e->versao = v + 1; e->volume = -1;
-    while (t && *t) {
-        const char* fim = strchr(t, '\n'); size_t n = fim ? (size_t)(fim - t) : strlen(t);
-        const char* eq = (const char*)memchr(t, '=', n);
-        if (eq) {
-            size_t k = (size_t)(eq - t), vn = n - k - 1; const char* val = eq + 1;
-            if (vn && val[vn - 1] == '\r') vn--;
-            int num = atoi(val);
-            if (k == 6 && !strncmp(t, "ligado", 6)) e->ligado = num != 0;
-            else if (k == 9 && !strncmp(t, "conectado", 9)) e->conectado = num != 0;
-            else if (k == 7 && !strncmp(t, "tocando", 7)) e->tocando = num != 0;
-            else if (k == 6 && !strncmp(t, "volume", 6)) e->volume = vn ? (num < 0 ? 0 : num > 100 ? 100 : num) : -1;
-            else if (k == 6 && !strncmp(t, "titulo", 6)) copia(e->titulo, sizeof e->titulo, val, vn);
-            else if (k == 7 && !strncmp(t, "artista", 7)) copia(e->artista, sizeof e->artista, val, vn);
-            else if (k == 5 && !strncmp(t, "aviso", 5)) copia(e->aviso, sizeof e->aviso, val, vn);
-        }
-        if (!fim) break; t = fim + 1;
-    }
+static void sobe() {   // (com mtx) sobe o Chrome se ele estiver instalado e ainda não estiver rodando
+    if (!ligado || access(chrome(), X_OK) != 0 || lume_web_rodando()) return;
+    int pw, ph; lume_spot_pagina(grande, &pw, &ph);
+    if (lume_web_iniciar(chrome(), perfil(), pagina(), pw, ph) != 0) printf("[spotify] o navegador não abriu\n");
+    else printf("[spotify] navegador sem janela aberto (%s)\n", pagina());
+    if (aberto) lume_web_quadros(1);
 }
 
-static const char* prog() { const char* p = getenv("LUME_SPOTIFY"); return p && *p ? p : "/usr/bin/lume-spotify"; }
-
-// Roda "lume-spotify ARG" e guarda até n-1 bytes da saída. Tempo máximo: o próprio lume-spotify limita o D-Bus.
-static bool roda(const char* arg, char* out, size_t n) {
-    int fd[2]; if (pipe(fd) != 0) return false;
-    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
-    posix_spawn_file_actions_addclose(&fa, fd[0]);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    char* argv[] = {(char*)prog(), (char*)arg, nullptr}; pid_t pid = -1;
-    int r = posix_spawn(&pid, prog(), &fa, nullptr, argv, environ);
-    posix_spawn_file_actions_destroy(&fa); close(fd[1]);
-    size_t k = 0;
-    if (r == 0) { ssize_t g; char lixo[256]; while ((g = read(fd[0], k + 1 < n ? out + k : lixo, k + 1 < n ? n - 1 - k : sizeof lixo)) > 0) if (k + 1 < n) k += (size_t)g; }
-    close(fd[0]); if (n) out[k] = 0;
-    if (r != 0) return false;
-    int st = 0; waitpid(pid, &st, 0); return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+extern "C" void lume_spotify_ligar(int l) {
+    pthread_mutex_lock(&mtx);
+    ligado = l != 0;
+    if (ligado) sobe();
+    else { lume_web_parar(); temImg = false; imgVer++; printf("[spotify] desligado: navegador fechado\n"); }
+    pthread_mutex_unlock(&mtx);
 }
 
-static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
-static bool iniciada = false, lerJa = false; static int aberto = 0; static int fila[8], nFila = 0;
-static LumeSpotEstado atual = {0, 0, 0, -1, "", "", "Procurando o Spotify…", 1};
-
-static void le() {
-    char b[2048]; LumeSpotEstado e;
-    pthread_mutex_lock(&mtx); e = atual; pthread_mutex_unlock(&mtx);
-    if (!roda("estado", b, sizeof b) && !b[0]) snprintf(b, sizeof b, "aviso=O Spotify não respondeu\n");
-    lume_spotify_ler(b, &e);
-    pthread_mutex_lock(&mtx); e.versao = atual.versao + 1; atual = e; pthread_mutex_unlock(&mtx);
-}
-static void* trabalha(void*) {
-    static const char* const ARG[] = {"", "", "", "tocar", "anterior", "proxima", "mais", "menos"};
-    for (;;) {
-        pthread_mutex_lock(&mtx);
-        // fechado e sem pedido: dorme sem prazo (nenhum processador gasto). Aberto: lê de novo a cada segundo.
-        while (!aberto && !nFila) pthread_cond_wait(&cond, &mtx);
-        if (!nFila && !lerJa) { timespec t; clock_gettime(CLOCK_REALTIME, &t); t.tv_sec += 1; pthread_cond_timedwait(&cond, &mtx, &t); }
-        lerJa = false;
-        int a = nFila ? fila[0] : 0; if (nFila) { memmove(fila, fila + 1, sizeof(int) * (size_t)--nFila); }
-        bool ler = aberto || a;   // fechado, só lê de novo depois de um comando
-        pthread_mutex_unlock(&mtx);
-        if (a >= SPOT_TOCAR && a <= SPOT_MENOS) { char lixo[256]; roda(ARG[a], lixo, sizeof lixo); }
-        if (ler) le();
-    }
-    return nullptr;
-}
-static void inicia() {   // (com mtx) a thread só nasce no primeiro uso do painel
-    if (iniciada) return;
-    pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&at, 256 * 1024);
-    iniciada = pthread_create(&t, &at, trabalha, nullptr) == 0; pthread_attr_destroy(&at);
-}
 extern "C" void lume_spotify_painel(int a) {
-    pthread_mutex_lock(&mtx); if (a && !aberto) lerJa = true;   // abriu: mostra a música na hora, sem esperar 1 s
-    aberto = a; if (a) inicia(); pthread_cond_signal(&cond); pthread_mutex_unlock(&mtx);
+    pthread_mutex_lock(&mtx);
+    aberto = a != 0;
+    if (aberto) sobe();                     // o navegador foi instalado depois, ou fechou sozinho
+    if (!aberto && clicando) { lume_web_mouse(0, 0, 2); clicando = 0; }   // escondeu com o X apertado: solta o clique
+    lume_web_quadros(aberto);               // escondido: nenhuma imagem (a música continua)
+    pthread_mutex_unlock(&mtx);
 }
-extern "C" void lume_spotify_comando(int acao) {
-    pthread_mutex_lock(&mtx); inicia();
-    if (nFila < 8) fila[nFila++] = acao;
-    // volume aparece na hora (a leitura confirma em seguida)
-    if (acao == SPOT_MAIS || acao == SPOT_MENOS) { if (atual.volume >= 0) { atual.volume += acao == SPOT_MAIS ? 5 : -5; if (atual.volume > 100) atual.volume = 100; if (atual.volume < 0) atual.volume = 0; atual.versao++; } }
-    if (acao == SPOT_TOCAR && atual.conectado) { atual.tocando = !atual.tocando; atual.versao++; }
-    pthread_cond_signal(&cond); pthread_mutex_unlock(&mtx);
+
+// Os botões do player têm data-testid na página do Spotify.
+static void botao(const char* id) {
+    char js[300];
+    snprintf(js, sizeof js, "(function(){var b=document.querySelector('[data-testid=\"%s\"]');if(b){b.click();return 1}return 0})()", id);
+    lume_web_js(js);
 }
-extern "C" void lume_spotify_estado(LumeSpotEstado* out) { pthread_mutex_lock(&mtx); *out = atual; pthread_mutex_unlock(&mtx); }
+
+extern "C" void lume_spotify_saida(const LumeSpotSaida* s, const LumeSpotCtl* c) {
+    int x = (int)c->px, y = (int)c->py;
+    pthread_mutex_lock(&mtx);
+    if (s->mexeu) lume_web_mouse(x, y, 0);
+    if (s->rolar) lume_web_rolar(x, y, s->rolar);
+    switch (s->acao) {
+        case SPOT_CLIQUE_DESCE: lume_web_mouse(x, y, 1); clicando = 1; break;
+        case SPOT_CLIQUE_SOBE: lume_web_mouse(x, y, 2); clicando = 0; break;
+        case SPOT_VOLTAR: lume_web_js("history.back()"); break;
+        case SPOT_TOCAR: botao("control-button-playpause"); break;
+        case SPOT_ANTERIOR: botao("control-button-skip-back"); break;
+        case SPOT_PROXIMA: botao("control-button-skip-forward"); break;
+        case SPOT_TEXTO: lume_web_texto(s->texto); break;
+        case SPOT_TECLA: if (s->tecla) lume_web_tecla(s->tecla); break;
+        case SPOT_AMPLIAR: {   // a página muda de tamanho (o Spotify se arruma sozinho, como numa janela maior)
+            grande = c->grande; int pw, ph; lume_spot_pagina(grande, &pw, &ph); lume_web_tamanho(pw, ph);
+            printf("[spotify] %s (%dx%d)\n", grande ? "ampliado" : "painel lateral", pw, ph); break;
+        }
+    }
+    pthread_mutex_unlock(&mtx);
+}
+
+extern "C" const uint32_t* lume_spotify_imagem(int g, uint32_t* versao) {
+    pthread_mutex_lock(&mtx);
+    if (!img) img = (uint32_t*)malloc((size_t)LUME_SPOT_GIW * LUME_SPOT_GIH * 4);   // cabe os dois tamanhos
+    if (g != imgGrande) { imgGrande = g; webVer = ~0u; }   // mudou o tamanho: refaz com a última imagem que chegou
+    int iw, ih; lume_spot_imagem_tam(g, &iw, &ih);
+    if (img && ligado && lume_web_quadro(img, iw, ih, &webVer)) { temImg = true; imgVer++; }
+    if (versao) *versao = imgVer;
+    const uint32_t* r = temImg ? img : nullptr;
+    pthread_mutex_unlock(&mtx);
+    return r;
+}
+
+extern "C" uint32_t lume_spotify_novidade(void) { return ligado ? lume_web_versao() : 0; }
+
+extern "C" void lume_spotify_estado(LumeSpotEstado* e) {
+    memset(e, 0, sizeof *e);
+    pthread_mutex_lock(&mtx);
+    e->ligado = ligado; e->pronto = ligado && temImg; e->versao = imgVer;
+    const char* a = "";
+    if (!ligado) a = "O Spotify está desligado. Ligue em Ajustes, na parte Modo TV.";
+    else if (access(chrome(), X_OK) != 0) a = "Falta o navegador. Instale na aba TV, em Instalar o navegador.";
+    else if (!lume_web_rodando() || !lume_web_conectado()) a = "Abrindo o Spotify…";
+    else if (!temImg) a = "Carregando o Spotify…";
+    snprintf(e->aviso, sizeof e->aviso, "%s", a);
+    pthread_mutex_unlock(&mtx);
+}

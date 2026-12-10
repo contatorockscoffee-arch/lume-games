@@ -74,9 +74,11 @@ static void temposAnota(float ms) {
     struct stat st; FILE* f = fopen(DATA_DIR "/fluidez.txt", stat(DATA_DIR "/fluidez.txt", &st) == 0 && st.st_size > 200000 ? "wb" : "ab"); if (f) { fputs(l, f); fclose(f); }
     lume_tempos_zera(&tempos); temposT0 = t;
 }
+static void (*depoisDoMenu)() = nullptr;   // Bartop: o que vai por cima do menu no mesmo quadro (painel do Spotify)
 static void present() {      // um quadro da interface
     static uint64_t ultimo = 0; uint64_t t0 = SDL_GetPerformanceCounter(); lume_render();
     int x, y, w, h, n = lume_dirty_area(&x, &y, &w, &h); if (n) lume_telas_mudou(&telasSis, x, y, x + w, y + h);
+    if (depoisDoMenu) depoisDoMenu();
     mostraQuadro(); float ms = msDe(t0, SDL_GetPerformanceCounter()); temposAnota(ms);
     if (n > 0 && lume_economia(&economia, ms)) { lume_set_level(economia.nivel); printf("[fluidez] quadros acima de %.0f ms: economia %d\n", LUME_QUADRO_LIMITE, economia.nivel); }
     entrega();
