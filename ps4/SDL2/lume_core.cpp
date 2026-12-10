@@ -2015,27 +2015,32 @@ void lume_draw_osd(const char* text) {
 #ifdef LUME_LINUX
 // Bartop: painel do Spotify à direita, por cima do menu e do jogo (linux/app/compat/lume_spotify.h). A página do Spotify
 // (imagem do Chrome sem janela) ocupa quase toda a altura; o teclado aparece no pé da tela, também à direita.
-static void spotPainelArea(int* x, int* y, int* w, int* h) { *w = LUME_SPOT_IW + 32; *h = 56 + LUME_SPOT_IH + 16; *x = SW - *w - 24; *y = (SH - *h) / 2; }
+// Ampliado (R3): a página deitada no meio da tela, quase do tamanho dela.
+static void spotPainelArea(int grande, int* x, int* y, int* w, int* h) {
+    int iw, ih; lume_spot_imagem_tam(grande, &iw, &ih); *w = iw + 32; *h = 56 + ih + 16;
+    *x = grande ? (SW - *w) / 2 : SW - *w - 24; *y = (SH - *h) / 2;
+}
 static void spotTecladoArea(int* x, int* y, int* w, int* h) { *w = tecladoLarg() + 48; *h = 56 + 5 * (TEC_H + TEC_G) + 16; *x = SW - *w - 24; *y = SH - *h - 24; }
-void lume_spotify_area(int teclado, int* x, int* y, int* w, int* h) {
-    spotPainelArea(x, y, w, h); if (!teclado) return;
+void lume_spotify_area(int teclado, int grande, int* x, int* y, int* w, int* h) {
+    spotPainelArea(grande, x, y, w, h); if (!teclado) return;
     int kx, ky, kw, kh; spotTecladoArea(&kx, &ky, &kw, &kh);
     int x1 = imax(*x + *w, kx + kw), y1 = imax(*y + *h, ky + kh); *x = imin(*x, kx); *y = imin(*y, ky); *w = x1 - *x; *h = y1 - *y;
 }
-void lume_draw_spotify(const uint32_t* img, const char* aviso, int px, int py, int teclado, int kbPag, int kbLin, int kbCol) {
-    T = &TEMAS[0]; quadroInicio(); int x, y, w, h; spotPainelArea(&x, &y, &w, &h); const int ix = x + 16, iy = y + 56;
+void lume_draw_spotify(const uint32_t* img, const char* aviso, int px, int py, int grande, int teclado, int kbPag, int kbLin, int kbCol) {
+    T = &TEMAS[0]; quadroInicio(); int x, y, w, h; spotPainelArea(grande, &x, &y, &w, &h); const int ix = x + 16, iy = y + 56;
+    int IW, IH, PW, PH; lume_spot_imagem_tam(grande, &IW, &IH); lume_spot_pagina(grande, &PW, &PH);
     fillRound(x, y, w, h, 26, withA(T->carvao, 246)); strokeRound(x, y, w, h, 26, 2, withA(T->luz, 160));
     int tx = drawText(LF_M24, x + 24, y + 14, "Spotify", T->luz);
-    drawTextFit(LF_R24, tx + 24, y + 14, teclado ? "Teclado aberto: Bola fecha" : "X clica  ·  Triângulo teclado  ·  Quadrado toca  ·  Bola volta", T->apoio, x + w - 24 - tx - 24);
-    if (!img) { fillRect(ix, iy, LUME_SPOT_IW, LUME_SPOT_IH, T->carvao); drawTextFitC(LF_M28, ix + LUME_SPOT_IW / 2, iy + LUME_SPOT_IH / 2 - 18, aviso && *aviso ? aviso : "Abrindo o Spotify…", T->texto, LUME_SPOT_IW - 48); }
+    drawTextFit(LF_R24, tx + 24, y + 14, teclado ? "Teclado aberto: Bola fecha" : grande ? "X clica  ·  Triângulo teclado  ·  Quadrado toca  ·  Bola volta  ·  R3 volta ao painel" : "X clica  ·  Triângulo teclado  ·  Quadrado toca  ·  R3 amplia", T->apoio, x + w - 24 - tx - 24);
+    if (!img) { fillRect(ix, iy, IW, IH, T->carvao); drawTextFitC(LF_M28, ix + IW / 2, iy + IH / 2 - 18, aviso && *aviso ? aviso : "Abrindo o Spotify…", T->texto, IW - 48); }
     quadroSobre();
-    if (img) for (int r = 0; r < LUME_SPOT_IH && iy + r < SH; r++) {
-        if (iy + r < 0) continue; u32* d = FB + (size_t)(iy + r) * SW + ix; const uint32_t* s = img + (size_t)r * LUME_SPOT_IW;
-        for (int k = 0; k < LUME_SPOT_IW; k++) d[k] = s[k] | 0xFF000000u;
+    if (img) for (int r = 0; r < IH && iy + r < SH; r++) {
+        if (iy + r < 0) continue; u32* d = FB + (size_t)(iy + r) * SW + ix; const uint32_t* s = img + (size_t)r * IW;
+        for (int k = 0; k < IW; k++) d[k] = s[k] | 0xFF000000u;
     }
     quadroInicio();
     if (img && !teclado) {   // ponteiro: bolinha clara com borda escura, visível em fundo claro e escuro
-        int cx = ix + px * LUME_SPOT_IW / LUME_SPOT_PW, cy = iy + py * LUME_SPOT_IH / LUME_SPOT_PH;
+        int cx = ix + px * IW / PW, cy = iy + py * IH / PH;
         fillRound(cx - 13, cy - 13, 26, 26, 13, withA(T->carvao, 230)); fillRound(cx - 9, cy - 9, 18, 18, 9, T->luz);
     }
     if (teclado) {

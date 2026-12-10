@@ -14,8 +14,9 @@ void lume_web_parar(void) { anota("parar"); web_rodando_falso = 0; }
 int lume_web_rodando(void) { return web_rodando_falso; }
 int lume_web_conectado(void) { return web_rodando_falso; }
 void lume_web_quadros(int ligado) { web_quadros_ligados = ligado; }
+void lume_web_tamanho(int w, int h) { char t[64]; snprintf(t, sizeof t, "tamanho %dx%d", w, h); anota(t); }
 int lume_web_quadro(uint32_t* px, int w, int h, uint32_t* versao) {
-    if (!web_rodando_falso || *versao >= 1) return 0;
+    if (!web_rodando_falso || *versao == 1) return 0;   // versão 1 = já entregue
     for (int i = 0; i < w * h; i++) px[i] = 0x00ABCDEF;
     *versao = 1; return 1;
 }

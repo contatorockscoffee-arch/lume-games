@@ -3147,7 +3147,7 @@ static bool spotMenuPasso(uint32_t b, const OrbisPadData& d) {
         setDirection(-1); for (int k = 0; k < LB_COUNT; k++) lume_button(k, 0);
         lume_spotify_painel(1); spotMenuSujo = true; printf("[spotify] painel aberto no menu\n");
     } else if (a == SPOT_FECHOU) { lume_spotify_painel(0); lume_invalidate(); printf("[spotify] painel escondido no menu; a música continua\n"); }
-    else if (a != SPOT_NADA || s.mexeu || s.rolar) { lume_spotify_saida(&s, &spotMenu); spotMenuSujo = true; }
+    else if (a != SPOT_NADA || s.mexeu || s.rolar) { lume_spotify_saida(&s, &spotMenu); spotMenuSujo = true; if (a == SPOT_AMPLIAR) lume_invalidate(); }   // voltou ao painel: o menu redesenha o que estava coberto
     return lume_spot_consome(&spotMenu, 0);
 }
 #endif
@@ -3850,10 +3850,10 @@ int main(int, char**) {
         bool quadro = lume_tick(dt) || lume_linux_foto_pedida() || lume_remoto_pede_quadro();   // foto pela rede ou computador que conectou, com a tela parada
         if (quadro) present();
         if (spotMenu.aberto) {   // painel do Spotify por cima do menu: redesenha quando a página, o ponteiro ou o teclado mudam
-            uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(&v);
+            uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v);
             if (quadro || spotMenuSujo || v != spotMenuVer) {
                 LumeSpotEstado e; lume_spotify_estado(&e);
-                lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
+                lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
                 lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
                 mostraQuadro(); entrega(); spotMenuSujo = false; spotMenuVer = v; quadro = true;
             }

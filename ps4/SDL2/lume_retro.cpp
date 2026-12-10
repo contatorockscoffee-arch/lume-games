@@ -1666,13 +1666,13 @@ static void spotPasso() {   // (thread do emulador) logo depois de ler os contro
 }
 static const uint32_t* spotImg = nullptr; static uint32_t spotVer = 0;
 static void spotChave(char* k, int n) {   // muda só quando o que aparece no painel muda (aí a camada é redesenhada)
-    spotImg = lume_spotify_imagem(&spotVer);
-    snprintf(k, n, "spotify %u %d %d %d %d %d %d %d", spotVer, spotImg != nullptr, (int)spotCtl.px, (int)spotCtl.py, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
+    spotImg = lume_spotify_imagem(spotCtl.grande, &spotVer);
+    snprintf(k, n, "spotify %u %d %d %d %d %d %d %d %d", spotVer, spotImg != nullptr, spotCtl.grande, (int)spotCtl.px, (int)spotCtl.py, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
 }
 static void spotDesenha() {
-    spotImg = lume_spotify_imagem(&spotVer);
+    spotImg = lume_spotify_imagem(spotCtl.grande, &spotVer);
     LumeSpotEstado e; lume_spotify_estado(&e);
-    lume_draw_spotify(spotImg, e.aviso, (int)spotCtl.px, (int)spotCtl.py, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
+    lume_draw_spotify(spotImg, e.aviso, (int)spotCtl.px, (int)spotCtl.py, spotCtl.grande, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
 }
 #endif
 
@@ -1967,7 +1967,7 @@ static bool presentGpu(int idx) {
     int hud = lume_setting("hud");
     if (hud != hudPrevMode) { if (!hudPrevMode) hudReset(); hudPrevMode = hud; }
     if (ok && hud) { hudUpdate(hud); ok = gpuCamada(1, hudL1, hud == 2 ? hudL2 : "", 24, 20, 760, 130, tela); }
-    if (ok && __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) { char k[512]; int x, y, w, h; spotChave(k, sizeof k); lume_spotify_area(spotCtl.teclado, &x, &y, &w, &h); ok = gpuCamada(2, k, "", x, y, w, h, tela); }
+    if (ok && __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) { char k[512]; int x, y, w, h; spotChave(k, sizeof k); lume_spotify_area(spotCtl.teclado, spotCtl.grande, &x, &y, &w, &h); ok = gpuCamada(2, k, "", x, y, w, h, tela); }
     if (!ok) { printf("[retro] placa de video: %s; a imagem volta para o processador\n", SDL_GetError()); gpuFalhou = true; lastDw = -1; poolStart(); return false; }
     lume_gpu_foto(r);
     lume_remoto_quadro(c.px, (int)c.w, (int)c.h, (int)c.w * 4, W, H, d.x, d.y, d.w, d.h, lume_setting("smooth") == 1);
@@ -2011,10 +2011,11 @@ static void presentBuffer(int idx) {
       if (hud) hudOnTarget(dst, stride, hud); }
 #ifdef LUME_LINUX
     { static bool spotEra = false; static int tecEra = 0; bool v = __atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE) != 0;
-      if (v && spotCtl.teclado != tecEra) lastDw = -1;   // o teclado saiu: o próximo quadro limpa o pedaço que ele cobria
-      tecEra = v ? spotCtl.teclado : 0;
+      int tec = spotCtl.teclado + 2 * spotCtl.grande;
+      if (v && tec != tecEra) lastDw = -1;   // o teclado saiu ou o painel diminuiu: o próximo quadro limpa o pedaço que ele cobria
+      tecEra = v ? tec : 0;
       if (v) {   // painel do Spotify: desenhado no framebuffer da interface e copiado só aquele pedaço
-          int rx, ry, rw, rh; lume_spotify_area(spotCtl.teclado, &rx, &ry, &rw, &rh); uint32_t* fb = lume_framebuffer();
+          int rx, ry, rw, rh; lume_spotify_area(spotCtl.teclado, spotCtl.grande, &rx, &ry, &rw, &rh); uint32_t* fb = lume_framebuffer();
           for (int y = ry; y < ry + rh; y++) memcpy(fb + y * FB_W + rx, dst + (size_t)y * stride + rx, rw * 4);
           spotDesenha();
           for (int y = ry; y < ry + rh; y++) memcpy(dst + (size_t)y * stride + rx, fb + y * FB_W + rx, rw * 4);

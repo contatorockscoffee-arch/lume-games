@@ -17,7 +17,7 @@ static int falhas = 0;
 #define CONFERE(c, m) do { if (c) printf("ok: %s\n", m); else { printf("FALHOU: %s\n", m); falhas++; } } while (0)
 static const uint32_t OPT = ORBIS_PAD_BUTTON_OPTIONS, SHARE = ORBIS_PAD_BUTTON_TOUCH_PAD, X = ORBIS_PAD_BUTTON_CROSS,
     BOLA = ORBIS_PAD_BUTTON_CIRCLE, QUAD = ORBIS_PAD_BUTTON_SQUARE, TRI = ORBIS_PAD_BUTTON_TRIANGLE, L1 = ORBIS_PAD_BUTTON_L1,
-    R1 = ORBIS_PAD_BUTTON_R1, ESQ = ORBIS_PAD_BUTTON_LEFT, DIR = ORBIS_PAD_BUTTON_RIGHT, CIMA = ORBIS_PAD_BUTTON_UP, BAIXO = ORBIS_PAD_BUTTON_DOWN;
+    R1 = ORBIS_PAD_BUTTON_R1, R3 = ORBIS_PAD_BUTTON_R3, ESQ = ORBIS_PAD_BUTTON_LEFT, DIR = ORBIS_PAD_BUTTON_RIGHT, CIMA = ORBIS_PAD_BUTTON_UP, BAIXO = ORBIS_PAD_BUTTON_DOWN;
 
 extern char web_registro[8192];   // web-falso.cpp
 extern int web_quadros_ligados, web_rodando_falso;
@@ -73,6 +73,16 @@ int main(int argc, char** argv) {
     rolou = 0; for (int i = 0; i < 10; i++) { aperta(&c, 0, 0, &s, 0, 0, 0, -128); rolou += s.rolar; }
     CONFERE(rolou < -100, "e para cima");
 
+    // 4b. R3 amplia (página deitada) e volta ao painel; o ponteiro fica no mesmo ponto da página, em proporção
+    for (int i = 0; i < 400; i++) aperta(&c, 0, 0, &s, 127, 127);   // canto de baixo à direita
+    CONFERE(toque(&c, R3, &s) == SPOT_AMPLIAR && c.grande && c.px > LUME_SPOT_GPW - 4 && c.py > LUME_SPOT_GPH - 4, "R3 amplia e o ponteiro continua no canto");
+    for (int i = 0; i < 400; i++) aperta(&c, 0, 0, &s, 127, 127);
+    CONFERE(c.px == LUME_SPOT_GPW - 1 && c.py == LUME_SPOT_GPH - 1, "ampliado, o ponteiro anda pela página maior");
+    CONFERE(toque(&c, R3, &s) == SPOT_AMPLIAR && !c.grande && c.px <= LUME_SPOT_PW && c.py <= LUME_SPOT_PH, "R3 de novo volta ao painel lateral");
+    toque(&c, R3, &s); aperta(&c, 0, OPT | SHARE, &s); aperta(&c, 0, 0, &s); aperta(&c, 0, OPT | SHARE, &s); aperta(&c, 0, 0, &s);
+    CONFERE(c.aberto && c.grande, "esconder e abrir de novo mantém o tamanho escolhido");
+    toque(&c, R3, &s);
+
     // 5. teclado
     CONFERE(toque(&c, TRI, &s) == SPOT_TECLADO && c.teclado && c.kbLin == 1 && c.kbCol == 0, "Triângulo abre o teclado na letra q");
     a = toque(&c, X, &s); CONFERE(a == SPOT_TEXTO && !strcmp(s.texto, "q"), "X escreve a letra marcada");
@@ -110,7 +120,7 @@ int main(int argc, char** argv) {
     FILE* f = fopen(chrome, "w"); fputs("#!/bin/sh\n", f); fclose(f); chmod(chrome, 0755);
     lume_spotify_painel(1);
     CONFERE(registrou("iniciar http://example.invalid/spotify-teste 900x1180") && web_quadros_ligados, "painel aberto: o navegador sobe com a página do Spotify e manda imagens");
-    uint32_t v0 = 0, v1 = 0; const uint32_t* img = lume_spotify_imagem(&v0); img = lume_spotify_imagem(&v1);
+    uint32_t v0 = 0, v1 = 0; const uint32_t* img = lume_spotify_imagem(0, &v0); img = lume_spotify_imagem(0, &v1);
     CONFERE(img && img[0] == 0x00ABCDEF && v1 == v0, "a imagem da página chega ao painel, e a versão só muda com imagem nova");
     web_registro[0] = 0;
     LumeSpotCtl p; lume_spot_ctl_init(&p); p.aberto = 1; p.porta = 0; p.px = 120; p.py = 340;
@@ -121,6 +131,10 @@ int main(int argc, char** argv) {
     o.acao = SPOT_PROXIMA; lume_spotify_saida(&o, &p); CONFERE(registrou("control-button-skip-forward"), "R1 passa a música");
     o.acao = SPOT_TEXTO; strcpy(o.texto, "a"); lume_spotify_saida(&o, &p); o.acao = SPOT_TECLA; o.tecla = "Enter"; lume_spotify_saida(&o, &p);
     CONFERE(registrou("texto a;") && registrou("tecla Enter;"), "o teclado escreve na página");
+    p.grande = 1; o.acao = SPOT_AMPLIAR; lume_spotify_saida(&o, &p); CONFERE(registrou("tamanho 1600x900;"), "ampliar deita a página (1600 x 900)");
+    p.grande = 0; lume_spotify_saida(&o, &p); CONFERE(registrou("tamanho 900x1180;"), "e voltar ao painel a deixa em pé de novo");
+    int gw, gh; lume_spot_imagem_tam(1, &gw, &gh); img = lume_spotify_imagem(1, &v1);
+    CONFERE(img && img[(size_t)gw * gh - 1] == 0x00ABCDEF, "a imagem ampliada vem no tamanho grande");
     o.acao = SPOT_NADA; o.rolar = 90; lume_spotify_saida(&o, &p); CONFERE(registrou("rolar 120 340 90;"), "rolar a página");
     lume_spotify_painel(0); CONFERE(!web_quadros_ligados && !registrou("parar"), "escondido: nenhuma imagem, e o navegador continua (a música não para)");
     lume_spotify_ligar(0); CONFERE(registrou("parar"), "desligado em Ajustes: o navegador fecha");

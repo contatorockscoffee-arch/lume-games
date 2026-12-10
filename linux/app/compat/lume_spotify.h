@@ -9,6 +9,7 @@
 // Com o painel aberto, esse controle vira mouse e teclado do Spotify:
 //   analógico esquerdo (ou direcional): ponteiro    X: clicar    analógico direito: rolar    Bola: voltar
 //   Triângulo: teclado    Quadrado: tocar/pausar    L1 / R1: música anterior / próxima
+//   R3 (apertar o analógico direito): amplia para quase a tela toda e volta ao painel lateral
 // No teclado: direcional escolhe a tecla, X escreve, Quadrado apaga, L1 (ou Triângulo) maiúsculas, R1 símbolos,
 // OPTIONS confirma (Enter) e Bola fecha o teclado. Cada letra vai na hora para o campo que está marcado na página.
 //
@@ -23,9 +24,13 @@
 #define LUME_SPOT_PORTAS 8
 // Tamanho da página do Spotify (pixels da página) e da imagem no painel (80%: cabe 1080 de altura com folga).
 enum { LUME_SPOT_PW = 900, LUME_SPOT_PH = 1180, LUME_SPOT_IW = 720, LUME_SPOT_IH = 944 };
+// Ampliado (R3): página deitada, 16:9, mostrada a 85% (cabe também na tela 4:3, que tem 1440 de largura).
+enum { LUME_SPOT_GPW = 1600, LUME_SPOT_GPH = 900, LUME_SPOT_GIW = 1360, LUME_SPOT_GIH = 765 };
+static inline void lume_spot_pagina(int grande, int* w, int* h) { *w = grande ? LUME_SPOT_GPW : LUME_SPOT_PW; *h = grande ? LUME_SPOT_GPH : LUME_SPOT_PH; }
+static inline void lume_spot_imagem_tam(int grande, int* w, int* h) { *w = grande ? LUME_SPOT_GIW : LUME_SPOT_IW; *h = grande ? LUME_SPOT_GIH : LUME_SPOT_IH; }
 
 enum { SPOT_NADA, SPOT_ABRIU, SPOT_FECHOU, SPOT_CLIQUE_DESCE, SPOT_CLIQUE_SOBE, SPOT_VOLTAR, SPOT_TOCAR, SPOT_ANTERIOR,
-       SPOT_PROXIMA, SPOT_TEXTO, SPOT_TECLA, SPOT_TECLADO };
+       SPOT_PROXIMA, SPOT_TEXTO, SPOT_TECLA, SPOT_TECLADO, SPOT_AMPLIAR };
 
 // Teclado do painel: o mesmo desenho do teclado da senha do Wi-Fi (4 fileiras de 10 + a fileira de baixo com 5 teclas).
 static const char* const LUME_SPOT_TECLAS[3][4] = {
@@ -48,6 +53,7 @@ struct LumeSpotCtl {
     int aberto;                     // painel na tela
     int porta;                      // controle que abriu (só ele deixa de ir para o jogo)
     int soltar;                     // esperando soltar todos os botões desse controle antes de aceitar outro aperto
+    int grande;                     // ampliado (R3); continua assim ao esconder e abrir de novo
     int teclado, kbPag, kbLin, kbCol;
     float px, py;                   // ponteiro, em pixels da página
     float rolarResto;
@@ -119,8 +125,9 @@ static inline int lume_spot_botoes(LumeSpotCtl* c, int porta, uint32_t raw, int 
     if (raw & ORBIS_PAD_BUTTON_UP) dy -= devagar; if (raw & ORBIS_PAD_BUTTON_DOWN) dy += devagar;
     if (dx != 0 || dy != 0) {
         float ox = c->px, oy = c->py; c->px += dx; c->py += dy;
-        if (c->px < 0) c->px = 0; if (c->px > LUME_SPOT_PW - 1) c->px = LUME_SPOT_PW - 1;
-        if (c->py < 0) c->py = 0; if (c->py > LUME_SPOT_PH - 1) c->py = LUME_SPOT_PH - 1;
+        int pw, ph; lume_spot_pagina(c->grande, &pw, &ph);
+        if (c->px < 0) c->px = 0; if (c->px > pw - 1) c->px = pw - 1;
+        if (c->py < 0) c->py = 0; if (c->py > ph - 1) c->py = ph - 1;
         s->mexeu = (int)ox != (int)c->px || (int)oy != (int)c->py;
     }
     if (ry > 24 || ry < -24) { c->rolarResto += (ry - (ry > 0 ? 24 : -24)) / 104.0f * 1.6f * dt; int r = (int)c->rolarResto; if (r) { s->rolar = r; c->rolarResto -= r; } }
@@ -132,6 +139,10 @@ static inline int lume_spot_botoes(LumeSpotCtl* c, int porta, uint32_t raw, int 
     if (novo & ORBIS_PAD_BUTTON_SQUARE) return s->acao = SPOT_TOCAR;
     if (novo & ORBIS_PAD_BUTTON_L1) return s->acao = SPOT_ANTERIOR;
     if (novo & ORBIS_PAD_BUTTON_R1) return s->acao = SPOT_PROXIMA;
+    if (novo & ORBIS_PAD_BUTTON_R3) {   // amplia ou volta ao painel: o ponteiro fica no mesmo lugar da página, em proporção
+        int ow, oh, nw, nh; lume_spot_pagina(c->grande, &ow, &oh); c->grande = !c->grande; lume_spot_pagina(c->grande, &nw, &nh);
+        c->px = c->px * nw / ow; c->py = c->py * nh / oh; s->mexeu = 1; return s->acao = SPOT_AMPLIAR;
+    }
     return SPOT_NADA;
 }
 // Os botões deste controle vão para o jogo? (não: painel aberto por ele, ou a combinação ainda apertada)
@@ -151,9 +162,9 @@ void lume_spotify_ligar(int ligado);     // Ajustes e abertura do Lume: sobe ou 
 void lume_spotify_painel(int aberto);    // painel na tela (pede imagens) ou escondido (nenhuma imagem, a música continua)
 void lume_spotify_saida(const LumeSpotSaida* s, const LumeSpotCtl* c);   // manda ao Chrome o que o controle pediu
 void lume_spotify_estado(LumeSpotEstado* out);
-// Última imagem da página (LUME_SPOT_IW x LUME_SPOT_IH, 0x00RRGGBB), ou nulo se ainda não chegou nenhuma.
+// Última imagem da página, no tamanho de lume_spot_imagem_tam(grande) (0x00RRGGBB), ou nulo se ainda não chegou nenhuma.
 // *versao muda quando chega uma imagem nova. Só uma tela desenha por vez (menu ou jogo): não chame de duas threads juntas.
-const uint32_t* lume_spotify_imagem(uint32_t* versao);
+const uint32_t* lume_spotify_imagem(int grande, uint32_t* versao);
 #ifdef __cplusplus
 }
 #endif

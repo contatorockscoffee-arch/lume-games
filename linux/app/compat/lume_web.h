@@ -29,6 +29,7 @@ int  lume_web_iniciar(const char* chrome, const char* perfil, const char* url, i
 void lume_web_parar(void);            // fecha o Chrome (e a música) e a thread
 int  lume_web_rodando(void);          // o processo do Chrome está vivo
 int  lume_web_conectado(void);        // o CDP está conectado à página
+void lume_web_tamanho(int w, int h);  // muda o tamanho da página (e dos quadros) com o Chrome aberto
 void lume_web_quadros(int ligado);    // liga/desliga o Page.startScreencast (desligado = nada de quadros, zero gasto)
 // Copia o último quadro (0x00RRGGBB, escalado e encaixado em w x h, sobra em preto) se ele for mais novo que *versao.
 // 1 = copiou (e *versao passa a ser a do quadro), 0 = nada novo.

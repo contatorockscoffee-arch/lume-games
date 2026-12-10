@@ -64,6 +64,10 @@ $B quadrado; sleep 2; foto 08c-tocar
 [ "$(corweb 08c-tocar 80 50)" = ciano ] && ok "Quadrado aperta o tocar da página" || falha "Quadrado não chegou na página ($(corweb 08c-tocar 80 50))"
 $B cruz; sleep 2; foto 08d-clique
 [ "$(corweb 08d-clique 80 50)" = magenta ] && ok "X clica na página onde está o ponteiro" || falha "o clique não chegou na página ($(corweb 08d-clique 80 50))"
+$B r3; sleep 3; foto 08d2-ampliado
+[ "$(corweb 08d2-ampliado 25 50)" = magenta ] && [ "$(corweb 08d2-ampliado 80 50)" = magenta ] && grep -q '[spotify] ampliado' "$F/registro.txt"     && ok "R3 amplia o Spotify para quase a tela toda" || falha "R3 não ampliou ($(corweb 08d2-ampliado 25 50))"
+$B r3; sleep 3; foto 08d3-painel
+[ "$(cor 08d3-painel 25 50)" = verde ] && [ "$(corweb 08d3-painel 80 50)" = magenta ] && ok "R3 de novo volta ao painel lateral (o jogo aparece de novo)" || falha "R3 não voltou ao painel"
 $B "options touchpad" 0.5; sleep 2; foto 08e-escondeu
 [ "$(corweb 08e-escondeu 80 50)" = nao ] && [ "$(cor 08e-escondeu 25 50)" = verde ] && grep -q 'painel escondido' "$F/registro.txt" \
     && ok "a mesma combinação esconde o painel e devolve o controle ao jogo" || falha "o painel não escondeu"

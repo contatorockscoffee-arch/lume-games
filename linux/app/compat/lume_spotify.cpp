@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
-static int ligado = 0, aberto = 0, clicando = 0;
+static int ligado = 0, aberto = 0, clicando = 0, grande = 0, imgGrande = -1;
 static uint32_t imgVer = 0, webVer = 0; static uint32_t* img = nullptr; static bool temImg = false;
 
 static const char* env(const char* k, const char* padrao) { const char* v = getenv(k); return v && *v ? v : padrao; }
@@ -21,7 +21,8 @@ static const char* perfil() { return env("LUME_SPOTIFY_PERFIL", "/data/lume-tv/p
 
 static void sobe() {   // (com mtx) sobe o Chrome se ele estiver instalado e ainda não estiver rodando
     if (!ligado || access(chrome(), X_OK) != 0 || lume_web_rodando()) return;
-    if (lume_web_iniciar(chrome(), perfil(), pagina(), LUME_SPOT_PW, LUME_SPOT_PH) != 0) printf("[spotify] o navegador não abriu\n");
+    int pw, ph; lume_spot_pagina(grande, &pw, &ph);
+    if (lume_web_iniciar(chrome(), perfil(), pagina(), pw, ph) != 0) printf("[spotify] o navegador não abriu\n");
     else printf("[spotify] navegador sem janela aberto (%s)\n", pagina());
     if (aberto) lume_web_quadros(1);
 }
@@ -64,14 +65,21 @@ extern "C" void lume_spotify_saida(const LumeSpotSaida* s, const LumeSpotCtl* c)
         case SPOT_PROXIMA: botao("control-button-skip-forward"); break;
         case SPOT_TEXTO: lume_web_texto(s->texto); break;
         case SPOT_TECLA: if (s->tecla) lume_web_tecla(s->tecla); break;
+        case SPOT_AMPLIAR: {   // a página muda de tamanho (o Spotify se arruma sozinho, como numa janela maior)
+            grande = c->grande; int pw, ph; lume_spot_pagina(grande, &pw, &ph); lume_web_tamanho(pw, ph);
+            printf("[spotify] %s (%dx%d)
+", grande ? "ampliado" : "painel lateral", pw, ph); break;
+        }
     }
     pthread_mutex_unlock(&mtx);
 }
 
-extern "C" const uint32_t* lume_spotify_imagem(uint32_t* versao) {
+extern "C" const uint32_t* lume_spotify_imagem(int g, uint32_t* versao) {
     pthread_mutex_lock(&mtx);
-    if (!img) img = (uint32_t*)malloc((size_t)LUME_SPOT_IW * LUME_SPOT_IH * 4);
-    if (img && ligado && lume_web_quadro(img, LUME_SPOT_IW, LUME_SPOT_IH, &webVer)) { temImg = true; imgVer++; }
+    if (!img) img = (uint32_t*)malloc((size_t)LUME_SPOT_GIW * LUME_SPOT_GIH * 4);   // cabe os dois tamanhos
+    if (g != imgGrande) { imgGrande = g; webVer = ~0u; }   // mudou o tamanho: refaz com a última imagem que chegou
+    int iw, ih; lume_spot_imagem_tam(g, &iw, &ih);
+    if (img && ligado && lume_web_quadro(img, iw, ih, &webVer)) { temImg = true; imgVer++; }
     if (versao) *versao = imgVer;
     const uint32_t* r = temImg ? img : nullptr;
     pthread_mutex_unlock(&mtx);
