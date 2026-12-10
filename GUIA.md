@@ -12,7 +12,7 @@ programa faz o resto e diz com clareza o que foi testado e o que não foi.
 |---|---|---|---|
 | **Desktop** (Windows, Electron) | `desktop/` | 3.1.2 | Desktop - gerar e publicar |
 | **PS4** (PKG completo) | `ps4/` | 2.6.3 | PS4 - gerar e publicar |
-| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.4 | Bartop - publicar |
+| **Bartop** (Linux que liga direto no Lume) | `linux/` + o mesmo código do PS4 em `ps4/SDL2` | 1.2.5 | Bartop - publicar |
 
 Para saber as versões de agora: `gh release list`. O servidor (`cloud/`) vai ao ar sozinho quando muda no `main`. Só a versão mais nova de cada app (1 por app) fica no GitHub; a limpeza apaga as anteriores.
 
