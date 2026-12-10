@@ -520,7 +520,7 @@ void tratar_mensagem(int s, const std::string& m, int& id_proprio) {
         // Primeiro o "recebi" (sem ele o Chrome para de mandar), depois a decodificação.
         long sessao = campo_num(m, "sessionId", -1);
         char b[96]; snprintf(b, sizeof b, "{\"id\":%d,\"method\":\"Page.screencastFrameAck\",\"params\":{\"sessionId\":%ld}}", id_proprio++, sessao);
-        (void)b;  // ERRO PROPOSITAL (commit temporário): sem o Page.screencastFrameAck
+        ws_mandar(s, 1, b);
         size_t p = achar_campo(m, "data");
         if (p != std::string::npos && m[p] == '"') {
             size_t f = m.find('"', p + 1);
