@@ -118,7 +118,16 @@ int main(int argc, char** argv) {
 
     pid_t pid = pid_arquivo();
     lume_web_parar();
-    if (!lume_web_rodando() && pid > 0 && kill(pid, 0) != 0) ok("lume_web_parar fechou o Chrome");
+    // morto = sumiu ou virou zumbi (o processo que adota o Chrome no runner pode demorar para recolhê-lo)
+    bool morto = pid > 0 && kill(pid, 0) != 0;
+    if (!morto && pid > 0) {
+        char cam[64], st[512] = {0}; snprintf(cam, sizeof cam, "/proc/%d/stat", (int)pid);
+        FILE* f = fopen(cam, "r");
+        if (f) { size_t n = fread(st, 1, sizeof st - 1, f); st[n] = 0; fclose(f); }
+        const char* fecha = strrchr(st, ')');
+        morto = !f || (fecha && fecha[1] == ' ' && fecha[2] == 'Z');
+    }
+    if (!lume_web_rodando() && morto) ok("lume_web_parar fechou o Chrome");
     else falha("o Chrome continua vivo depois de lume_web_parar");
     if (pid_arquivo() == 0) ok("o arquivo do pid foi apagado"); else falha("o arquivo do pid ficou");
     if (!lume_web_conectado()) ok("desconectado depois de parar"); else falha("ainda conectado depois de parar");
