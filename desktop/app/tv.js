@@ -95,7 +95,9 @@
 
   // ---------------------------------------------------------------- listas
   async function carregaListas(){
-    try{st.listas=await api.tvListas()}catch{st.listas=[]}
+    try{const r=await api.tvListas();st.listas=Array.isArray(r)?r:r.listas||[];st.conta=Boolean(r?.conta);st.pagina=r?.pagina||''}catch{st.listas=[]}
+    for(const c of document.querySelectorAll('.tv-check'))c.hidden=!st.conta;              // 3.2.1: guardar na conta Lume
+    for(const w of document.querySelectorAll('.tv-web'))w.hidden=!st.pagina;
     if(!st.listas.some(l=>l.id===st.listaId))st.listaId=st.listas[0]?.id||'';
     el.lista.innerHTML=st.listas.map(l=>'<option value="'+esc(l.id)+'">'+esc(l.nome)+'</option>').join('');
     el.lista.value=st.listaId;el.lista.hidden=st.listas.length<2;
@@ -199,15 +201,16 @@
   // ---------------------------------------------------------------- janela das listas
   function renderDlg(){
     const quando=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca';
-    el.dlgLista.innerHTML=st.listas.length?st.listas.map(l=>'<div class="tv-lista-linha" data-id="'+esc(l.id)+'"><div><b>'+esc(l.nome)+'</b><small>'+l.total+' canais · atualizada '+quando(l.atualizada)+(l.erro?' · <em class="tv-erro">'+esc(l.erro)+'</em>':'')+'</small></div>'+
+    el.dlgLista.innerHTML=st.listas.length?st.listas.map(l=>'<div class="tv-lista-linha" data-id="'+esc(l.id)+'"><div><b>'+esc(l.nome)+(l.contaId?' <span class="tv-selo">Na conta</span>':'')+'</b><small>'+l.total+' canais · atualizada '+quando(l.atualizada)+(l.erro?' · <em class="tv-erro">'+esc(l.erro)+'</em>':'')+'</small></div>'+
       '<button type="button" class="ghost-button focusable" data-tv="atualizar">Atualizar</button><button type="button" class="danger-button focusable" data-tv="remover">Remover</button></div>').join(''):'<p class="tv-dica">Nenhuma lista ainda.</p>';
   }
   async function adiciona(form,escolherArquivo){
     const nome=form.querySelector('[name=nome]').value,url=form.querySelector('[name=url]').value;
+    const guardarNaConta=st.conta&&form.querySelector('[name=conta]')?.checked!==false;
     const aviso=form.querySelector('.tv-form-aviso'),botoes=[...form.querySelectorAll('button')];
     aviso.textContent=escolherArquivo?'':'Baixando a lista…';aviso.classList.remove('tv-erro');botoes.forEach(b=>b.disabled=true);
     try{
-      const nova=await api.tvAdicionar(escolherArquivo?{nome,escolherArquivo:true}:{nome,url});
+      const nova=await api.tvAdicionar(escolherArquivo?{nome,escolherArquivo:true}:{nome,url,guardarNaConta});
       if(!nova){aviso.textContent='';return}
       form.reset();aviso.textContent=nova.total+' canais adicionados.';
       st.listaId=nova.id;await carregaListas();
@@ -249,10 +252,11 @@
     else if(acao==='tentar')toca(st.atual);
     else if(acao==='adicionar'||acao==='arquivo')adiciona(b.closest('form'),acao==='arquivo');
     else if(acao==='atualizar'){b.disabled=true;b.textContent='Atualizando…';api.tvAtualizar(id).catch(()=>{}).finally(carregaListas)}
+    else if(acao==='pagina')api.tvAbrirPagina?.();
     else if(acao==='remover'){
-      const nome=st.listas.find(l=>l.id===id)?.nome||'esta lista';
-      window.lumeDialogo.confirmar('Remover a lista '+nome+'?\nOs favoritos dela somem da TV do Lume.',{ok:'Remover',perigo:true})
-        .then(ok=>{if(ok)api.tvRemover(id).then(carregaListas)});
+      const l=st.listas.find(x=>x.id===id),nome=l?.nome||'esta lista';
+      window.lumeDialogo.confirmar('Remover a lista '+nome+'?\n'+(l?.contaId?'Ela sai da sua conta Lume, do Bartop e dos outros aparelhos da conta.':'Os favoritos dela somem da TV do Lume.'),{ok:'Remover',perigo:true})
+        .then(ok=>{if(ok)api.tvRemover(id).then(carregaListas).catch(e=>window.lumeDialogo.confirmar(erroTexto(e),{ok:'OK'}))});
     }
   });
   for(const f of document.querySelectorAll('.tv-form'))f.addEventListener('submit',e=>{e.preventDefault();adiciona(f,false)});

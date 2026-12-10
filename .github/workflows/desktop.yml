@@ -97,6 +97,7 @@ jobs:
           node test/test-torrent-buffer-318.js
           node test/test-tv-m3u-320.js
           node test/test-tv-listas-320.js
+          node test/test-tv-conta-321.js
           node test/test-link-lista-314.js
           node test/test-link-resolver-314.js
           node test/test-capas-pacote.js

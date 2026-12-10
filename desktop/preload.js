@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('desktop',{
   tvRemover:id=>ipcRenderer.invoke('tv-remover',id),
   tvCanais:id=>ipcRenderer.invoke('tv-canais',id),
   tvTelaCheia:on=>ipcRenderer.invoke('tv-tela-cheia',Boolean(on)),
+  tvAbrirPagina:()=>ipcRenderer.invoke('tv-abrir-pagina'),
   // Aparência (aparencia.js) e modo emulação (app/emulacao.js): solta da memória as imagens que ninguém mais usa
   tema:escolha=>ipcRenderer.invoke('tema',escolha),
   somMenu:som=>ipcRenderer.invoke('som-menu',som),

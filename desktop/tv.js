@@ -20,7 +20,8 @@ const COPIAR=['content-type','content-length','content-range','accept-ranges','c
 const ehHttp=u=>/^https?:\/\//i.test(String(u||''));
 const pareceHls=(url,tipo)=>/mpegurl/i.test(tipo||'')||/\.m3u8?(\?|$)/i.test(String(url||''));
 
-function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p,'utf8')}){
+// conta (opcional): {conectada(), listar(), adicionar({nome,url}), remover(id)} — listas guardadas na conta Lume (cloud/tv-listas.js).
+function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p,'utf8'),conta=null}){
   const dir=()=>pasta();
   const arquivoListas=()=>path.join(dir(),'listas.json');
   const arquivoM3u=id=>path.join(dir(),id+'.m3u');
@@ -30,6 +31,27 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
     try{const l=JSON.parse(await fsp.readFile(arquivoListas(),'utf8'));return Array.isArray(l)?l:[]}catch{return []}
   }
   async function grava(l){await fsp.mkdir(dir(),{recursive:true});await fsp.writeFile(arquivoListas(),JSON.stringify(l,null,1))}
+  const naConta=()=>Boolean(conta?.conectada());
+
+  // 3.2.1: traz as listas da conta Lume (cadastradas em outro aparelho ou na página /tv) e tira as que saíram de lá.
+  // Sem conta ou sem internet, fica o que já está no PC.
+  async function sincroniza(){
+    let todas=await listas();
+    if(!naConta())return todas;
+    let remotas;try{remotas=await conta.listar()}catch{return todas}
+    if(!Array.isArray(remotas))return todas;
+    const ids=new Set(remotas.map(r=>r.id));let mudou=false;
+    for(const l of todas.filter(l=>l.contaId&&!ids.has(l.contaId))){await fsp.rm(arquivoM3u(l.id),{force:true});lidas.delete(l.id);mudou=true}
+    todas=todas.filter(l=>!l.contaId||ids.has(l.contaId));
+    for(const r of remotas){
+      if(!ehHttp(r.url))continue;
+      const ja=todas.find(l=>l.contaId===r.id);
+      if(!ja){todas.push({id:'c'+r.id,nome:r.nome,url:r.url,contaId:r.id,atualizada:0,total:0,erro:''});mudou=true}
+      else if(ja.nome!==r.nome||ja.url!==r.url){if(ja.url!==r.url)ja.atualizada=0;ja.nome=r.nome;ja.url=r.url;mudou=true}
+    }
+    if(mudou)await grava(todas);
+    return todas;
+  }
 
   async function baixaTexto(url){
     const res=await fetch(url,{headers:{'User-Agent':UA_PADRAO}});
@@ -59,14 +81,20 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
     return lista;
   }
 
-  async function adiciona({nome,url,arquivo}){
+  async function adiciona({nome,url,arquivo,guardarNaConta}){
     url=String(url||'').trim();
     if(url&&!ehHttp(url))throw new Error('O endereço da lista precisa começar com http:// ou https://');
     if(!url&&!arquivo)throw new Error('Coloque o endereço da lista ou escolha um arquivo .m3u.');
     const todas=await listas();
-    const id=crypto.randomUUID().slice(0,8);
+    let id=crypto.randomUUID().slice(0,8);
     const lista={id,nome:String(nome||'').trim()||'Minha lista '+(todas.length+1),...(url?{url}:{arquivo}),atualizada:0,total:0,erro:''};
     const texto=await trazTexto(lista),dados=confere(texto);          // lista com erro nem entra
+    if(guardarNaConta&&url&&naConta()){                                // vai para a conta: aparece no Bartop e nos outros PCs
+      let r;try{r=await conta.adicionar({nome:lista.nome,url})}catch(error){throw new Error('A lista abriu, mas não deu para guardar na conta agora: '+String(error?.message||error))}
+      const remota=r?.lista;if(!remota?.id)throw new Error('A conta Lume não respondeu como esperado.');
+      const ja=todas.find(l=>l.contaId===remota.id);if(ja)return ja;
+      Object.assign(lista,{id:id='c'+remota.id,nome:remota.nome,contaId:remota.id});
+    }
     await fsp.mkdir(dir(),{recursive:true});await fsp.writeFile(arquivoM3u(id),texto);
     Object.assign(lista,{atualizada:agora(),total:dados.canais.length});
     lidas.set(id,{quando:lista.atualizada,dados});
@@ -75,6 +103,8 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
   }
 
   async function remove(id){
+    const lista=(await listas()).find(l=>l.id===id);
+    if(lista?.contaId&&naConta())await conta.remover(lista.contaId);   // some também dos outros aparelhos da conta
     await grava((await listas()).filter(l=>l.id!==id));lidas.delete(id);
     await fsp.rm(arquivoM3u(id),{force:true});
   }
@@ -119,13 +149,22 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
     return new Response(res.body,{status:res.status,headers:h});
   }
 
-  return {listas,adiciona,atualiza,remove,canais,responde};
+  return {listas,sincroniza,naConta,adiciona,atualiza,remove,canais,responde};
 }
 
-function registerTv({app,ipcMain,net,session,dialog,getWindow}){
-  const tv=createTv({pasta:()=>path.join(app.getPath('userData'),'tv'),fetch:(url,opts)=>net.fetch(url,opts)});
+// conta: o cloud-sync.js (call/connected/status). As listas da conta passam pelo servidor só como nome e endereço.
+function registerTv({app,ipcMain,net,session,dialog,shell,getWindow,cloud=()=>null}){
+  const conta={
+    conectada:()=>Boolean(cloud()?.connected()),
+    listar:async()=>(await cloud().call('GET','/tv/listas')).listas||[],
+    adicionar:dados=>cloud().call('POST','/tv/listas',{body:dados}),
+    remover:id=>cloud().call('POST','/tv/listas/remover',{body:{id}})
+  };
+  const pagina=()=>{const base=cloud()?.status?.().apiUrl;return base?base+'/tv':''};
+  const tv=createTv({pasta:()=>path.join(app.getPath('userData'),'tv'),fetch:(url,opts)=>net.fetch(url,opts),conta});
   session.defaultSession.protocol.handle(ESQUEMA,request=>tv.responde(request));
-  ipcMain.handle('tv-listas',()=>tv.listas());
+  ipcMain.handle('tv-listas',async()=>({listas:await tv.sincroniza(),conta:tv.naConta(),pagina:pagina()}));
+  ipcMain.handle('tv-abrir-pagina',()=>{const p=pagina();if(p)shell.openExternal(p);return Boolean(p)});
   ipcMain.handle('tv-adicionar',async(_e,dados)=>{
     dados={...(dados||{})};
     if(dados.escolherArquivo){
