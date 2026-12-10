@@ -2080,7 +2080,7 @@ static int emuThreadMain(void*) {
         if (__atomic_load_n(&spotVisivel, __ATOMIC_ACQUIRE)) {
             static char ultimo[96]; char k[96];
             snprintf(k, sizeof k, "%u %d %d %d %d %d %d %d", lume_spotify_novidade(), (int)spotCtl.px, (int)spotCtl.py, spotCtl.grande, spotCtl.teclado, spotCtl.kbPag, spotCtl.kbLin, spotCtl.kbCol);
-            if (strcmp(k, ultimo) || !spotEspera) {
+            if (strcmp(k, ultimo) || !spotEspera || lume_linux_foto_pedida()) {   // foto pedida (lume-botao): a tela parada também sai
                 snprintf(ultimo, sizeof ultimo, "%s", k);
                 SDL_LockMutex(presMtx);
                 if (cvReady < 0 && cvShown >= 0) __atomic_store_n(&cvReady, cvShown, __ATOMIC_RELEASE);   // o mesmo quadro de novo
