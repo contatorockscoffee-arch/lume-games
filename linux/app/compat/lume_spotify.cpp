@@ -67,8 +67,7 @@ extern "C" void lume_spotify_saida(const LumeSpotSaida* s, const LumeSpotCtl* c)
         case SPOT_TECLA: if (s->tecla) lume_web_tecla(s->tecla); break;
         case SPOT_AMPLIAR: {   // a página muda de tamanho (o Spotify se arruma sozinho, como numa janela maior)
             grande = c->grande; int pw, ph; lume_spot_pagina(grande, &pw, &ph); lume_web_tamanho(pw, ph);
-            printf("[spotify] %s (%dx%d)
-", grande ? "ampliado" : "painel lateral", pw, ph); break;
+            printf("[spotify] %s (%dx%d)\n", grande ? "ampliado" : "painel lateral", pw, ph); break;
         }
     }
     pthread_mutex_unlock(&mtx);
