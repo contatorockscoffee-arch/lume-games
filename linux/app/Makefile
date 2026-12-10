@@ -35,7 +35,7 @@ COMPAT   := $(CURDIR)/compat/orbis_linux.cpp $(CURDIR)/compat/stb_image_impl.cpp
 OBJS := $(patsubst $(PS4)/%.c,$(OUT)/obj/%.o,$(APP_C)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(APP_CXX)) \
         $(patsubst $(PS4)/%.cpp,$(OUT)/obj/%.o,$(TORRENT)) \
-        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o
+        $(OUT)/obj/compat/orbis_linux.o $(OUT)/obj/compat/stb_image_impl.o $(OUT)/obj/compat/lume_remoto.o $(OUT)/obj/compat/lume_wifi.o $(OUT)/obj/compat/lume_modo.o $(OUT)/obj/compat/lume_controles.o $(OUT)/obj/compat/lume_spotify.o $(OUT)/obj/compat/lume_tv_app.o $(OUT)/obj/compat/lume_web.o
 
 all: $(OUT)/lume $(OUT)/lume-medir $(OUT)/lume-trocar $(OUT)/lume-tv-controle
 
@@ -114,5 +114,10 @@ $(OUT)/obj/compat/lume_spotify.o: $(CURDIR)/compat/lume_spotify.cpp $(CURDIR)/co
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(OUT)/obj/compat/lume_tv_app.o: $(CURDIR)/compat/lume_tv_app.cpp $(CURDIR)/compat/lume_tv_app.h $(SRC)/lume_core.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# Chrome fora da tela controlado pelo DevTools (Spotify Web no painel lateral); teste em linux/tests/web
+$(OUT)/obj/compat/lume_web.o: $(CURDIR)/compat/lume_web.cpp $(CURDIR)/compat/lume_web.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
