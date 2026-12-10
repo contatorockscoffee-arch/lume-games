@@ -90,6 +90,10 @@
 .tv-form{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:8px;text-align:left}
 .tv-form input{width:100%}
 .tv-form .dialog-button-row{justify-content:flex-start;flex-wrap:wrap}
+.tv-check{display:flex;align-items:center;gap:10px;color:var(--texto)}
+.tv-check input{width:20px;height:20px;accent-color:var(--brasa)}
+.tv-web{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:6px 0 0;color:var(--apoio);text-align:left}
+.tv-selo{margin-left:6px;padding:1px 8px;border-radius:var(--r-pilula);background:var(--chapa2);color:var(--luz-texto);font-size:12px;font-weight:500;vertical-align:middle}
 .tv-form-aviso{min-height:1.45em;margin:0;color:var(--apoio)}
 .tv-listas-linhas{display:flex;flex-direction:column}
 .tv-lista-linha{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--linha)}

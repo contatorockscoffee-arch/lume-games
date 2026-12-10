@@ -211,9 +211,11 @@
       <form class="tv-form" id="tvFormVazio" autocomplete="off">
           <label class="compact-field"><span>Nome (opcional)</span><input name="nome" type="text" class="focusable" placeholder="Ex.: TV de casa" maxlength="60"></label>
           <label class="compact-field"><span>Endereço da lista (M3U)</span><input name="url" type="url" class="focusable" placeholder="http://… ou https://…" spellcheck="false"></label>
+          <label class="tv-check" hidden><input type="checkbox" name="conta" class="focusable" checked> Guardar na minha conta Lume (aparece também no Bartop)</label>
           <div class="dialog-button-row"><button type="submit" class="primary-button focusable">Adicionar lista</button><button type="button" class="ghost-button focusable" data-tv="arquivo">Escolher arquivo .m3u</button></div>
           <p class="tv-form-aviso" role="status"></p>
         </form>
+        <p class="tv-web" hidden>Também dá para colocar a lista pelo navegador, entrando na sua conta Lume. <button type="button" class="ghost-button focusable" data-tv="pagina">Abrir a página das listas</button></p>
     </div>
     <div id="tvGrade" class="tv-grade" hidden>
       <nav id="tvGrupos" class="tv-grupos" aria-label="Grupos"></nav>
@@ -532,9 +534,11 @@
       <form class="tv-form" id="tvFormDlg" autocomplete="off">
           <label class="compact-field"><span>Nome (opcional)</span><input name="nome" type="text" class="focusable" placeholder="Ex.: TV de casa" maxlength="60"></label>
           <label class="compact-field"><span>Endereço da lista (M3U)</span><input name="url" type="url" class="focusable" placeholder="http://… ou https://…" spellcheck="false"></label>
+          <label class="tv-check" hidden><input type="checkbox" name="conta" class="focusable" checked> Guardar na minha conta Lume (aparece também no Bartop)</label>
           <div class="dialog-button-row"><button type="submit" class="primary-button focusable">Adicionar lista</button><button type="button" class="ghost-button focusable" data-tv="arquivo">Escolher arquivo .m3u</button></div>
           <p class="tv-form-aviso" role="status"></p>
         </form>
+        <p class="tv-web" hidden>Também dá para colocar a lista pelo navegador, entrando na sua conta Lume. <button type="button" class="ghost-button focusable" data-tv="pagina">Abrir a página das listas</button></p>
     </div>
   </dialog>
   <dialog id="filtrosDialog" class="dialog gaveta" aria-labelledby="filtrosTitulo">

@@ -202,7 +202,7 @@ app.whenReady().then(()=>{
   const pack=packRef=createCapasPacote({app,ipcMain,appRoot:__dirname,ownerEnabled:owner.enabled,ownerLookup:owner.lookupUrl});
   const capas=createCapasGuardadas({pasta:()=>path.join(app.getPath('userData'),'cache','capas'),nativeImage,pacote:pack.lookup,falhas,daConta:caminho=>contaRef?contaRef.capa(caminho):null,geral:()=>cloud?._internals.apiUrl()||''});
   session.defaultSession.protocol.handle(ESQUEMA_CAPA,capas.responde);
-  registerTv({app,ipcMain,net,session,dialog,getWindow:()=>mainWindow});   // 3.2.0: aba TV (listas M3U)
+  registerTv({app,ipcMain,net,session,dialog,shell,getWindow:()=>mainWindow,cloud:()=>cloudRef});   // 3.2.0: aba TV (listas M3U); 3.2.1: listas da conta
   // Saves na nuvem (conta Lume): sincroniza ao abrir o app, ao fechar um jogo e no botão "Sincronizar agora".
   let cloud=null;
   const retro=createRetro({app,ipcMain,BrowserWindow,shell,dialog,session,net,getWindow:()=>mainWindow,
