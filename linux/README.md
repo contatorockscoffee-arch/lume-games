@@ -163,6 +163,30 @@ lume-instalar-ssd /dev/sda --apagar-tudo
 Ele recusa o disco de onde o sistema está rodando, particiona o SSD (uma partição ext4), copia o sistema com os dados de `/data`, instala o GRUB
 e dá ao SSD uma assinatura própria. Depois: desligar, tirar o pendrive e ligar.
 
+## Modo TV (Spotify, streaming e espelhamento)
+
+Aba **TV** no menu e a opção **Ajustes > Modo TV > Spotify no Bartop**. Tudo fica parado até ser usado: desligado não gasta memória.
+
+- **Spotify em segundo plano:** com a opção ligada, o `spotifyd` sobe no boot (`/usr/bin/lume-spotify`, `S60lume-tv`) e aparece como
+  "Lume Bartop" no app do Spotify do celular (Spotify Connect, sem senha guardada). O som sai misturado ao do jogo (dmix no `lume-audio`,
+  só com o Spotify ligado). Durante o jogo, **L1 + L2 + R1 + R2 + X + Bola juntos** abrem e fecham um painel no pé da tela: música atual,
+  X tocar/pausar, esquerda/direita anterior/próxima, cima/baixo volume, Bola fecha. O jogo não pausa; o controle que abriu o painel
+  fica com o painel até ele fechar. O controle local usa MPRIS no D-Bus (`lume_spotify.cpp` e `lume-spotify`), nunca a Web API.
+- **Netflix, Disney+, Prime Video, Max, YouTube:** o Lume fecha, o `lume-tv` abre o Chrome em quiosque (cage, usuário `tv` sem root,
+  perfil em `/data/lume-tv`) e o Lume volta quando o navegador fecha. O Chrome não vai na imagem: o cartão **Navegador** baixa o
+  pacote oficial do Google no aparelho (`lume-tv navegador instalar`). As senhas a pessoa digita no próprio serviço.
+  O controle vira mouse (analógico esquerdo, R2 acelera, X clica; mapa em `linux/tools/lume_tv_mapa.h`); **PS** ou **Select + Start** fecha.
+- **iPhone:** AirPlay pelo UxPlay (o avahi só sobe nessa hora). **Android:** scrcpy pelo cabo USB (depuração USB ligada); "Android sem
+  fio" usa o adb pela rede depois de uma primeira vez pelo cabo.
+- **Miracast:** não entra. O iPhone não tem, e no Linux o receptor depende de Wi-Fi Direct, que a placa e os programas livres não
+  fazem de forma confiável.
+- **Testes** (dados inventados, no `linux-app.yml`): combinação e thread do painel (`linux/tests/spotify`), scripts com dbus-send e
+  spotifyd de mentira, mapa do controle (`linux/tests/tv`) e o Lume de verdade abrindo e fechando o painel com o jogo a ~60 quadros/s
+  (`linux/tests/app/roteiro.sh`, que também anota processador e memória com o painel fechado e aberto).
+- **Sem teste no aparelho:** som misturado de verdade (atraso do dmix), spotifyd conectando ao celular, Chrome na GT 440 com nouveau
+  (o vídeo deve ser decodificado pelo processador; Netflix e Disney+ podem limitar a qualidade no Linux), cage e o usuário `tv`,
+  UxPlay disputando a tela, scrcpy e adb com celulares reais, e o controle virando mouse.
+
 ## Atualizar o Bartop
 
 O Lume procura a versão nova ao abrir e a cada 6 horas (`/release/bartop` no servidor), baixa, confere a assinatura e pergunta

@@ -1,0 +1,207 @@
+#!/bin/sh
+# Modo TV do Bartop: streaming no navegador (Netflix, Disney+, Prime Video, Max, YouTube) e espelhamento do celular
+# (iPhone por AirPlay, Android pelo scrcpy). Tudo roda SÓ enquanto está aberto: o Lume fecha, este script abre o
+# programa em tela cheia e, quando ele termina (ou a pessoa aperta PS, ou Select + Start juntos), o S95lume abre o
+# Lume de novo. Desligado, nada fica na memória.
+#
+#   lume-tv abrir netflix|disney|prime|max|youtube   navegador em quiosque, controlado pelo controle
+#   lume-tv espelhar iphone | android | android-sem-fio
+#   lume-tv navegador instalar | estado | remover    o Google Chrome é baixado no aparelho (não vai na imagem)
+#   lume-tv servico NOME                             endereço e jeito de controlar de cada serviço (testes)
+#
+# As senhas dos serviços a pessoa digita no próprio site (com um teclado USB ou pelo controle); ficam só no perfil
+# do navegador em /data/lume-tv/perfil, nunca no repositório nem no log.
+# Para os testes: LUME_TV_DIR, LUME_TV_CONTROLE (o programa que lê o controle), LUME_TTY (onde aparecem os avisos).
+
+DIR=${LUME_TV_DIR:-/data/lume-tv}
+CONTROLE=${LUME_TV_CONTROLE:-/app0/lume-tv-controle}
+TTY=${LUME_TTY:-/dev/tty1}
+CHROME_DIR=$DIR/chrome
+CHROME=$CHROME_DIR/opt/google/chrome/chrome
+CHROME_URL=https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+LOG=$DIR/lume-tv.log
+USUARIO=tv
+
+aviso() { # texto grande na tela enquanto o programa não desenha (a tela 1 é a do Lume)
+    printf '\033[2J\033[H\n\n' > "$TTY" 2>/dev/null
+    for l in "$@"; do printf '   %s\n\n' "$l" > "$TTY" 2>/dev/null; done
+    return 0
+}
+log() { mkdir -p "$DIR"; echo "$(date '+%d/%m %H:%M:%S') $*" >> "$LOG"; }
+
+# Endereço e modo do controle: "mouse" (o analógico move o ponteiro) ou "tv" (setas e Enter, para sites de TV).
+# O YouTube tem a versão para TV (youtube.com/tv), feita para ser usada só com setas: o navegador se apresenta como TV.
+servico() {
+    case "$1" in
+        netflix) echo "mouse https://www.netflix.com/browse" ;;
+        disney)  echo "mouse https://www.disneyplus.com/" ;;
+        prime)   echo "mouse https://www.primevideo.com/" ;;
+        max)     echo "mouse https://play.max.com/" ;;
+        youtube) echo "tv https://www.youtube.com/tv" ;;
+        *)       return 1 ;;
+    esac
+}
+UA_TV='Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36'
+
+# Roda o programa ($2...) e o leitor do controle no modo $1. Quem terminar primeiro encerra o outro.
+com_saida() {
+    modo=$1; shift
+    "$@" >> "$LOG" 2>&1 &
+    P=$!
+    "$CONTROLE" --modo "$modo" >> "$LOG" 2>&1 &
+    C=$!
+    while kill -0 "$P" 2>/dev/null && kill -0 "$C" 2>/dev/null; do sleep 0.3; done
+    kill "$P" "$C" 2>/dev/null
+    i=0; while kill -0 "$P" 2>/dev/null && [ $i -lt 10 ]; do sleep 0.3; i=$((i + 1)); done
+    kill -9 "$P" 2>/dev/null
+    wait 2>/dev/null
+    return 0
+}
+
+# ---------------------------------------------------------------- navegador (Google Chrome, baixado no aparelho)
+navegador_estado() {
+    if [ -x "$CHROME" ]; then echo "instalado $(cat "$CHROME_DIR/versao" 2>/dev/null)"
+    elif [ -e "$DIR/instalando" ]; then echo "instalando $(cat "$DIR/instalar.txt" 2>/dev/null || echo 0)"
+    else echo nao-instalado; fi
+}
+navegador_instalar() {
+    mkdir -p "$DIR"; : > "$DIR/instalando"; echo 0 > "$DIR/instalar.txt"
+    trap 'rm -f "$DIR/instalando"' EXIT
+    log "baixando o Google Chrome"
+    total=$(curl -sIL --max-time 30 "$CHROME_URL" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+    curl -fsL --retry 3 --max-time 3600 -C - -o "$DIR/chrome.deb.part" "$CHROME_URL" &
+    c=$!
+    while kill -0 "$c" 2>/dev/null; do
+        s=$(stat -c %s "$DIR/chrome.deb.part" 2>/dev/null || echo 0)
+        [ "$total" -gt 0 ] && echo $((s * 95 / total)) > "$DIR/instalar.txt"
+        sleep 1
+    done
+    wait "$c" || { log "download falhou"; echo "erro O download do navegador falhou. Confira a internet e tente de novo."; return 1; }
+    # é mesmo o pacote do Google Chrome?
+    bsdtar -xOf "$DIR/chrome.deb.part" 'control.tar.*' 2>/dev/null | bsdtar -xOf - ./control 2> /dev/null > "$DIR/controle.txt"
+    grep -q '^Package: google-chrome-stable$' "$DIR/controle.txt" || { rm -f "$DIR/chrome.deb.part"; log "o arquivo baixado não é o Google Chrome"; echo "erro O arquivo baixado não é o navegador."; return 1; }
+    rm -rf "$CHROME_DIR.novo"; mkdir -p "$CHROME_DIR.novo"
+    bsdtar -xOf "$DIR/chrome.deb.part" 'data.tar.*' | bsdtar -xf - -C "$CHROME_DIR.novo" ./opt/google/chrome || { log "não deu para abrir o pacote"; echo "erro Sem espaço para instalar o navegador?"; return 1; }
+    [ -x "$CHROME_DIR.novo/opt/google/chrome/chrome" ] || { echo "erro O pacote veio sem o navegador."; return 1; }
+    sed -n 's/^Version: //p' "$DIR/controle.txt" > "$CHROME_DIR.novo/versao"
+    # Widevine (a proteção que a Netflix e os outros exigem) vem dentro do Chrome
+    ls "$CHROME_DIR.novo"/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so > /dev/null 2>&1 || log "aviso: o Chrome veio sem o Widevine"
+    chown root:root "$CHROME_DIR.novo/opt/google/chrome/chrome-sandbox" 2>/dev/null && chmod 4755 "$CHROME_DIR.novo/opt/google/chrome/chrome-sandbox" 2>/dev/null
+    rm -rf "$CHROME_DIR.velho"; [ -d "$CHROME_DIR" ] && mv "$CHROME_DIR" "$CHROME_DIR.velho"
+    mv "$CHROME_DIR.novo" "$CHROME_DIR" && rm -rf "$CHROME_DIR.velho" "$DIR/chrome.deb.part" "$DIR/controle.txt"
+    echo 100 > "$DIR/instalar.txt"; log "Chrome $(cat "$CHROME_DIR/versao") instalado"
+    echo ok
+}
+
+prepara_usuario() { # o navegador não roda como root: usuário "tv" (criado na imagem), dono do perfil
+    mkdir -p "$DIR/perfil" "$DIR/casa" /run/lume-tv
+    chown -R "$USUARIO" "$DIR/perfil" "$DIR/casa" 2>/dev/null
+    chmod 0777 /run/lume-tv    # o cage (root) cria a conexão da tela aqui e o navegador (tv) entra nela
+}
+navegador_abrir() {
+    s=$(servico "$1") || { echo "serviço desconhecido: $1" >&2; return 2; }
+    modo=${s%% *}; url=${s#* }
+    [ -x "$CHROME" ] || { log "navegador não instalado"; aviso "O navegador ainda não está instalado." "No Lume: aba TV, Instalar o navegador."; sleep 4; return 1; }
+    prepara_usuario
+    aviso "Abrindo $1..." "Para voltar ao Lume: aperte PS (ou Select + Start juntos)."
+    ua=""; [ "$modo" = tv ] && ua="--user-agent=$UA_TV"
+    # sem os namespaces do kernel o sandbox do Chrome não sobe: aí ele roda sem (só abre os sites dos cards)
+    sb=""; [ -e /proc/self/ns/user ] || sb="--no-sandbox"
+    cat > /run/lume-tv/navegador.sh <<EOF
+#!/bin/sh
+export HOME=$DIR/casa XDG_RUNTIME_DIR=/run/lume-tv WAYLAND_DISPLAY=\$WAYLAND_DISPLAY
+exec "$CHROME" --kiosk --ozone-platform=wayland --user-data-dir=$DIR/perfil --no-first-run --no-default-browser-check \
+  --noerrdialogs --disable-infobars --disable-translate --disable-session-crashed-bubble --hide-crash-restore-bubble \
+  --password-store=basic --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \
+  $sb ${ua:+"$ua"} "$url"
+EOF
+    chmod 0755 /run/lume-tv/navegador.sh
+    log "abrindo $1 ($modo)"
+    umask 000
+    com_saida "$modo" env XDG_RUNTIME_DIR=/run/lume-tv WLR_LIBINPUT_NO_DEVICES=1 \
+        cage -d -- su -s /bin/sh "$USUARIO" -c "WAYLAND_DISPLAY=\$WAYLAND_DISPLAY /run/lume-tv/navegador.sh"
+    umask 022
+    killall -q chrome 2>/dev/null
+    log "fechou $1"
+}
+
+# ---------------------------------------------------------------- espelhamento
+iphone() {
+    aviso "Espelhar o iPhone" \
+          "No iPhone: abra a Central de Controle, toque em Espelhar Tela e escolha Lume Bartop." \
+          "O iPhone precisa estar na mesma rede Wi-Fi do Bartop." \
+          "Para voltar ao Lume: aperte PS (ou Select + Start juntos)."
+    # o avahi anuncia o Bartop na rede só enquanto o espelhamento está aberto
+    avahi-daemon -D >> "$LOG" 2>&1
+    log "AirPlay aberto"
+    # vídeo em H.264 decodificado pelo processador (a GT 440 não ajuda com o nouveau), direto na tela (kmssink)
+    com_saida sair uxplay -n "Lume Bartop" -nh -s 1280x720 -fps 30 -avdec -vs "kmssink force-modesetting=true" -as alsasink
+    avahi-daemon -k >> "$LOG" 2>&1
+    log "AirPlay fechado"
+}
+espera_android() { # $1 = segundos. 0 = celular pronto, 1 = ninguém, 2 = celular pediu autorização
+    i=0
+    while [ "$i" -lt "$1" ]; do
+        e=$(adb devices 2>/dev/null | sed -n '2,$p' | awk 'NF >= 2 { print $2; exit }')
+        [ "$e" = device ] && return 0
+        [ "$e" = unauthorized ] && aviso "No celular, toque em Permitir (depuração USB)." "Para voltar ao Lume: aperte PS (ou Select + Start juntos)."
+        sleep 1; i=$((i + 1))
+        "$CONTROLE" --modo sair --uma-vez 2>/dev/null && return 1   # a pessoa desistiu
+    done
+    return 1
+}
+espelha_android() {
+    log "Android: espelhando"
+    # tela até 1024 de largura a 30 quadros: o processador decodifica sem atrapalhar o som
+    com_saida sair env SDL_VIDEODRIVER=kmsdrm scrcpy --fullscreen --max-size=1024 --max-fps=30 --video-bit-rate=4M --no-control "$@"
+    log "Android: fechou"
+}
+android() {
+    aviso "Espelhar o Android pelo cabo" \
+          "1. No celular: Configurações > Sobre o telefone > toque 7 vezes em Número da versão." \
+          "2. Em Opções do desenvolvedor, ligue a Depuração USB." \
+          "3. Ligue o cabo USB no Bartop e toque em Permitir no celular." \
+          "Para voltar ao Lume: aperte PS (ou Select + Start juntos)."
+    adb start-server >> "$LOG" 2>&1
+    if espera_android 120; then
+        # deixa o sem fio pronto para a próxima vez: guarda o endereço do celular na rede de casa
+        ip=$(adb shell ip route 2>/dev/null | awk '/wlan/ && /src/ { for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1); exit }')
+        [ -n "$ip" ] && echo "$ip" > "$DIR/android-ip"
+        espelha_android
+    fi
+    adb kill-server >> "$LOG" 2>&1
+}
+android_sem_fio() {
+    mkdir -p "$DIR"; adb start-server >> "$LOG" 2>&1
+    ip=$(cat "$DIR/android-ip" 2>/dev/null)
+    if [ -n "$ip" ] && adb connect "$ip:5555" 2>&1 | grep -q 'connected to'; then
+        espelha_android -s "$ip:5555"
+    else
+        # Sem pareamento ainda: uma vez pelo cabo, o celular passa a aceitar a conexão pela rede (até ele reiniciar)
+        aviso "Espelhar o Android sem fio" \
+              "Na primeira vez (e sempre que o celular reiniciar) ligue o cabo USB por alguns segundos," \
+              "com a Depuração USB ligada. Depois pode tirar o cabo: o Bartop conecta pelo Wi-Fi." \
+              "Para voltar ao Lume: aperte PS (ou Select + Start juntos)."
+        if espera_android 120; then
+            ip=$(adb shell ip route 2>/dev/null | awk '/wlan/ && /src/ { for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1); exit }')
+            if [ -n "$ip" ]; then
+                echo "$ip" > "$DIR/android-ip"
+                adb tcpip 5555 >> "$LOG" 2>&1; sleep 3
+                aviso "Pronto: pode tirar o cabo." "Conectando pelo Wi-Fi em $ip..."
+                sleep 3
+                adb connect "$ip:5555" 2>&1 | grep -q 'connected to' && espelha_android -s "$ip:5555"
+            else
+                aviso "O celular não está no Wi-Fi." "Conecte o celular na mesma rede do Bartop e tente de novo."; sleep 5
+            fi
+        fi
+    fi
+    adb kill-server >> "$LOG" 2>&1
+}
+
+case "${1:-}" in
+    abrir)     navegador_abrir "${2:-}" ;;
+    espelhar)  case "${2:-}" in iphone) iphone ;; android) android ;; android-sem-fio) android_sem_fio ;; *) echo "uso: lume-tv espelhar iphone | android | android-sem-fio" >&2; exit 2 ;; esac ;;
+    navegador) case "${2:-estado}" in instalar) navegador_instalar ;; estado) navegador_estado ;; remover) rm -rf "$CHROME_DIR" "$DIR/perfil"; echo ok ;; *) exit 2 ;; esac ;;
+    servico)   servico "${2:-}" ;;
+    *)         echo "uso: lume-tv abrir SERVIÇO | espelhar iphone|android|android-sem-fio | navegador instalar|estado|remover" >&2; exit 2 ;;
+esac

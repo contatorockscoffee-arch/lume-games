@@ -1,0 +1,4 @@
+# Locally computed
+sha256  e1dc21f806b205739e508bd567698657a47ca17eecb0f91d9320af5e74b8418a  spotifyd-0.4.2.tar.gz
+sha256  1f5e668eea881056eac430370ed75ba1b645f4f0cc1ec9f41d963e88ca137eaa  spotifyd-0.4.2-cargo2.tar.gz
+sha256  589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2  LICENSE

@@ -1,0 +1,39 @@
+#!/bin/sh
+# dbus-send de mentira para o teste do lume-spotify: responde como o spotifyd tocando uma música inventada.
+# Anota cada chamada em $DBUS_REGISTRO. Sem SPOTIFYD_NO_BARRAMENTO, ninguém está conectado.
+echo "$*" >> "${DBUS_REGISTRO:-/dev/null}"
+case "$*" in
+    *ListNames*)
+        echo 'method return time=1.0 sender=org.freedesktop.DBus -> destination=:1.9 serial=3 reply_serial=2'
+        echo '   array ['
+        echo '      string "org.freedesktop.DBus"'
+        echo '      string "org.bluez"'
+        [ -n "${SPOTIFYD_NO_BARRAMENTO:-}" ] && echo '      string "org.mpris.MediaPlayer2.spotifyd.instance4242"'
+        echo '   ]' ;;
+    *PlaybackStatus*) echo '   variant       string "Playing"' ;;
+    *string:Volume*Set*|*Set*string:Volume*) : ;;
+    *Properties.Set*) : ;;
+    *string:Volume*) echo '   variant       double 0.6' ;;
+    *Metadata*)
+        cat <<'M'
+method return time=1.0 sender=:1.42 -> destination=:1.9 serial=7 reply_serial=2
+   variant       array [
+         dict entry(
+            string "mpris:trackid"
+            variant                object path "/org/spotify/track/0000"
+         )
+         dict entry(
+            string "xesam:title"
+            variant                string "Música Teste (ao vivo)"
+         )
+         dict entry(
+            string "xesam:artist"
+            variant                array [
+                  string "Artista Inventado"
+               ]
+         )
+      ]
+M
+        ;;
+esac
+exit 0

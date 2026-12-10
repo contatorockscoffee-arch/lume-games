@@ -1,0 +1,13 @@
+config BR2_PACKAGE_SCRCPY
+	bool "scrcpy"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_FFMPEG
+	select BR2_PACKAGE_LIBUSB
+	select BR2_PACKAGE_SDL2
+	help
+	  Espelha e controla um celular Android (USB ou rede). Instala
+	  tambem o scrcpy-server oficial da mesma versao, que o scrcpy
+	  envia para o celular (/usr/share/scrcpy/scrcpy-server).
+
+	  https://github.com/Genymobile/scrcpy

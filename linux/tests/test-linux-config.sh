@@ -115,8 +115,8 @@ grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a li
 awk '/^#if defined\(LUME_LINUX\)/,/^#else/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
 grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
     && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
-grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
+grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, TV, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
 
 # --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
 if command -v cc >/dev/null 2>&1; then
@@ -274,6 +274,10 @@ done
 
 # --- o fragmento do kernel traz o que a tela e os controles precisam ---
 for s in CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_HID_SONY=m CONFIG_HID_PLAYSTATION=m CONFIG_LEDS_CLASS_MULTICOLOR=y CONFIG_BT_HCIBTUSB=m CONFIG_SATA_AHCI=y CONFIG_DRM_NOUVEAU=m CONFIG_SND_HDA_CODEC_REALTEK=m CONFIG_SND_HDA_CODEC_HDMI=m CONFIG_SND_DYNAMIC_MINORS=y; do
+    grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
+done
+# O /dev/uinput do Modo TV: o UINPUT fica dentro de INPUT_MISC; sem ele o kernel descarta o UINPUT em silêncio.
+for s in CONFIG_INPUT_MISC=y CONFIG_INPUT_UINPUT=y; do
     grep -qxF "$s" "$LX/linux.fragment" && ok "kernel: $s" || falha "linux.fragment sem $s"
 done
 
@@ -637,6 +641,22 @@ if command -v xz >/dev/null 2>&1; then
 else
     echo "aviso: sem xz, teste da atualização pulado"
 fi
+
+# --- Modo TV: painel do Spotify (6 botões, o jogo segue), lume-spotify, som misturado, lume-tv e o controle no navegador ---
+if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
+    mkdir -p "$T/spotify"
+    c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -I "$REPO/linux/app/compat" -o "$T/spotify/painel" \
+        "$REPO/linux/tests/spotify/teste-painel.cpp" "$REPO/linux/app/compat/lume_spotify.cpp" -lpthread || falha "teste do painel do Spotify não compilou"
+    if ASAN_OPTIONS=detect_leaks=0 "$T/spotify/painel" "$T/spotify" > "$T/spotify.txt" 2>&1; then ok "painel do Spotify: 6 botões abrem e fecham, o controle volta ao jogo, a thread dorme fechada"
+    else falha "painel do Spotify:"; grep -v '^ok' "$T/spotify.txt"; fi
+    if sh "$REPO/linux/tests/spotify/teste-scripts.sh" > "$T/spotify-scripts.txt" 2>&1; then ok "lume-spotify (MPRIS), som misturado só com o Spotify ligado, lume-tv e S95lume"
+    else falha "scripts do Modo TV:"; grep -v '^ok' "$T/spotify-scripts.txt"; fi
+    cc -Wall -I "$REPO/linux/tools" -o "$T/mapa" "$REPO/linux/tests/tv/teste-mapa.c" || falha "teste do controle do Modo TV não compilou"
+    if "$T/mapa" > "$T/mapa.txt" 2>&1; then ok "Modo TV: o controle vira mouse e teclado; PS ou Select + Start voltam ao Lume"
+    else falha "controle do Modo TV:"; grep -v '^ok' "$T/mapa.txt"; fi
+fi
+grep -q 'compat/lume_spotify.o' "$REPO/linux/app/Makefile" && grep -q 'lume-tv-controle' "$REPO/linux/app/Makefile" && grep -q 'spotPasso()' "$REPO/ps4/SDL2/lume_retro.cpp" \
+    && ok "painel do Spotify e controle do Modo TV entram no Lume" || falha "Modo TV fora do Lume"
 
 echo
 if [ "$FALHAS" -eq 0 ]; then echo "TODOS OS TESTES PASSARAM"; else echo "$FALHAS FALHA(S)"; exit 1; fi

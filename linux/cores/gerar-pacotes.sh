@@ -74,3 +74,12 @@ CFG
     } > "$dir/$pkg.mk"
     echo "source \"\$BR2_EXTERNAL_LUME_PATH/package/$pkg/Config.in\"" >> "$EXT/Config.in"
 done
+
+# Pacotes escritos à mão que não são emuladores (Modo TV: spotifyd, uxplay, scrcpy, lume-adb...): toda pasta de
+# package/ com Config.in, fora o Lume e os emuladores, entra na lista (sem isto este script apagaria essas linhas)
+for d in "$EXT"/package/*/; do
+    n=$(basename "$d")
+    case "$n" in lume|lume-core-*) continue ;; esac
+    [ -f "$d/Config.in" ] && echo "source \"\$BR2_EXTERNAL_LUME_PATH/package/$n/Config.in\"" >> "$EXT/Config.in"
+done
+exit 0
