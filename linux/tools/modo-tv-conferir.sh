@@ -43,9 +43,11 @@ for p in kms videoparsersbad libav alsa app audioconvert audioresample playback 
          level audioparsers autodetect videofilter; do
     test -e "$t/usr/lib/gstreamer-1.0/libgst$p.so" || { echo "faltou o plugin do GStreamer: libgst$p.so"; fal=1; }
 done
-# o que o uxplay pede em tempo de execução (se o gst1-libav não tiver o decodificador, o uxplay sai logo)
-for e in avdec_h264 avdec_aac avdec_alac; do
-    strings "$t/usr/lib/gstreamer-1.0/libgstlibav.so" 2> /dev/null | grep -qx "$e" || { echo "gst1-libav sem o decodificador $e"; fal=1; }
+# o uxplay decodifica H.264 (video) e AAC/ALAC (som) pelo gst1-libav, que usa o libavcodec do ffmpeg: os tres decodificadores
+# tem que estar ligados na compilacao do ffmpeg (o nome avdec_* so aparece quando o plugin carrega, nao da para procurar no arquivo)
+cc=$(ls "$out"/build/ffmpeg-*/config_components.h 2> /dev/null | head -n 1)
+for e in H264 AAC ALAC; do
+    grep -q "^#define CONFIG_${e}_DECODER 1" "$cc" 2> /dev/null || { echo "ffmpeg sem o decodificador $e (gst1-libav nao teria o avdec)"; fal=1; }
 done
 # a regra do D-Bus tem que permitir ao root os dois nomes e o envio de mensagens a eles
 conf="$t/etc/dbus-1/system.d/spotifyd.conf"
@@ -54,7 +56,7 @@ for s in 'own_prefix="org.mpris.MediaPlayer2.spotifyd"' 'own_prefix="rs.spotifyd
 done
 # o scrcpy procura o servidor em /usr/share/scrcpy/scrcpy-server (prefixo /usr): o caminho está dentro do programa
 strings "$t/usr/bin/scrcpy" 2> /dev/null | grep -q '/usr' || echo "::warning::scrcpy sem o prefixo /usr (conferir onde ele procura o servidor)"
-[ "$fal" -eq 0 ] || { echo "Modo TV: faltam arquivos no sistema"; exit 1; }
+[ "$fal" -eq 0 ] && echo "ok: arquivos do Modo TV no sistema" || echo "Modo TV: faltam arquivos no sistema (a conferencia segue para listar tudo de uma vez)"
 echo "ok: Modo TV (spotifyd, uxplay, scrcpy, adb, cage, bsdtar, curl, plugins do GStreamer) está no sistema"
 
 # ---- 2. nada de AVX -----------------------------------------------------------------------------------------
@@ -63,7 +65,7 @@ bin_sem_strip() {   # $1 = padrão da pasta de compilação (a cópia SEM strip 
     ls $1 2> /dev/null | head -n 1
 }
 # uxplay e scrcpy: C puro, nenhum AVX é aceito
-for f in "$(bin_sem_strip "$out/build/uxplay-*/buildroot-build/uxplay")" "$(bin_sem_strip "$out/build/scrcpy-*/build/app/scrcpy")"; do
+for f in "$(bin_sem_strip "$out/build/uxplay-*/uxplay")" "$(bin_sem_strip "$out/build/scrcpy-*/build/app/scrcpy")"; do
     test -s "$f" || { echo "não achei o programa sem strip: $f"; fal=1; continue; }
     sh "$sa" "$f" || { echo "instruções AVX em $f"; fal=1; }
 done
@@ -80,8 +82,8 @@ for f in "$(bin_sem_strip "$out/build/spotifyd-*/target/x86_64-unknown-linux-gnu
     if [ -n "$outras" ]; then echo "AVX fora das rotinas que escolhem pela CPU em $f:"; printf '%s\n' "$outras" | head -n 30; fal=1; fi
     printf '%s\n' "$ruins" | grep -E "$LIB_CPUID" | head -n 5 | sed 's/^/  liberada (escolhida pela CPU): /'
 done
-[ "$fal" -eq 0 ] || { echo "Modo TV: AVX ou programa sem strip faltando"; exit 1; }
-echo "ok: spotifyd, uxplay, scrcpy e adb sem AVX (fora das rotinas escolhidas pela CPU)"
+[ "$fal" -eq 0 ] || echo "Modo TV: AVX ou programa sem strip faltando (a conferencia segue)"
+[ "$fal" -eq 0 ] && echo "ok: spotifyd, uxplay, scrcpy e adb sem AVX (fora das rotinas escolhidas pela CPU)"
 
 # ---- 3. as bibliotecas do Google Chrome ---------------------------------------------------------------------
 d=$(mktemp -d)
@@ -115,6 +117,7 @@ n=$(printf '%s\n' $fila | grep -c .)
 if [ -n "$faltam" ]; then
     echo "O Chrome oficial pede bibliotecas que o sistema não tem:"
     printf '  %s\n' $faltam
-    exit 1
+    fal=1
 fi
-echo "ok: as $n bibliotecas que o Chrome oficial pede estão no sistema"
+[ -n "$faltam" ] || echo "ok: as $n bibliotecas que o Chrome oficial pede estão no sistema"
+[ "$fal" -eq 0 ] || { echo "Modo TV: a conferencia achou problemas (veja as linhas acima)"; exit 1; }
