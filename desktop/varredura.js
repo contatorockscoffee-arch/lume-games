@@ -94,7 +94,7 @@ function criarLeitorMagnet({ createClient } = {}) {
   async function obter() {
     if (cliente) return cliente;
     if (createClient) cliente = await createClient();
-    else { const m = await import('webtorrent'); const WebTorrent = m.default || m.WebTorrent || m; cliente = new WebTorrent({ dht: true, tracker: true }); }
+    else { const m = await import('webtorrent'); const WebTorrent = m.default || m.WebTorrent || m; cliente = new WebTorrent({ ...require('./torrent-engine').OPCOES_WEBTORRENT }); }
     return cliente;
   }
   async function ler(magnet, { tempo = 60000 } = {}) {

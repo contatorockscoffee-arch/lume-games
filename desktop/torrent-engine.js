@@ -2,10 +2,21 @@ const path = require('node:path');
 const fs = require('node:fs').promises;
 const { volumesParaExtrair } = require('./app/compactados.js');
 
+// 3.1.8: com muitos torrents na fila, o uTP (utp-native) abria um socket UDP por conexão e o Windows
+// esgotava os buffers: "no buffer space available" estourava dentro de um timer e derrubava o processo
+// principal. Sem uTP o WebTorrent usa TCP (mesmos peers, sem um socket novo por tentativa), e cada
+// torrent abre no máximo 30 conexões (padrão 55). Vale para todo cliente WebTorrent do app.
+const OPCOES_WEBTORRENT = Object.freeze({ dht: true, tracker: true, utp: false, maxConns: 30 });
+// Rede sem recurso (buffer, sockets) é passageira: não pode derrubar o app inteiro.
+function erroDeRedePassageiro(error) {
+  const texto = String(error?.code || '') + ' ' + String(error?.message || error || '');
+  return /ENOBUFS|no buffer space|EMFILE|too many open files|EADDRINUSE|EADDRNOTAVAIL/i.test(texto);
+}
+
 // 2.9.7: extract = extrair ao terminar (7-Zip). Compactados: zip, 7z, rar, tar e volumes divididos.
 // A extração vai para "<nome> - Extraído" ao lado do download; os arquivos baixados ficam como estão.
 // createClient/extractArchive/openPath podem ser trocados no teste (test/test-compactados-297.js).
-function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractArchive, openPath, createClient }) {
+function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractArchive, openPath, createClient, loadWebTorrent }) {
   let client;
   const jobs = new Map();
   const defaultTrackers = [
@@ -26,9 +37,9 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
   async function getClient() {
     if (!client && createClient) client = await createClient();
     if (!client) {
-      const module = await import('webtorrent');
+      const module = loadWebTorrent ? await loadWebTorrent() : await import('webtorrent');
       const WebTorrent = module.default || module.WebTorrent || module;
-      client = new WebTorrent({dht:true,tracker:true});
+      client = new WebTorrent({ ...OPCOES_WEBTORRENT });
     }
     return client;
   }
@@ -87,4 +98,4 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
   ipcMain.handle('torrent-remove', async (_event, id) => { const job = jobs.get(String(id)); if (!job) return false; if(job.metadataTimer)clearTimeout(job.metadataTimer); jobs.delete(String(id)); await new Promise(resolve=>{try{job.torrent.destroy({destroyStore:false},resolve)}catch{resolve()}}); send({id:String(id),removed:true}); return true; });
 }
 
-module.exports = { registerTorrentEngine };
+module.exports = { registerTorrentEngine, OPCOES_WEBTORRENT, erroDeRedePassageiro };

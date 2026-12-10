@@ -94,6 +94,7 @@ jobs:
           node test/test-baixar-2913.js
           node test/test-link-renovado-314.js
           node test/test-queda-archive-317.js
+          node test/test-torrent-buffer-318.js
           node test/test-link-lista-314.js
           node test/test-link-resolver-314.js
           node test/test-capas-pacote.js
