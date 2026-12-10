@@ -3139,12 +3139,7 @@ static bool padInit() {
 // Spotify completo (linux/app/compat/lume_spotify.h): OPTIONS + SHARE abre e esconde o painel à direita também no menu.
 // Aberto, o controle vira ponteiro e teclado do Spotify e nada vai para a interface do Lume.
 static LumeSpotCtl spotMenu; static bool spotMenuIni = false, spotMenuSujo = false; static uint32_t spotMenuVer = 0;
-static void spotMenuDesenha() {   // (present) depois do menu e antes de ir para a tela: a foto do lume-botao também mostra o painel
-    uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v); spotMenuVer = v;
-    LumeSpotEstado e; lume_spotify_estado(&e);
-    lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
-    lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
-}
+static void spotMenuDesenha();   // mais abaixo (usa a tela, que vem depois)
 static bool spotMenuPasso(uint32_t b, const OrbisPadData& d) {
     if (!spotMenuIni) { lume_spot_ctl_init(&spotMenu); spotMenuIni = true; }
     LumeSpotSaida s;
@@ -3215,6 +3210,14 @@ static void presentRaw();
 static void marco(const char* etapa);   // abertura.txt (perto do main)
 #include "lume_apagar.h"      // 2.6.4: o que "Apagar do disco" pode apagar
 #include "lume_app_tela.h"   // quadro, medição, capas grandes, abertura, sons, favoritos e relógio
+#ifdef LUME_LINUX
+static void spotMenuDesenha() {   // (present) depois do menu e antes de ir para a tela: a foto do lume-botao também mostra o painel
+    uint32_t v = 0; const uint32_t* img = lume_spotify_imagem(spotMenu.grande, &v); spotMenuVer = v;
+    LumeSpotEstado e; lume_spotify_estado(&e);
+    lume_draw_spotify(img, e.aviso, (int)spotMenu.px, (int)spotMenu.py, spotMenu.grande, spotMenu.teclado, spotMenu.kbPag, spotMenu.kbLin, spotMenu.kbCol);
+    lume_telas_mudou(&telasSis, 0, 0, lume_screen_width(), FRAME_HEIGHT);   // o painel e o que ele cobriu
+}
+#endif
 static void entrega() {
 #ifdef LUME_LINUX
     SDL_Surface* ws = SDL_GetWindowSurface(window); SDL_UpdateWindowSurface(window);
