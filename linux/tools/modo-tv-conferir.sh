@@ -71,8 +71,8 @@ for f in "$(bin_sem_strip "$out/build/uxplay-*/uxplay")" "$(bin_sem_strip "$out/
 done
 # spotifyd (Rust) e adb (C++ com BoringSSL): o código próprio sai sem AVX (x86-64-v2), mas as rotinas de criptografia
 # (ring, aws-lc, BoringSSL) e as bibliotecas Rust com versões "avx2" trazem montagem com AVX que só roda se a CPU
-# declarar (cpuid). Essas ficam liberadas e são listadas; qualquer outra função com AVX derruba a montagem.
-LIB_CPUID='(avx|AVX|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
+# declarar (cpuid); o compiler_builtins do Rust traz fma_with_fma (libm) escolhido por cpuid. Essas ficam liberadas e são listadas; qualquer outra função com AVX derruba a montagem.
+LIB_CPUID='(avx|AVX|compiler_builtins|fma|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
 for f in "$(bin_sem_strip "$out/build/spotifyd-*/target/x86_64-unknown-linux-gnu/release/spotifyd")" \
          "$(find "$out"/build/lume-adb-*/buildroot-build -name adb -type f -perm -u+x 2> /dev/null | head -n 1)"; do
     test -s "$f" || { echo "não achei o programa sem strip: $f"; fal=1; continue; }
