@@ -11,6 +11,7 @@ out=${1:?pasta O do Buildroot}
 repo=${2:?pasta do repositorio}
 t="$out/target"
 fal=0
+erro=0
 
 # ---- 0. o Kconfig descarta em silêncio a chave com dependência faltando: confere o .config final ----------------
 cfg="$out/.config"
@@ -43,9 +44,14 @@ for p in kms videoparsersbad libav alsa app audioconvert audioresample playback 
          level audioparsers autodetect videofilter; do
     test -e "$t/usr/lib/gstreamer-1.0/libgst$p.so" || { echo "faltou o plugin do GStreamer: libgst$p.so"; fal=1; }
 done
-# o que o uxplay pede em tempo de execução (se o gst1-libav não tiver o decodificador, o uxplay sai logo)
-for e in avdec_h264 avdec_aac avdec_alac; do
-    strings "$t/usr/lib/gstreamer-1.0/libgstlibav.so" 2> /dev/null | grep -qx "$e" || { echo "gst1-libav sem o decodificador $e"; fal=1; }
+# o que o uxplay pede em tempo de execução (se faltar o decodificador, o uxplay sai logo). O gst1-libav cria os nomes
+# avdec_* na hora, a partir dos codecs do ffmpeg ("avdec_" + nome), então eles não aparecem escritos no .so:
+# confere o plugin, a libavcodec e os decodificadores ligados na configuração do ffmpeg compilado.
+test -e "$t/usr/lib/gstreamer-1.0/libgstlibav.so" || { echo "faltou o plugin do GStreamer: libgstlibav.so"; fal=1; }
+ls "$t"/usr/lib/libavcodec.so.* > /dev/null 2>&1 || { echo "faltou a libavcodec"; fal=1; }
+ffcfg=$(ls "$out"/build/ffmpeg-*/config_components.h "$out"/build/ffmpeg-*/config.h 2> /dev/null)
+for e in H264 AAC ALAC; do
+    [ -n "$ffcfg" ] && grep -qx "#define CONFIG_${e}_DECODER 1" $ffcfg || { echo "ffmpeg sem o decodificador ${e} (avdec_$(echo $e | tr A-Z a-z))"; fal=1; }
 done
 # a regra do D-Bus tem que permitir ao root os dois nomes e o envio de mensagens a eles
 conf="$t/etc/dbus-1/system.d/spotifyd.conf"
@@ -54,9 +60,12 @@ for s in 'own_prefix="org.mpris.MediaPlayer2.spotifyd"' 'own_prefix="rs.spotifyd
 done
 # o scrcpy procura o servidor em /usr/share/scrcpy/scrcpy-server (prefixo /usr): o caminho está dentro do programa
 strings "$t/usr/bin/scrcpy" 2> /dev/null | grep -q '/usr' || echo "::warning::scrcpy sem o prefixo /usr (conferir onde ele procura o servidor)"
-[ "$fal" -eq 0 ] || { echo "Modo TV: faltam arquivos no sistema"; exit 1; }
-echo "ok: Modo TV (spotifyd, uxplay, scrcpy, adb, cage, bsdtar, curl, plugins do GStreamer) está no sistema"
+# não para aqui: as partes 2 e 3 também rodam, para uma montagem mostrar todos os problemas de uma vez
+if [ "$fal" -eq 0 ]; then
+    echo "ok: Modo TV (spotifyd, uxplay, scrcpy, adb, cage, bsdtar, curl, plugins do GStreamer) está no sistema"
+else echo "Modo TV: faltam arquivos no sistema"; erro=1; fi
 
+fal=0
 # ---- 2. nada de AVX -----------------------------------------------------------------------------------------
 sa="$repo/linux/tools/sem-avx.sh"
 bin_sem_strip() {   # $1 = padrão da pasta de compilação (a cópia SEM strip tem o nome das funções)
@@ -80,8 +89,8 @@ for f in "$(bin_sem_strip "$out/build/spotifyd-*/target/x86_64-unknown-linux-gnu
     if [ -n "$outras" ]; then echo "AVX fora das rotinas que escolhem pela CPU em $f:"; printf '%s\n' "$outras" | head -n 30; fal=1; fi
     printf '%s\n' "$ruins" | grep -E "$LIB_CPUID" | head -n 5 | sed 's/^/  liberada (escolhida pela CPU): /'
 done
-[ "$fal" -eq 0 ] || { echo "Modo TV: AVX ou programa sem strip faltando"; exit 1; }
-echo "ok: spotifyd, uxplay, scrcpy e adb sem AVX (fora das rotinas escolhidas pela CPU)"
+[ "$fal" -eq 0 ] || { echo "Modo TV: AVX ou programa sem strip faltando"; erro=1; }
+[ "$fal" -eq 0 ] && echo "ok: spotifyd, uxplay, scrcpy e adb sem AVX (fora das rotinas escolhidas pela CPU)"
 
 # ---- 3. as bibliotecas do Google Chrome ---------------------------------------------------------------------
 d=$(mktemp -d)
@@ -118,3 +127,4 @@ if [ -n "$faltam" ]; then
     exit 1
 fi
 echo "ok: as $n bibliotecas que o Chrome oficial pede estão no sistema"
+[ "$erro" -eq 0 ] || exit 1
