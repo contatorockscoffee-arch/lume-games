@@ -66,6 +66,10 @@ if [ "$fal" -eq 0 ]; then
 else echo "Modo TV: faltam arquivos no sistema"; erro=1; fi
 
 fal=0
+# o adb usa o boringssl embutido (estático): se pedir libcrypto.so/libssl.so sem número, carrega a do OpenSSL e não abre
+if readelf -d "$t/usr/bin/adb" 2> /dev/null | grep -qE 'NEEDED.*\[lib(crypto|ssl)\.so\]'; then
+    echo "o adb pede libcrypto.so/libssl.so sem versão (boringssl compartilhado): no aparelho ele carrega o OpenSSL e não abre"; erro=1
+fi
 # ---- 2. nada de AVX -----------------------------------------------------------------------------------------
 sa="$repo/linux/tools/sem-avx.sh"
 bin_sem_strip() {   # $1 = padrão da pasta de compilação (a cópia SEM strip tem o nome das funções)

@@ -14,8 +14,12 @@ LUME_ADB_DEPENDENCIES = host-pkgconf host-protobuf protobuf libabseil-cpp fmt br
 # Sem mDNS (o adb com mDNS pede Rust + corrosion): "adb pair IP:PORTA" e "adb connect IP:PORTA" funcionam sem ele.
 # O tarball ja traz as dependencias embutidas (boringssl) com os remendos aplicados.
 # libusb embutido: o do Buildroot (1.0.27) nao tem as funcoes SuperSpeed+ que o adb 37 usa. O gtest_prod.h vem junto do boringssl.
+# BUILD_SHARED_LIBS=OFF: o Buildroot liga bibliotecas compartilhadas e o boringssl embutido saia como libcrypto.so/libssl.so
+# que nao vao para o sistema; no aparelho o adb carregava a libcrypto do OpenSSL e parava em BN_bn2le_padded (1.2.4).
+# Desligado, o boringssl e as bibliotecas proprias do adb entram dentro do programa.
 LUME_ADB_CONF_OPTS = \
 	-DCMAKE_BUILD_TYPE=Release \
+	-DBUILD_SHARED_LIBS=OFF \
 	-DANDROID_TOOLS_PATCH_VENDOR=OFF \
 	-DANDROID_TOOLS_USE_BUNDLED_FMT=OFF \
 	-DANDROID_TOOLS_USE_BUNDLED_LIBUSB=ON \
