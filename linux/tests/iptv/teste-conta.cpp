@@ -21,8 +21,8 @@
 #include "lume_iptv_conta.h"
 
 // o que o app oferece ao lume_https (como no console de mentira)
-void* lume_alloc(size_t n) { return calloc(1, n); }
-void lume_free(void* p) { free(p); }
+extern "C" void* lume_alloc(size_t n) { return calloc(1, n); }
+extern "C" void lume_free(void* p) { free(p); }
 
 static int falhas = 0;
 static void confere(bool ok, const char* o) { printf("%s: %s\n", ok ? "ok" : "FALHOU", o); if (!ok) falhas++; }
