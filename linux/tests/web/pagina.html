@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Página inventada do teste do lume_web (nada de Spotify de verdade). Quadrados de cor sólida que mudam quando
+     o clique, o texto, a tecla, a roda e o JS chegam; o programa confere as cores no quadro do screencast. -->
+<html><head><meta charset="utf-8"><title>Lume Teste</title>
+<style>
+html, body { margin: 0; background: #000; overflow: hidden; }
+div { position: absolute; }
+#a { left: 0; top: 0; width: 200px; height: 200px; background: #ff0000; }
+#b { left: 200px; top: 0; width: 200px; height: 200px; background: #808080; }
+#t { position: absolute; left: 0; top: 250px; width: 380px; height: 60px; font-size: 30px; }
+#c { left: 0; top: 400px; width: 400px; height: 200px; background: #808080; }
+</style></head>
+<body>
+<div id="a"></div><div id="b"></div><input id="t"><div id="c"></div>
+<script>
+const $ = id => document.getElementById(id);
+if (location.search.indexOf('ir=1') >= 0) $('a').style.background = '#ff8000';       // lume_web_ir chegou
+$('a').addEventListener('click', () => { $('a').style.background = '#00ff00'; });     // clique
+$('t').addEventListener('input', () => { if ($('t').value === 'Lume Teste ç') $('b').style.background = '#0000ff'; });
+document.addEventListener('keydown', e => { if (e.key === 'Enter') $('b').style.background = '#ffff00'; });
+$('c').addEventListener('wheel', e => { if (e.deltaY > 0) $('c').style.background = '#00ffff'; });
+// Som: um tom de 440 Hz pelo WebAudio. Devolve o estado do AudioContext depois de meio segundo.
+window.tocar = function () {
+  const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = 440; g.gain.value = 0.5; o.connect(g).connect(ctx.destination); o.start();
+  window._som = ctx;
+  return new Promise(r => setTimeout(() => r(ctx.state + ' ' + ctx.sampleRate + ' Hz'), 500));
+};
+</script>
+</body></html>

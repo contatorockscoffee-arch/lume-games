@@ -94,6 +94,24 @@ jobs:
             linux/app/build/libjpeg.so.8
           retention-days: 14
 
+  # Chrome fora da tela (Spotify Web no painel lateral): linux/app/compat/lume_web.cpp com o Google Chrome do runner e
+  # uma página inventada em 127.0.0.1. Também mostra se o Widevine existe e se o som sai pelo ALSA (placa virtual).
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências (e placa de som virtual, se o kernel do runner tiver)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libstb-dev alsa-utils cage
+          sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || echo "sem módulos extras para $(uname -r)"
+          sudo modprobe snd-aloop || echo "sem snd-aloop: o som não vai ser medido"
+          sudo chmod -R a+rw /dev/snd 2>/dev/null || true
+          aplay -l || true
+      - name: Chrome fora da tela - quadro, clique, texto, teclas, parar e reaproveitar (página inventada)
+        run: sh linux/tests/web/teste-web.sh
+
   # Doom parado na abertura: as demonstrações passam em sequência e a de 3 jogadores do Freedoom derrubava o Lume.
   # Emulador na versão da imagem, com os remendos dela, e o Freedoom (jogo livre): 60 s acelerados = horas de abertura.
   doom:
