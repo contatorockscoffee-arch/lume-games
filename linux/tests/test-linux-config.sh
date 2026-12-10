@@ -655,6 +655,9 @@ if [ "$(uname -s)" = Linux ] && command -v c++ >/dev/null 2>&1; then
     if "$T/mapa" > "$T/mapa.txt" 2>&1; then ok "Modo TV: o controle vira mouse e teclado; PS ou Select + Start voltam ao Lume"
     else falha "controle do Modo TV:"; grep -v '^ok' "$T/mapa.txt"; fi
 fi
+# SSH: se o dropbear cair (aconteceu na 1.2.4), a tela de diagnóstico liga de novo e guarda o motivo
+grep -q 'pidof dropbear' "$REPO/linux/buildroot/overlay/etc/init.d/S99lume-diag" && grep -q 'S50dropbear start' "$REPO/linux/buildroot/overlay/etc/init.d/S99lume-diag" \
+    && ok "SSH volta sozinho se o dropbear parar" || falha "S99lume-diag não vigia o SSH"
 grep -q 'compat/lume_spotify.o' "$REPO/linux/app/Makefile" && grep -q 'lume-tv-controle' "$REPO/linux/app/Makefile" && grep -q 'spotPasso()' "$REPO/ps4/SDL2/lume_retro.cpp" \
     && ok "painel do Spotify e controle do Modo TV entram no Lume" || falha "Modo TV fora do Lume"
 
