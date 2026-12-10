@@ -590,12 +590,18 @@ void* fio_cdp(void*) {
         // screencast: liga/desliga conforme o Lume pediu
         pthread_mutex_lock(&mx);
         int quer = g_quadros, w = g_w, h = g_h;
-        if (g_refazer && ativo) ativo = -1;   // tamanho novo: para e liga de novo
-        g_refazer = 0;
+        int refazer = g_refazer; g_refazer = 0;
+        if (refazer && ativo) ativo = -1;   // tamanho novo: para e liga de novo
         std::vector<Pedido> lote(fila.begin(), fila.end());
         fila.clear();
         pthread_mutex_unlock(&mx);
         bool ok = true;
+        if (refazer) {   // tamanho novo: primeiro a página, depois as imagens; e um redesenho forçado, porque o Chrome
+                         // nem sempre manda imagem de uma página parada que só mudou de tamanho
+            char b[256];
+            snprintf(b, sizeof b, "{\"width\":%d,\"height\":%d,\"deviceScaleFactor\":1,\"mobile\":false,\"screenWidth\":%d,\"screenHeight\":%d}", w, h, w, h);
+            ok = ws_mandar(s, 1, pedido_json(id_proprio++, "Emulation.setDeviceMetricsOverride", b));
+        }
         if (quer != ativo) {
             char b[200];
             if (ativo < 0) { ok = ws_mandar(s, 1, pedido_json(id_proprio++, "Page.stopScreencast", "{}")); ativo = 0; }
@@ -603,6 +609,8 @@ void* fio_cdp(void*) {
             ok = ws_mandar(s, 1, pedido_json(id_proprio++, quer ? "Page.startScreencast" : "Page.stopScreencast", quer ? b : "{}"));
             ativo = quer;
         }
+        if (ok && refazer) ok = ws_mandar(s, 1, pedido_json(id_proprio++, "Runtime.evaluate",
+            "{\"expression\":\"(function(){var e=document.documentElement;e.style.opacity='0.999';requestAnimationFrame(function(){requestAnimationFrame(function(){e.style.opacity=''})})})()\"}"));
         for (size_t i = 0; ok && i < lote.size(); i++) ok = ws_mandar(s, 1, pedido_json(lote[i].id, lote[i].metodo, lote[i].params));
 
         struct pollfd pf[2] = {{s, POLLIN, 0}, {acorda[0], POLLIN, 0}};
@@ -740,11 +748,7 @@ extern "C" void lume_web_tamanho(int w, int h) {
     pthread_mutex_lock(&mx);
     bool mudou = g_w != w || g_h != h; g_w = w; g_h = h; if (mudou) g_refazer = 1;
     pthread_mutex_unlock(&mx);
-    if (!mudou) return;
-    char b[256];
-    snprintf(b, sizeof b, "{\"width\":%d,\"height\":%d,\"deviceScaleFactor\":1,\"mobile\":false,\"screenWidth\":%d,\"screenHeight\":%d}", w, h, w, h);
-    pedir("Emulation.setDeviceMetricsOverride", b);
-    acordar();
+    if (mudou) acordar();   // a thread muda a página e religa as imagens
 }
 
 extern "C" int lume_web_rodando(void) { return processo_ok(ler_pid()) ? 1 : 0; }
