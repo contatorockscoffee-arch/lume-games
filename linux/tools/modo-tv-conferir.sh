@@ -86,7 +86,8 @@ done
 # (ring, aws-lc, BoringSSL) e as bibliotecas Rust com versões "avx2" trazem montagem com AVX que só roda se a CPU
 # declarar (cpuid). Essas ficam liberadas e são listadas; qualquer outra função com AVX derruba a montagem.
 # fma_with_fma: o compiler_builtins do Rust pergunta à CPU (cpuid) se há FMA; o G2030 não tem e usa a versão comum.
-LIB_CPUID='(fma_with_fma|avx|AVX|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
+# beeu_mod_inverse_vartime (BoringSSL do adb, p256): a BoringSSL só chama quando a CPU declara AVX.
+LIB_CPUID='(fma_with_fma|beeu_|avx|AVX|ring|aws_lc|aes|gcm|ghash|sha[0-9]|chacha|poly1305|bn_|OPENSSL|CRYPTO|memchr|crc32|blake|curve25519|x25519|p256|nistz|rsaz|fiat|simd|base64|hex)'
 for f in "$(bin_sem_strip "$out/build/spotifyd-*/target/x86_64-unknown-linux-gnu/release/spotifyd")" \
          "$(find "$out"/build/lume-adb-*/buildroot-build -name adb -type f -perm -u+x 2> /dev/null | head -n 1)"; do
     test -s "$f" || { echo "não achei o programa sem strip: $f"; fal=1; continue; }
