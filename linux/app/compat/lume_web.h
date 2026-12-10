@@ -13,8 +13,9 @@
 //  - Sem SDL aqui (só pthread e sockets POSIX): o teste linux/tests/web usa este arquivo direto.
 //
 // Variáveis para os testes: LUME_WEB_PORTA (padrão 9333), LUME_WEB_PID (padrão /run/lume-web.pid),
-// LUME_WEB_USUARIO (padrão "tv" quando o Lume é root; vazio = não troca de usuário), LUME_WEB_MODO
-// ("headless", o padrão, ou "cage"; veja o comentário em lume_web.cpp), LUME_WEB_LOG (arquivo do log do Chrome).
+// LUME_WEB_USUARIO (padrão "tv" quando o Lume é root; vazio = não troca de usuário), LUME_WEB_LOG (log do Chrome,
+// padrão PERFIL/lume-web.log), LUME_WEB_SANDBOX=0 (força --no-sandbox).
+// O Chrome sobe com --headless=new; por que esse jeito e não o cage: veja o começo de lume_web.cpp.
 #pragma once
 #include <stdint.h>
 

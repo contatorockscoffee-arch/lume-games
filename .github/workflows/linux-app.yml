@@ -95,20 +95,22 @@ jobs:
           retention-days: 14
 
   # Chrome fora da tela (Spotify Web no painel lateral): linux/app/compat/lume_web.cpp com o Google Chrome do runner e
-  # uma página inventada em 127.0.0.1. Também mostra se o Widevine existe e se o som sai pelo ALSA (placa virtual).
+  # uma página inventada em 127.0.0.1. Também confere o Widevine e se o som sai de verdade (gravado da saída de som).
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Dependências (e placa de som virtual, se o kernel do runner tiver)
+      - name: Dependências e uma saída de som para gravar (placa virtual do ALSA, se o kernel tiver; senão PulseAudio)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential libstb-dev alsa-utils cage
-          sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || echo "sem módulos extras para $(uname -r)"
-          sudo modprobe snd-aloop || echo "sem snd-aloop: o som não vai ser medido"
-          sudo chmod -R a+rw /dev/snd 2>/dev/null || true
-          aplay -l || true
+          sudo apt-get install -y --no-install-recommends build-essential libstb-dev alsa-utils pulseaudio pulseaudio-utils
+          if sudo modprobe snd-aloop; then sudo chmod -R a+rw /dev/snd; aplay -l
+          else
+            echo "o kernel do runner não tem snd-aloop: som medido pelo PulseAudio (saída nula)"
+            pulseaudio --start --exit-idle-time=-1
+            pactl load-module module-null-sink sink_name=lume_teste && pactl set-default-sink lume_teste
+          fi
       - name: Chrome fora da tela - quadro, clique, texto, teclas, parar e reaproveitar (página inventada)
         run: sh linux/tests/web/teste-web.sh
 
