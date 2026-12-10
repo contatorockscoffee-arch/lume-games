@@ -37,11 +37,12 @@ jobs:
           "$RUNNER_TEMP/m3u"
 
       - name: Fotos das telas da TV ao vivo (canais inventados)
+        continue-on-error: true   # só para ver; quem confere as telas é o teste da interface
         run: |
-          LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/telas/telas.sh fotos "$RUNNER_TEMP/telas" > /dev/null
+          LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/telas/telas.sh fotos "$RUNNER_TEMP/telas" > "$RUNNER_TEMP/fotos.txt" 2>&1 || { tail -n 40 "$RUNNER_TEMP/fotos.txt"; exit 1; }
           mkdir -p "$RUNNER_TEMP/fotos/tv-ao-vivo"
-          for d in bartop-16x9 bartop-4x3; do for f in "$RUNNER_TEMP/telas/$d"/tv-ao-vivo*.png; do cp "$f" "$RUNNER_TEMP/fotos/tv-ao-vivo/$d-$(basename "$f")"; done; done
-          ls "$RUNNER_TEMP/fotos/tv-ao-vivo" | head -n 60
+          for d in bartop-16x9 bartop-4x3; do for f in "$RUNNER_TEMP/telas/$d"/tv-ao-vivo*.png; do [ -f "$f" ] || { echo "sem fotos da TV em $d:"; ls "$RUNNER_TEMP/telas/$d" | head; exit 1; }; cp "$f" "$RUNNER_TEMP/fotos/tv-ao-vivo/$d-$(basename "$f")"; done; done
+          ls "$RUNNER_TEMP/telas"/*/ | grep -c png; ls "$RUNNER_TEMP/fotos/tv-ao-vivo" | head -n 60
 
       - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
         run: |
