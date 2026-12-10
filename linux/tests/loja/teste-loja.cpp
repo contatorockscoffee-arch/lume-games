@@ -33,7 +33,7 @@ int main(void) {
     lume_console_loaded(0); lume_library_updated();
     mostra("depois do download", LB_TRIANGLE);
     // Emuladores: abre o console e, nas opções do jogo baixado (Triângulo), os detalhes
-    aperta(LB_R1); aperta(LB_CROSS); lume_console_loaded(0);
+    aperta(LB_R1); aperta(LB_R1); aperta(LB_CROSS); lume_console_loaded(0);   // Loja -> TV ao vivo -> Emuladores
     aperta(LB_TRIANGLE); aperta(LB_DOWN); aperta(LB_CROSS); mostra("detalhes", LB_CROSS);
     return g < 0;
 }
