@@ -102,7 +102,7 @@ n=12; for a in loja tv-ao-vivo emuladores tv downloads comunidade ajustes jogos;
 # --- TV ao vivo: prévia, tela cheia, troca de canal (HLS e TS), canal fora do ar e o Spotify por cima
 corTv() { convert "$F/$1.png" -alpha off -gravity NorthWest -crop "2%x2%+$(identify -format "%[fx:int(w*$2/100)]" "$F/$1.png")+$(identify -format "%[fx:int(h*$3/100)]" "$F/$1.png")" +repage -resize '1x1!' -format '%[fx:(r>0.6&&g<0.3&&b<0.3)?2:((b>0.6&&r<0.3&&g<0.3)?1:0)]' info: | sed 's/^2$/vermelho/; s/^1$/azul/; s/^0$/nao/'; }
 grep -qF '[iptv] 2 lista(s), 4 itens: 4 ao vivo, 0 filmes, 0 episódios' "$F/registro.txt" && ok "TV ao vivo leu a lista por endereço e a do arquivo (4 canais)" || falha "TV ao vivo não leu as listas: $(grep -F '[iptv]' "$F/registro.txt" | head -n 3)"
-$B r1; $B r1; sleep 8; foto 20-tv-previa      # Jogos -> Loja -> TV ao vivo; a prévia do Canal Teste 1 começa depois de 1 s
+$B r1; $B r1; sleep 1; $B cruz; sleep 8; foto 20-tv-previa      # Jogos -> Loja -> aba TV; X entra no modo TV; a prévia do Canal Teste 1 começa depois de 1 s
 [ "$(corTv 20-tv-previa 78 33)" = vermelho ] && grep -qF '[iptv] primeiro quadro' "$F/registro.txt" && ok "a prévia toca o canal HLS em que o foco parou" || falha "sem prévia do canal ($(corTv 20-tv-previa 78 33))"
 $B cruz; sleep 3; foto 21-tv-cheia
 [ "$(corTv 21-tv-cheia 50 45)" = vermelho ] && ok "X abre o canal em tela cheia" || falha "a tela cheia não mostra o canal ($(corTv 21-tv-cheia 50 45))"
