@@ -44,4 +44,21 @@ for i in $(seq 1 40); do
     python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=9); z.write(sys.argv[2]); z.close()" "zl-$i.zip" "rom$i.sfc"
     L="$L rom$i.sfc 7z-$i.zip rom$i.sfc zip-$i.zip rom$i.sfc zl-$i.zip"
 done
+# muitas ROMs pequenas com zlib no 9: o fim do fluxo cai em todo tipo de posição (o erro do stb dependia disso)
+python3 - <<PY
+import random, zipfile
+random.seed(7)
+for i in range(400):
+    n = random.randint(2000, 90000); t = [bytes(random.randrange(256) for _ in range(32)) for _ in range(16)]; o = bytearray()
+    while len(o) < n:
+        r = random.random()
+        if r < 0.5: o += random.choice(t) * random.randint(1, 5)
+        elif r < 0.7: o += bytes([random.choice((0, 255))]) * random.randint(1, 400)
+        else: o += bytes(random.randrange(256) for _ in range(random.randint(1, 120)))
+    o = o[:n]
+    if i % 3 == 0: o += bytes([255]) * random.randint(1, 3000)   # enchimento no fim, como nas ROMs
+    open("p%d.sfc" % i, "wb").write(o)
+    z = zipfile.ZipFile("p%d.zip" % i, "w", zipfile.ZIP_DEFLATED, compresslevel=9); z.write("p%d.sfc" % i); z.close()
+PY
+for i in $(seq 0 399); do L="$L p$i.sfc p$i.zip"; done
 ./t $L
