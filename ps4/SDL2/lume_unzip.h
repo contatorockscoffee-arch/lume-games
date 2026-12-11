@@ -1,6 +1,7 @@
 // Extração de .zip da fila de ROMs (miniz, vendor/miniz). Extrai um arquivo por vez, em blocos, sem pôr
 // o .zip inteiro na memória (discos de PS1 têm centenas de MB).
 #pragma once
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
