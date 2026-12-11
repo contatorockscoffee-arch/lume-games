@@ -1,6 +1,6 @@
 #!/bin/sh
 # Jogo em .zip abre no emulador: a ROM de dentro sai inteira do deflate (lume_inflate_cru, usado em lume_retro.cpp).
-# Os .zip de ROM costumam vir do 7-Zip ou do zip no máximo; o inflate do stb_image recusava parte deles
+# Os .zip de ROM costumam vir do TorrentZip (zlib no 9), do 7-Zip ou do zip no máximo; o inflate do stb_image recusava parte deles
 # ("Não deu para abrir o .zip (precisa ter a ROM dentro, sem senha)" com um .zip perfeito).
 # ROMs inventadas: blocos repetidos (como gráficos de cartucho) misturados com bytes ao acaso, de tamanhos variados.
 set -e
@@ -33,13 +33,15 @@ int main(int argc, char** argv) {   // pares: <rom> <zip>
 C
 cc -O1 -g -w -I "$P/SDL2" -o "$T/t" "$T/t.c" "$P/SDL2/lume_unzip.c" "$T/stb.c" -lm
 cd "$T"; L=""
-for i in $(seq 1 24); do
-    k=$(( (i % 4 + 1) * 131072 + i * 4096 ))   # de 128 KB a ~620 KB
+for i in $(seq 1 40); do
+    k=$(( (i % 8 + 1) * 131072 + i * 4096 ))   # de 128 KB a ~1,2 MB
     perl -e 'srand($ARGV[0]); my $n=$ARGV[1]; my $o=""; my @t=map { join("", map { chr(int(rand(256))) } 1..32) } 1..64;
              while (length($o) < $n) { my $r=rand(); if ($r < 0.55) { $o .= $t[int(rand(64))] x (1+int(rand(6))) } elsif ($r < 0.8) { $o .= chr(0) x int(rand(300)) } else { $o .= join("", map { chr(int(rand(256))) } 1..int(rand(200))) } }
              print substr($o, 0, $n);' "$i" "$k" > "rom$i.sfc"
     7z a -tzip -mx=9 "7z-$i.zip" "rom$i.sfc" > /dev/null
     zip -q -9 "zip-$i.zip" "rom$i.sfc"
-    L="$L rom$i.sfc 7z-$i.zip rom$i.sfc zip-$i.zip"
+    # zlib no nível 9 (como o TorrentZip, que faz boa parte dos .zip de ROM)
+    python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=9); z.write(sys.argv[2]); z.close()" "zl-$i.zip" "rom$i.sfc"
+    L="$L rom$i.sfc 7z-$i.zip rom$i.sfc zip-$i.zip rom$i.sfc zl-$i.zip"
 done
 ./t $L
