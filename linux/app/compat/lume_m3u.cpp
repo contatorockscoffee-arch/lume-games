@@ -68,8 +68,52 @@ int lume_m3u_ler(const char* texto, size_t n, std::vector<LumeCanal>& saida) {
             size_t d = base.find_last_of('.'); if (d != std::string::npos && d > 0) base.resize(d);
             c.nome = base.empty() ? c.url : base;
         }
-        saida.push_back(c); achou++;
+        c.tipo = lume_m3u_tipo(c.url, c.nome);
+        if (c.tipo == LUME_M3U_EPISODIO) lume_m3u_episodio(c.nome, c.serie, c.temporada, c.episodio);
+        saida.push_back(std::move(c)); achou++;
         atual = LumeCanal(); temInfo = false; grupoExt.clear(); ag.clear(); rf.clear();
     }
     return achou;
+}
+
+static bool digito(char c) { return c >= '0' && c <= '9'; }
+static bool separa(char c) { return c == ' ' || c == '\t' || c == '.' || c == '_' || c == '-'; }
+
+int lume_m3u_tipo(const std::string& url, const std::string& nome) {
+    // só o caminho: sem esquema://servidor, sem ?consulta nem #, em minúsculas
+    size_t ini = url.find("://"); ini = ini == std::string::npos ? 0 : url.find('/', ini + 3);
+    if (ini == std::string::npos) return LUME_M3U_AO_VIVO;
+    size_t fim = url.find_first_of("?#", ini); std::string p = url.substr(ini, fim == std::string::npos ? std::string::npos : fim - ini);
+    for (char& ch : p) if (ch >= 'A' && ch <= 'Z') ch += 32;
+    if (p.find("/series/") != std::string::npos) return LUME_M3U_EPISODIO;
+    if (p.find("/movie/") != std::string::npos || p.find("/movies/") != std::string::npos || p.find("/vod/") != std::string::npos) return LUME_M3U_FILME;
+    if (p.find("/live/") != std::string::npos) return LUME_M3U_AO_VIVO;
+    static const char* const EXT[] = {".mp4", ".mkv", ".avi", ".m4v", ".mov", ".webm", ".wmv"};
+    for (const char* e : EXT) {
+        size_t n = strlen(e);
+        if (p.size() >= n && !p.compare(p.size() - n, n, e)) { std::string s; int t, k; return lume_m3u_episodio(nome, s, t, k) ? LUME_M3U_EPISODIO : LUME_M3U_FILME; }
+    }
+    return LUME_M3U_AO_VIVO;
+}
+
+// Igual à expressão do Desktop: /^(.*?)[\s._-]*S(\d{1,3})\s*[._-]?\s*E(\d{1,4})(?!\d)/i
+int lume_m3u_episodio(const std::string& nome, std::string& serie, int& temporada, int& episodio) {
+    const char* s = nome.c_str(); size_t n = nome.size();
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] != 'S' && s[i] != 's') continue;
+        size_t j = i + 1, d = j; while (j < n && digito(s[j])) j++;
+        if (j == d || j - d > 3) continue;
+        int t = atoi(std::string(s + d, j - d).c_str());
+        while (j < n && (s[j] == ' ' || s[j] == '\t')) j++;
+        if (j < n && (s[j] == '.' || s[j] == '_' || s[j] == '-')) j++;
+        while (j < n && (s[j] == ' ' || s[j] == '\t')) j++;
+        if (j >= n || (s[j] != 'E' && s[j] != 'e')) continue;
+        size_t e0 = ++j; while (j < n && digito(s[j])) j++;
+        if (j == e0 || j - e0 > 4) continue;
+        size_t f = i; while (f > 0 && separa(s[f - 1])) f--;
+        while (f > 0 && (s[f - 1] == ' ' || s[f - 1] == '-' || s[f - 1] == '|' || s[f - 1] == ':')) f--;
+        serie.assign(s, f); if (serie.empty()) serie = nome;
+        temporada = t; episodio = atoi(std::string(s + e0, j - e0).c_str()); return 1;
+    }
+    serie = nome; temporada = 1; episodio = 0; return 0;
 }

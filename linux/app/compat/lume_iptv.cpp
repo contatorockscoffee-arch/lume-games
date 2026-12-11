@@ -35,6 +35,9 @@ extern "C" {
 
 // ---------------------------------------------------------------- pastas e utilidades
 static std::string pasta() { const char* d = getenv("LUME_IPTV_DIR"); return d && *d ? d : "/data/lume-tv/iptv"; }
+// Itens de todas as listas juntas. Uma lista de verdade passa de 300 mil (quase tudo episódio de série): cada item
+// fica em torno de 0,5 KB, então 600 mil cabem folgados nos 8 GB do Bartop.
+static const size_t LIMITE_ITENS = 600000;
 static void criaPastas() { std::string p = pasta(); mkdir("/data/lume-tv", 0755); mkdir(p.c_str(), 0755); mkdir((p + "/cache").c_str(), 0755); mkdir((p + "/logos").c_str(), 0755); }
 static std::string hashDe(const std::string& s) {
     uint64_t h = 1469598103934665603ull; for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
@@ -141,12 +144,13 @@ static void trabalhoListas(std::vector<std::string> locais, long limite, int bus
         }
         if (tem) {
             size_t antes = r->canais.size(); lume_m3u_ler(texto.data(), texto.size(), r->canais);
-            if (r->canais.size() > 200000) r->canais.resize(200000);
+            if (r->canais.size() > LIMITE_ITENS) r->canais.resize(LIMITE_ITENS);
             L.canais = (int)(r->canais.size() - antes);
         }
         r->listas.push_back(L);
     }
-    printf("[iptv] %d lista(s), %d canais\n", (int)r->listas.size(), (int)r->canais.size());
+    int nt[3] = {0, 0, 0}; for (const LumeCanal& c : r->canais) nt[c.tipo]++;   // só as contagens: nada de nome nem endereço no registro
+    printf("[iptv] %d lista(s), %d itens: %d ao vivo, %d filmes, %d episódios\n", (int)r->listas.size(), (int)r->canais.size(), nt[0], nt[1], nt[2]);
     { std::lock_guard<std::mutex> g(mLista); trabalhando = 0; pronto = std::move(r); }   // livre antes: quem pegar o resultado já pode pedir outra volta
 
 }
@@ -392,7 +396,7 @@ static void threadTocar(std::shared_ptr<Sessao> s) {
     }
 fim:
     if (!s->parar) {
-        if (err == 1) poeEstado(s.get(), LUME_IPTV_ERRO, mostrou ? "A transmissão terminou." : "O canal não mandou nada.");
+        if (err == 1) poeEstado(s.get(), mostrou ? LUME_IPTV_FIM : LUME_IPTV_ERRO, mostrou ? "A transmissão terminou." : "O canal não mandou nada.");   // filme e episódio: FIM (a tela passa ao próximo)
         else if (err < 0) { char e[AV_ERROR_MAX_STRING_SIZE]; av_strerror(err, e, sizeof e); printf("[iptv] canal não abriu ou caiu: %s\n", e); poeEstado(s.get(), LUME_IPTV_ERRO, mostrou ? "A transmissão caiu. Aperte X para tentar de novo." : explica(err)); }
     }
     s->parar = 1; if (som.joinable()) som.join();

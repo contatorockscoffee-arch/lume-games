@@ -39,12 +39,13 @@ void lume_iptv_visto(const std::string& url);             // aberto em tela chei
 
 // Logo do canal já reduzida (lado maior até LUME_IPTV_LOGO), 0xAARRGGBB sem multiplicar pelo alfa; nulo = ainda não
 // (pede para baixar). A versão muda quando chega logo nova.
-enum { LUME_IPTV_LOGO = 96 };
+enum { LUME_IPTV_LOGO = 160 };   // 160: dá para a capa dos filmes e das séries
 const uint32_t* lume_iptv_logo(const std::string& url, int* w, int* h);
 uint32_t lume_iptv_logos_versao(void);
 
 // Tocador: um canal por vez. O vídeo sai já no tamanho pedido (proporção mantida, faixas pretas), 0xFFRRGGBB.
-enum { LUME_IPTV_PARADO, LUME_IPTV_ABRINDO, LUME_IPTV_TOCANDO, LUME_IPTV_ERRO };
+// FIM: filme ou episódio chegou ao fim (o ao vivo que termina também cai aqui)
+enum { LUME_IPTV_PARADO, LUME_IPTV_ABRINDO, LUME_IPTV_TOCANDO, LUME_IPTV_ERRO, LUME_IPTV_FIM };
 void lume_iptv_tocar(const LumeCanal& c);
 void lume_iptv_parar(void);
 void lume_iptv_saida(int w, int h);
