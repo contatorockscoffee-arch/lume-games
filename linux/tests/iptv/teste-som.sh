@@ -3,7 +3,7 @@
 # O canal é inventado (ffmpeg testsrc2 + tom de 440 Hz) e servido "ao vivo" (no ritmo do relógio) só no próprio computador.
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd); C="$R/linux/app/compat"; T=$(mktemp -d); SRV=""
-trap '[ -n "$SRV" ] && kill $SRV 2>/dev/null; rm -rf "$T"; true' EXIT
+trap 'if [ -n "$SRV" ]; then kill $SRV 2>/dev/null || true; fi; rm -rf "$T"' EXIT
 AV=$(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale libswresample)
 g++ -O2 -g -std=gnu++17 -w -DLUME_LINUX -I "$C" -I "$R/ps4/SDL2" -o "$T/som" \
     "$R/linux/tests/iptv/teste-som.cpp" "$C/lume_iptv.cpp" "$C/lume_m3u.cpp" "$C/lume_iptv_conta.cpp" "$C/stb_image_impl.cpp" \
