@@ -1526,6 +1526,7 @@ struct FeedFindUrl {
     const char* oldUrl;
     char* out;
     int cap;
+    int sys;   // ROM: console do download (-1 = qualquer)
 };
 static bool feedTextEq(const char* a, const char* b) {
     if (!a || !b) return false;
@@ -1544,6 +1545,11 @@ static void feedFindUrlVisitor(FeedItem& it, void* c) {
     char nm[320]; if (it.name) lume_nome_jogo(it.name, nm, sizeof nm); else nm[0] = 0;
     bool name = f.title && *f.title && it.name && *it.name && (feedTextEq(f.title, it.name) || feedTextEq(f.title, nm));
     bool old = f.oldUrl && *f.oldUrl && feedTextEq(f.oldUrl, it.url);
+    if (name && f.sys >= 0) {   // ROM: o mesmo nome em outro console não é o mesmo jogo
+        char fn[160]; romFileName(it.url, it.file, fn, sizeof fn);
+        int s = romResolver ? romResolver(it.console ? it.console : "", fn) : sysByName(it.console);
+        if (s != f.sys) name = false;
+    }
     if (id || (!f.titleId || !*f.titleId) && name || old) {
         int n = 0; while (it.url[n] && n < f.cap - 1) { f.out[n] = it.url[n]; n++; }
         f.out[n] = 0;
@@ -1707,13 +1713,17 @@ int lume_feed_find_url(const char* json, int len, const char* titleId, const cha
                        const char* oldUrl, char* out, int outLen) {
     if (!out || outLen <= 0) return 0;
     out[0] = 0;
-    FeedFindUrl ctx; ctx.titleId = titleId; ctx.title = title; ctx.oldUrl = oldUrl; ctx.out = out; ctx.cap = outLen;
+    FeedFindUrl ctx; ctx.titleId = titleId; ctx.title = title; ctx.oldUrl = oldUrl; ctx.out = out; ctx.cap = outLen; ctx.sys = -1;
     parseFeed(json, len, feedFindUrlVisitor, &ctx);
     return out[0] ? 1 : 0;
 }
 
 int lume_feed_find_rom_url(const char* json, int len, const char* title, int sys, const char* oldUrl, char* out, int outLen) {
-    (void)sys; return lume_feed_find_url(json, len, "", title, oldUrl, out, outLen);
+    if (!out || outLen <= 0) return 0;
+    out[0] = 0;
+    FeedFindUrl ctx; ctx.titleId = ""; ctx.title = title; ctx.oldUrl = oldUrl; ctx.out = out; ctx.cap = outLen; ctx.sys = sys;
+    parseFeed(json, len, feedFindUrlVisitor, &ctx);
+    return out[0] ? 1 : 0;
 }
 
 void lume_sync_state(int mode, int done, int total, int failed, const char* status) {
