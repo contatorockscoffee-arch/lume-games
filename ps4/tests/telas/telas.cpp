@@ -411,6 +411,7 @@ static void telasTvFilmeControles() {
 static void telasTvEntrar() {
     ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
     iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
+    espera(1500); if (!fTocando.empty()) falha("na aba TV, fora do modo TV, um canal começou a tocar escondido");
     tela("tv-entrada");
     if (!escrito(TAB_NAME[TAB_JOGOS]) || !escrito("Entrar na TV")) falha("chegar na aba TV com R1 já entrou no modo TV (devia mostrar as abas e o botão Entrar na TV)");
     ap(LB_R1); if (tab != navTabStep(TAB_IPTV, 1)) falha("R1 na aba TV não passou para a próxima aba");

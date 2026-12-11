@@ -274,6 +274,7 @@ static bool iptvTick(int dt) {
         double pos = 0, dur = 0; if (lume_iptv_tempo(&pos, &dur) && (int)pos != ivCtrlSeg) { ivCtrlSeg = (int)pos; suja = true; }
     }
     if (ivCheia && ivEstado == LUME_IPTV_FIM && ivProximoEpisodio()) suja = true;
+    if (!ivDentro) { if (!ivTocando.empty()) ivPara(); ivParadoMs = 0; return suja; }   // na aba TV, fora do modo TV: nada toca
     // filmes e séries não têm prévia: fora da tela cheia, nada toca
     if (ivSecao != IVS_VIVO) { if (!ivCheia && !ivTocando.empty()) ivPara(); return suja; }
     // prévia: parado 1 s num canal da lista de canais (sem janela aberta)
