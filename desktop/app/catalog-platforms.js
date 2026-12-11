@@ -120,7 +120,7 @@
     const platforms=fromFiles.size?[...fromFiles]:fromSource;
     return {platforms:platforms.length?platforms:['unknown'],targets,kind};
   }
-  const api={labels,contents,classify};
+  const api={labels,contents,classify,findPlatforms};
   if(typeof module!=='undefined')module.exports=api;
   else globalThis.catalogPlatforms=api;
 })();

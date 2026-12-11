@@ -529,7 +529,7 @@ ipcMain.handle('ftp-test',async(_e,config)=>{
 
 ipcMain.handle('download-file',async(_e,{url,name,jobId,directory,titleId,libraryKind,consoleId,renova})=>{
   // renova: o que identifica o item para achar o link novo; o app avisa a fila quando a URL troca
-  const alvo=renova&&typeof renova==='object'?{codigo:String(renova.codigo||titleId||''),nome:String(renova.nome||''),arquivo:String(renova.arquivo||name||''),tipo:String(renova.tipo||''),versao:String(renova.versao||''),fontes:Array.isArray(renova.fontes)?renova.fontes.slice(0,40).map(String):[]}:undefined;
+  const alvo=renova&&typeof renova==='object'?{codigo:String(renova.codigo||titleId||''),nome:String(renova.nome||''),arquivo:String(renova.arquivo||name||''),tipo:String(renova.tipo||''),versao:String(renova.versao||''),console:String(renova.console||''),fontes:Array.isArray(renova.fontes)?renova.fontes.slice(0,40).map(String):[]}:undefined;
   const onUrl=novo=>send('link-renovado',{jobId,url:novo});
   if(jobId){
     const {file,key}=await reserveDownloadPath(await downloadFolder(directory,libraryKind,consoleId),name);

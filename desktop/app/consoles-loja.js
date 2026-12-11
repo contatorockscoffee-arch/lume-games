@@ -40,7 +40,14 @@
   }
   // Escolha que vale agora: a guardada, se ainda existe na seção; senão Todos.
   const escolhaValida=(escolha,lista)=>escolha&&escolha!=='todos'&&lista.some(([id])=>id===escolha)?escolha:'todos';
-  const api={consoleDoItem,rotulo,botoes,escolhaValida};
+  // 3.4.1: id do console a partir de um texto qualquer ('megadrive', 'SNES', 'Super Nintendo', 'Mega Drive'):
+  // id da Administração/lista de ROMs quando já é um; senão o do detector. '' = não reconhecido.
+  function idConsole(texto,acha=globalThis.catalogPlatforms?.findPlatforms){
+    const n=normal(texto);if(!n)return '';
+    if(ROTULOS[n])return n;
+    return consoleDoItem({},{platforms:acha?acha([String(texto)]):[]});
+  }
+  const api={consoleDoItem,rotulo,botoes,escolhaValida,idConsole};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.lumeConsolesLoja=api;
 })();
