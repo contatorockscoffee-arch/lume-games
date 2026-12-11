@@ -6,6 +6,8 @@
 //   estalos - um pulo no tom: silêncio no meio ou um pedaço de som jogado fora
 // Uso: teste-som <endereço do canal> <segundos>
 #include "lume_iptv.h"
+#include "lume_cloud.h"
+#include "lume_som_menu.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,10 +24,10 @@ extern "C" {
 static double agoraT() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 // ---------------------------------------------------------------- o que o tocador usa do resto do Lume
-int lume_cloud_linked(void) { return 0; }
-int lume_cloud_api(const char*, const char*, const char*, char**, int*, char* why, int wl) { if (why && wl > 0) snprintf(why, wl, "sem conta no teste"); return -1; }
-int lume_som_pausar(void) { return 1; }
-void lume_som_retomar(void) {}
+extern "C" int lume_cloud_linked(void) { return 0; }
+extern "C" int lume_cloud_api(const char*, const char*, const char*, char**, int*, char* why, int wl) { if (why && wl > 0) snprintf(why, wl, "sem conta no teste"); return -1; }
+extern "C" int lume_som_pausar(void) { return 1; }
+extern "C" void lume_som_retomar(void) {}
 int lume_iptv_aba(void) { return 1; }
 
 // ---------------------------------------------------------------- máquina lenta: desenhar um quadro custa caro
