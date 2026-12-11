@@ -286,11 +286,13 @@ static void salas(int e, const char* a = "") {
     lume_comm_ui_end();
 }
 static void abreAjuste(int tp) { vai(TAB_SETTINGS); ajMonta(); for (int i = 0; i < nAj; i++) if (ajs[i].tipo == tp) ajSel = i; ap(LB_CROSS); }
+// Aba TV e, com X, o modo TV (fora dele L1/R1 trocam de aba)
+static void entraTv() { vai(TAB_IPTV); if (!ivDentro) ap(LB_CROSS); }
 // TV ao vivo (linux/tests/iptv/iptv-falso.cpp): lista vazia, prévia depois de 1 s, grupos, tela cheia, erro, listas e busca
 static void telasTvAoVivo() {
     iptvFalsoVazio(1); vai(TAB_IPTV); tela("tv-ao-vivo-vazia"); if (!escrito("Nenhuma lista de canais ainda")) falha("a TV ao vivo vazia não diz como começar");
     ap(LB_CROSS); if (!ivJanListas) falha("X na TV ao vivo vazia não abriu as listas"); ap(LB_CIRCLE);
-    iptvFalsoVazio(0); espera(200); ivGrupo = 0; ivZona = 1; ivCanal = 0; ivRemonta(false); tela("tv-ao-vivo");
+    iptvFalsoVazio(0); espera(200); ap(LB_CROSS); if (!ivDentro) falha("X na aba TV não entrou no modo TV"); ivGrupo = 0; ivZona = 1; ivCanal = 0; ivRemonta(false); tela("tv-ao-vivo");
     if (ivGrupos.size() != 8) falha("a TV ao vivo tem %d grupos (devia ter Todos, Favoritos, Vistos e os 5 da lista)", (int)ivGrupos.size());
     ap(LB_DOWN, 3); int t0 = fTocou; espera(300); if (fTocou != t0) falha("a prévia começou antes de 1 s"); espera(1000);
     if (fTocou != t0 + 1 || ivEstado != LUME_IPTV_TOCANDO) falha("a prévia não começou depois de 1 s parado no canal"); tela("tv-ao-vivo-previa");
@@ -318,7 +320,7 @@ static void telasTvAoVivo() {
 // Séries (série, temporadas, episódios em ordem, o próximo episódio sozinho) e a volta pela Bola até o início.
 static void telasTvFilmesSeries() {
     ivSecao = IVS_VIVO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false;   // as telas rodam duas vezes (tema escuro e claro)
-    iptvFalsoMisto(1); vai(TAB_IPTV); espera(200);
+    iptvFalsoMisto(1); entraTv(); espera(200);
     if (ivNTipo[0] != 64 || ivNTipo[1] != 6 || ivNTipo[2] != 7) falha("a lista mista contou %d canais, %d filmes, %d episódios (devia 64, 6, 7)", ivNTipo[0], ivNTipo[1], ivNTipo[2]);
     if (ivSeries.size() != 2) falha("os 7 episódios viraram %d séries (devia 2)", (int)ivSeries.size());
     ivZona = 0; ap(LB_CIRCLE); if (ivSecao != IVS_INICIO) falha("Bola nos grupos da TV ao vivo não voltou ao início");
@@ -347,11 +349,11 @@ static void telasTvFilmesSeries() {
     vai(TAB_JOGOS); iptvFalsoMisto(0); if (!fTocando.empty()) falha("sair da aba deixou algo tocando");
 }
 // Modo TV em tela inteira: sem a barra de abas do Lume, com as seções e a busca no topo; L1/R1 passam pelas seções
-// e só depois da última seguem para a próxima aba; Bola no início volta para a aba de onde se veio.
+// e só depois da última seguem para a próxima aba; Bola no início sai do modo TV e fica na aba TV.
 static void telasTvTelaInteira() {
     ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
-    iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
-    if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("R1 chegando na TV não parou no início da TV");
+    iptvFalsoMisto(1); vai(TAB_JOGOS); entraTv(); espera(200);
+    if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("X na aba TV não abriu o início da TV");
     tela("tv-tela-inteira");
     if (escrito(TAB_NAME[TAB_JOGOS]) || escrito(TAB_NAME[TAB_SETTINGS])) falha("a barra de abas do Lume aparece dentro da TV");
     if (!escrito("Filmes") || !escrito("Séries") || !escrito("TV ao vivo") || !escrito("Buscar")) falha("o topo da TV não mostra as seções e a busca");
@@ -362,9 +364,9 @@ static void telasTvTelaInteira() {
     ap(LB_R1); if (tab != TAB_IPTV || ivSecao != IVS_SERIES || ivBusca[0]) falha("R1 não foi para Séries (com a busca limpa)");
     ap(LB_L1, 3); if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("L1 não voltou pelas seções até o início");
     ap(LB_R1, 4); if (tab == TAB_IPTV) falha("R1 depois de Séries não seguiu para a próxima aba");
-    vai(TAB_JOGOS); vai(TAB_IPTV); ivSecao = IVS_INICIO; ivRemonta(false);
-    ap(LB_CIRCLE); if (tab == TAB_IPTV) falha("Bola no início não saiu da TV");
-    vai(TAB_IPTV); ivSecao = IVS_INICIO; ivRemonta(false); ap(LB_RIGHT); ap(LB_CROSS); ap(LB_CIRCLE);
+    vai(TAB_JOGOS); entraTv(); ivSecao = IVS_INICIO; ivRemonta(false);
+    ap(LB_CIRCLE); if (tab != TAB_IPTV || ivDentro) falha("Bola no início não saiu do modo TV para a aba TV");
+    entraTv(); ivSecao = IVS_INICIO; ivRemonta(false); ap(LB_RIGHT); ap(LB_CROSS); ap(LB_CIRCLE);
     if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("Bola nos grupos de Filmes devia voltar ao início, não sair"); ap(LB_CIRCLE);
     iptvFalsoMisto(0); vai(TAB_JOGOS);
 }
@@ -373,7 +375,7 @@ static void telasTvTelaInteira() {
 // com ele pausado. Bola com os botões abertos só esconde; a segunda sai. Série: botões de episódio anterior e próximo.
 static void telasTvFilmeControles() {
     ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
-    iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
+    iptvFalsoMisto(1); vai(TAB_JOGOS); entraTv(); espera(200);
     ap(LB_RIGHT); ap(LB_CROSS); if (ivSecao != IVS_FILMES) falha("X no cartão Filmes não abriu os filmes");
     ap(LB_CROSS); ap(LB_CROSS); if (!ivCheia || fTocando.find("/movie/") == std::string::npos) { falha("X no filme não abriu em tela cheia"); return; }
     std::string filme = fTocando; fPulos = 0; fVolume = 100;

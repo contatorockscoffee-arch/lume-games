@@ -179,7 +179,7 @@ static void desenhaDicas() {
     else if (tab == TAB_TV) dica(B_X, tvSel == TV_SPOTIFY ? "Ligar ou desligar" : "Abrir");
 #endif
     else if (tab == TAB_SETTINGS) { int tp = nAj ? ajs[ajSel].tipo : AJ_OPCAO; if (tp == AJ_OPCAO) { dica(B_X, "Mudar"); dica(B_TRI, "Valor anterior"); } else if (tp != AJ_INFO) dica(B_X, "Abrir"); }
-    if (grade && nVis) dica(B_L2R2, "Letras"); if (!emuModo) dica(B_L1R1, tab == TAB_IPTV ? "Seções" : "Abas"); else if (libLevel) dica(B_L1R1, "Sair do modo emulador"); dicasDesenha(MX(), SW - MX());
+    if (grade && nVis) dica(B_L2R2, "Letras"); if (!emuModo) dica(B_L1R1, tab == TAB_IPTV && ivDentro ? "Seções" : "Abas"); else if (libLevel) dica(B_L1R1, "Sair do modo emulador"); dicasDesenha(MX(), SW - MX());
 }
 static void desenhaAviso() {
     if (toastMs <= 0) return;
@@ -234,7 +234,7 @@ static void desenhaTudo() {
     else desenhaAjustes();
     gAlfa = 255; gDy = 0;
 #ifdef LUME_LINUX
-    if (tab == TAB_IPTV) iptvTopo(); else   // modo TV: o topo é da TV (seções e busca), sem as abas do Lume
+    if (tab == TAB_IPTV && ivDentro) iptvTopo(); else   // modo TV: o topo é da TV (seções e busca), sem as abas do Lume
 #endif
     desenhaTopo();
     desenhaDicas(); desenhaLetraGrande(); desenhaFiltros();

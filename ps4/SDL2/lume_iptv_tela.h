@@ -36,11 +36,12 @@ static Img ivVideo = {0, 0, 0, 0, false}; static uint32_t ivVideoVer = 0;
 static std::unordered_map<std::string, Img> ivLogos;
 
 int lume_iptv_aba(void) { return tab == TAB_IPTV; }
-// A TV é um modo de tela inteira (como o modo emulador): sem a barra de abas do Lume; no topo, as seções e a busca.
-// L1/R1 passam pelas seções e, depois da última (ou antes da primeira), seguem para as abas do Lume.
-// Bola na raiz (no início, ou nos grupos de uma lista só de canais) sai da TV e volta para a aba de antes.
-static void setTab(int t); static int ivTabAntes = -1;
-static void iptvEntrou(int antes) { if (antes != TAB_IPTV) ivTabAntes = antes; }
+// A aba TV é uma aba como as outras: L1/R1 passam por ela, com a barra de abas à vista e um botão Entrar na TV.
+// X entra no modo TV, de tela inteira (como o modo emulador): sem a barra de abas do Lume; no topo, as seções e a busca.
+// Lá dentro L1/R1 passam pelas seções e, depois da última (ou antes da primeira), seguem para as abas do Lume.
+// Bola na raiz (no início, ou nos grupos de uma lista só de canais) sai do modo TV e volta para a aba TV.
+static void setTab(int t); static int ivTabAntes = -1; static bool ivDentro = false;   // ivDentro: no modo TV
+static void iptvEntrou(int antes) { if (antes != TAB_IPTV) ivTabAntes = antes; ivDentro = false; }
 
 // ---------------------------------------------------------------- canais visíveis
 static unsigned ivDobra(const char*& s) {   // letra minúscula e sem acento (Latin-1 em UTF-8); o resto passa igual
@@ -355,6 +356,18 @@ static void ivDesenhaInicio() {
     }
     wrapText(LF_R24, SW / 2, y + h + 56, "Os filmes e as séries ficam separados dos canais, cada um com as pastas da sua lista.", withA(T->apoio, 210), LARG() - 200, 34, 2, true, 1);
 }
+// Aba TV, fora do modo TV: o que tem nas listas e o botão Entrar na TV (X). L1/R1 seguem trocando de aba.
+static void ivDesenhaEntrada() {
+    int w = imin(1100, LARG()), x = (SW - w) / 2, y = CORPO_Y + 40, h = 520; SB t;
+    fillRound(x, y, w, h, 32, T->chapa); drawIcone(IC_TELA, SW / 2, y + 110, 88, T->luz, 22);
+    drawTextFitC(LF_L58, SW / 2, y + 190, "Lume TV", T->texto, w - 96);
+    t.clear(); if (ivNTipo[0]) { ivNumero(t, ivNTipo[0]); t.s(ivNTipo[0] == 1 ? " canal ao vivo" : " canais ao vivo"); }
+    if (ivNTipo[1]) { if (t.n) t.s("  \xE2\x80\xA2  "); ivNumero(t, ivNTipo[1]); t.s(ivNTipo[1] == 1 ? " filme" : " filmes"); }
+    if (!ivSeries.empty()) { if (t.n) t.s("  \xE2\x80\xA2  "); ivNumero(t, (int)ivSeries.size()); t.s(ivSeries.size() == 1 ? " série" : " séries"); }
+    drawTextFitC(LF_R28, SW / 2, y + 262, t.b, T->apoio, w - 96);
+    wrapText(LF_R24, SW / 2, y + 316, "Lá dentro, L1 e R1 passam por TV ao vivo, Filmes e Séries. A Bola volta para cá.", withA(T->apoio, 210), w - 140, 34, 2, true, 1);
+    acaoJanela(SW / 2 - 200, y + h - 108, 400, 72, "Entrar na TV", true);
+}
 static void ivDetalhe(const IvCols& k, const LumeCanal& c) {
     int x = k.px + 24, w = k.pw - 48, pw = imin(w, estreita() ? 260 : 300), ph = pw * 3 / 2, y = k.y + 24; SB t;
     const IvSerie* s = ivNasSeries() && ivCanal < (int)ivVis.size() ? &ivSeries[ivVis[ivCanal]] : nullptr;
@@ -386,6 +399,7 @@ static void desenhaIPTV() {
     t.s("  •  "); t.i((int)lume_iptv_listas().size()).s(lume_iptv_listas().size() == 1 ? " lista" : " listas");
     drawTextFitR(LF_R24, SW - MX(), textYCenter(LF_R24, 120, 56), t.b, lume_iptv_baixando() ? T->luz : T->apoio, LARG() / 2 - 80);
     if (C.empty()) { ivVazio(k); return; }
+    if (!ivDentro) { ivDesenhaEntrada(); return; }
     if (ivSecao == IVS_INICIO) { ivDesenhaInicio(); return; }
     if (ivGrupos.empty()) return;
     const bool vivo = ivSecao == IVS_VIVO, nasSeries = ivNasSeries();
@@ -546,7 +560,8 @@ static void iptvJanela() {
 }
 static void iptvDicas() {
     ivEmDia();
-    if (lume_iptv_canais().empty()) { dica(B_OPT, "Listas"); dica(B_BOLA, "Sair da TV"); return; }
+    if (lume_iptv_canais().empty()) { dica(B_X, "Adicionar lista"); dica(B_OPT, "Listas"); return; }
+    if (!ivDentro) { dica(B_X, "Entrar na TV"); dica(B_OPT, "Listas"); return; }
     if (ivSecao == IVS_INICIO) { dica(B_X, "Entrar"); dica(B_OPT, "Listas"); dica(B_BOLA, "Sair da TV"); return; }
     bool temporadas = ivSecao == IVS_SERIES && ivSerie >= 0;
     if (ivZona == 0) {
@@ -630,7 +645,7 @@ static int ivSecoes(int* s) {
     if (ivTemInicio()) s[n++] = IVS_INICIO; if (ivNTipo[0]) s[n++] = IVS_VIVO; if (ivNTipo[1]) s[n++] = IVS_FILMES; if (ivNTipo[2]) s[n++] = IVS_SERIES;
     return n;
 }
-static void ivSairTv() { int a = ivTabAntes; setTab(a >= 0 && a != TAB_IPTV ? a : navTabStep(TAB_IPTV, -1)); }
+static void ivSairTv() { ivPara(); ivCheia = false; ivDentro = false; dirty = true; }   // volta para a aba TV, onde L1/R1 trocam de aba
 static void ivSecaoPasso(int d) {
     int s[4], n = ivSecoes(s), k = -1; for (int i = 0; i < n; i++) if (s[i] == ivSecao) k = i;
     if (k < 0 || k + d < 0 || k + d >= n) { setTab(navTabStep(TAB_IPTV, d)); return; }
@@ -671,11 +686,16 @@ static void ivFechaSerie() {
     ivGrupo = iclamp(ivVoltaGrupo, 0, imax(0, (int)ivGrupos.size() - 1)); ivMontaCanais();
     ivCanal = iclamp(ivVoltaCanal, 0, imax(0, (int)ivVis.size() - 1)); ivZona = 1;
 }
-static bool iptvPegaTudo() { return tab == TAB_IPTV; }   // modo TV: L1/R1 passam pelas seções (ivSecaoPasso)
+static bool iptvPegaTudo() { return tab == TAB_IPTV && (ivDentro || ivJanListas || ivTeclado); }   // modo TV: L1/R1 passam pelas seções (ivSecaoPasso)
 static void iptvPress(int b) {
     ivEmDia();
     if (ivTeclado) { ivTecladoPress(b); return; }
     if (ivJanListas) { ivListasPress(b); return; }
+    if (!ivDentro) {   // na aba TV, fora do modo TV: X entra (ou, sem lista, abre as listas); L1/R1 trocam de aba
+        if (b == LB_OPTIONS || (b == LB_CROSS && lume_iptv_canais().empty())) { ivJanListas = true; ivListaSel = (int)(b == LB_CROSS ? lume_iptv_listas().size() : 0); ivConfirma = -1; }
+        else if (b == LB_CROSS) { ivDentro = true; ivParadoMs = 0; ivCheia = false; }
+        return;
+    }
     if (ivCheia && ivSecao != IVS_VIVO) { ivFilmePress(b); dirty = true; return; }
     if (ivCheia) {
         if (b == LB_CIRCLE) { ivCheia = false; ivFaixaMs = 0; IvCols k = ivCols(); ivVideoTam(k.vw, k.vh); }
