@@ -575,7 +575,8 @@ static void iptvTopo() {
         int fw = drawText(LF_R24, bx + 62, textYCenter(LF_R24, cy - 30, 60), "Buscar", pode ? T->apoio : withA(T->apoio, 140));
         if (pode) drawTextFitR(LF_R24, bx + bw - 24, textYCenter(LF_R24, cy - 30, 60), "Quadrado", withA(T->apoio, 170), bx + bw - 24 - fw - 20);
     }
-}: as temporadas à esquerda, os episódios da primeira no meio
+}
+// Abre a série em foco: as temporadas à esquerda, os episódios da primeira no meio
 static void ivAbreSerie() {
     if (!ivNasSeries() || ivCanal >= (int)ivVis.size()) return;
     ivVoltaGrupo = ivGrupo; ivVoltaCanal = ivCanal; ivSerie = ivVis[ivCanal]; ivGrupos.clear(); ivGrupo = 0;
