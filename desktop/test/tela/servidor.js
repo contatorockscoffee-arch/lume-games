@@ -57,6 +57,15 @@ async function cria({porta=0}={}){
     if(c.conta)await tratadores.get('cloud-login')({email:c.conta,password:SENHA});
     const torrents=c.guardado?[{id:'torrent:1',name:'Torre Sem Fim',progress:.42,downloaded:1.3e9,total:3.1e9,speed:8.4e6,peers:12,paused:false,done:false,error:'',extract:true,extractState:'',extractPath:'',extractError:''},{id:'torrent:2',name:dados.LONGO,progress:0,downloaded:0,total:0,speed:0,peers:0,paused:false,done:false,error:'Não foi possível obter os metadados: nenhum peer respondeu.',extract:false,extractState:'',extractPath:'',extractError:''}]:[];
     const pronto=id=>['ps3'].includes(id)?{ok:false,need:'firmware'}:['segacd','pcfx','pcenginecd','ps2','xbox'].includes(id)?{ok:false,need:'bios'}:{ok:true};
+    // ---------- TV (3.4.0): lista inventada no processo principal de verdade (desktop/tv.js), sem internet
+    if(c.conta){
+      const {createTv}=require('../../tv'),tv=createTv({pasta:()=>path.join(pastaDele,'tv-pasta'),fetch:async()=>new Response(dados.listaTv())});
+      const pronta=tv.adiciona({nome:'Lista Teste',url:'http://example.com/lista.m3u'});
+      trata('tv-listas',async()=>{await pronta;return {listas:await tv.listas(),conta:false,pagina:''}});
+      trata('tv-canais',async id=>{await pronta;return tv.canais(id)});trata('tv-resumo',async id=>{await pronta;return tv.resumo(id)});
+      trata('tv-secao',async p=>{await pronta;return tv.secao(p||{})});trata('tv-serie',async(id,k)=>{await pronta;return tv.serie(id,k)});
+      trata('tv-tela-cheia',()=>true);
+    }
     let controle='auto',botoes={},video={};
     const simples={
       'read-test-catalog':()=>m.catalogo,'library-info':()=>({root:'C:\\Lume Teste',pkg:'C:\\Lume Teste\\pkg',homebrew:'C:\\Lume Teste\\homebrew',roms:'C:\\Lume Teste\\roms'}),

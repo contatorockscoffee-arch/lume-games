@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('desktop',{
   tvResumo:id=>ipcRenderer.invoke('tv-resumo',id),
   tvSecao:pedido=>ipcRenderer.invoke('tv-secao',pedido),
   tvSerie:(id,k)=>ipcRenderer.invoke('tv-serie',id,k),
-  tvTelaCheia:on=>ipcRenderer.invoke('tv-tela-cheia',Boolean(on)),
+  tvTelaCheia:on=>ipcRenderer.invoke('tv-tela-cheia',on&&typeof on==='object'?{quem:String(on.quem||''),on:Boolean(on.on)}:Boolean(on)),
   tvAbrirPagina:()=>ipcRenderer.invoke('tv-abrir-pagina'),
   // Aparência (aparencia.js) e modo emulação (app/emulacao.js): solta da memória as imagens que ninguém mais usa
   tema:escolha=>ipcRenderer.invoke('tema',escolha),

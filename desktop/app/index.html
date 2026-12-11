@@ -204,6 +204,7 @@
       <select id="tvLista" class="focusable" aria-label="Lista de canais" hidden></select>
       <input id="tvBusca" type="search" class="focusable" placeholder="Buscar canal" aria-label="Buscar canal" hidden>
       <button id="tvListasBtn" type="button" class="ghost-button focusable" hidden>Listas</button>
+      <button id="tvSairBtn" type="button" class="ghost-button focusable tv-sair">Sair da TV</button>
     </div>
     <div id="tvVazio" class="tv-vazio" hidden>
       <div class="tv-vazio-arte" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -658,7 +659,7 @@
 
   <div id="bpHints" class="bp-hints">
     <span><b class="pb cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 19 19M19 5 5 19"/></svg></b> Abrir</span><span><b class="pb circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b> Voltar</span><span><b class="pb square"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5H19V19H5Z"/></svg></b> Buscar</span><span><b class="pb triangle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.500 21 19.500H3Z"/></svg></b> Opções</span>
-    <span class="extra"><b class="pb">L1</b><b class="pb">R1</b> Abas</span><span class="extra"><b class="pb">L2</b><b class="pb">R2</b> Letras</span>
+    <span class="extra"><b class="pb">L1</b><b class="pb">R1</b> <span class="fora-tv">Abas</span><span class="so-tv">Ao vivo, Filmes e Séries</span></span><span class="extra fora-tv"><b class="pb">L2</b><b class="pb">R2</b> Letras</span>
     <button type="button" id="bpAparelhos" tabindex="-1"><b class="pb">Share</b> Aparelhos</button><button type="button" id="bpSair" tabindex="-1"><b class="pb">Options</b> Sair do Big Picture</button>
   </div>
 
@@ -755,6 +756,7 @@
   <script src="../node_modules/mpegts.js/dist/mpegts.js"></script>
   <script src="tv-m3u.js"></script>
   <script src="tv-secoes.js"></script>
+  <script src="tv-modo.js"></script>
   <script src="tv.js"></script>
   <script src="nav.js"></script>
   <script src="retro/botoes.js"></script>

@@ -251,14 +251,24 @@ function registerTv({app,ipcMain,net,session,dialog,shell,getWindow,cloud=()=>nu
   ipcMain.handle('tv-secao',(_e,pedido)=>tv.secao(pedido||{}));
   ipcMain.handle('tv-serie',(_e,id,k)=>tv.serie(id,k));
   // Tela cheia do Windows enquanto o canal está em tela cheia; ao sair, volta como estava.
-  let antes=null;
-  ipcMain.handle('tv-tela-cheia',(_e,on)=>{
-    const win=getWindow();if(!win||win.isDestroyed())return false;
-    if(on){if(antes===null)antes=win.isFullScreen();win.setFullScreen(true)}
-    else if(antes!==null){win.setFullScreen(antes);antes=null}
-    return true;
-  });
+  const telaCheia=telaCheiaTv(getWindow);
+  ipcMain.handle('tv-tela-cheia',(_e,pedido)=>telaCheia(pedido));
   return tv;
 }
 
-module.exports={createTv,registerTv,ESQUEMA,UA_PADRAO};
+// 3.4.0: a janela fica em tela cheia enquanto alguém pede: o modo TV (a aba inteira) e o vídeo (canal ou filme).
+// Fechar o vídeo não tira a tela cheia do modo TV; quando o último sai, a janela volta como estava antes.
+// pedido: {quem:'modo'|'video', on} (true/false sozinho vale como o vídeo, como na 3.2.0).
+function telaCheiaTv(getWindow){
+  const quem=new Set();let antes=null;
+  return pedido=>{
+    const p=pedido&&typeof pedido==='object'?pedido:{quem:'video',on:Boolean(pedido)};
+    const win=getWindow();if(!win||win.isDestroyed())return false;
+    const k=p.quem==='modo'?'modo':'video';
+    if(p.on){if(!quem.size)antes=win.isFullScreen();quem.add(k);if(!win.isFullScreen())win.setFullScreen(true)}
+    else if(quem.delete(k)&&!quem.size){if(win.isFullScreen()&&!antes)win.setFullScreen(false);antes=null}
+    return true;
+  };
+}
+
+module.exports={createTv,registerTv,telaCheiaTv,ESQUEMA,UA_PADRAO};

@@ -56,6 +56,7 @@
   document.fonts?.ready.then(ajeitaTopo);
 
   let recusou='';                                           // L1/R1 disse não para o modo emulação: na próxima passa direto
+  const modoTv=window.lumeTvModo?.criaModoTv({body:document.body,telaCheia:window.desktop?.tvTelaCheia});   // 3.4.0: a TV ocupa o Lume inteiro
   // Entrar e sair de Emuladores pergunta antes (emulacao.js). Quem chama recebe a promessa com a resposta.
   function show(view,options={}){
     if(!VIEWS[view])view='jogos';
@@ -69,6 +70,7 @@
     const changedTab=antes?.tab!==v.tab||(view!==previous&&CONTEUDO.has(view));
     if(changedTab)clearSearches();
     current=view;
+    modoTv?.muda(view,previous);
     for(const selector of PAGES){const node=$(selector);if(node)node.hidden=selector!==v.page}
     for(const link of $$('.nav-link[data-view]')){
       const on=link.dataset.view===v.tab;
@@ -114,6 +116,7 @@
   }
   function step(direction){
     if(window.lumeEmulacao?.ativo){window.lumeSom?.toca('limite');return}
+    if(current==='tv'){window.lumeSom?.toca(window.lumeTv?.troca(direction)?'aba':'limite');return}   // modo TV: L1/R1 trocam de seção
     const lista=abas(),index=lista.indexOf(VIEWS[current]?.tab||ultimaAba),em=n=>lista[(Math.max(0,index)+direction*n+lista.length)%lista.length];
     let alvo=em(1);window.lumeSom?.toca('aba');
     if(alvo==='emuladores'){
@@ -137,6 +140,7 @@
     recordLocalCopy=function(...args){originalRecord(...args);if(VIEWS[current]?.tab==='jogos')window.lumeRetroUi?.refreshDownloaded()};
   }
 
-  window.lumeNav={show,step,voltaAba,ajeitaTopo,aparelhos:APARELHOS,TABS,get abas(){return abas()},abaDe:view=>VIEWS[view]?.tab||'',onChange(fn){listeners.push(fn)},get current(){return current}};
+  const saiTv=()=>show(modoTv?.volta||'jogos');
+  window.lumeNav={show,step,voltaAba,saiTv,get modoTv(){return Boolean(modoTv?.ativo)},ajeitaTopo,aparelhos:APARELHOS,TABS,get abas(){return abas()},abaDe:view=>VIEWS[view]?.tab||'',onChange(fn){listeners.push(fn)},get current(){return current}};
   show('jogos');
 })();

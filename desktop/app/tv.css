@@ -8,21 +8,21 @@
 /* ---------- três colunas: grupos · canais · prévia */
 .tv-grade{flex:1;min-height:0;display:grid;grid-template-columns:minmax(190px,17%) minmax(300px,1fr) minmax(360px,40%);gap:18px}
 .tv-grupos,.tv-canais{overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
-.tv-grupos{display:flex;flex-direction:column;gap:2px;padding:10px;border-radius:var(--r-painel);background:var(--chapa)}
+.tv-grupos{display:flex;flex-direction:column;gap:2px;padding:10px;overflow-x:hidden;border-radius:var(--r-painel);background:var(--chapa)}
 .tv-grupos hr{margin:8px 4px}
 .tv-grupo{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;padding:8px 14px;border:0;border-radius:var(--r-campo);background:transparent;color:var(--texto);text-align:left;transition:background var(--t-foco),transform var(--t-foco) var(--sai)}
-.tv-grupo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tv-grupo small{flex:none;min-width:28px;padding:0 8px;border-radius:var(--r-pilula);background:var(--chapa2);color:var(--apoio);text-align:center}
+.tv-grupo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-grupo small{flex:none;min-width:28px;padding:0 8px;border-radius:var(--r-pilula);background:var(--chapa2);color:var(--texto);text-align:center}
 .tv-grupo[data-ic] span{font-weight:500}
 .tv-grupo[data-ic="fav"] span::before{content:"★ ";color:var(--luz)}
 .tv-grupo:hover,.tv-grupo:focus-visible,body.pad-mode .tv-grupo:focus{background:var(--chapa2)}
 .tv-grupo.ativo{background:var(--brasa);color:var(--sobre-brasa)}
-.tv-grupo.ativo small{background:var(--carvao-28);color:var(--sobre-brasa)}
+.tv-grupo.ativo small{background:var(--sobre-brasa);color:var(--luz)}
 
 .tv-meio{display:flex;flex-direction:column;min-height:0;gap:10px}
 .tv-grupo-titulo{display:flex;align-items:baseline;gap:12px;margin:2px 4px 0;font-size:20px}
 .tv-grupo-titulo::after{content:attr(data-n);color:var(--apoio);font-size:14px;font-weight:400}
-.tv-canais{flex:1;display:flex;flex-direction:column;gap:6px;padding:2px 8px 24px 2px}
+.tv-canais{flex:1;display:flex;flex-direction:column;gap:6px;padding:4px 16px 24px 6px}
 .tv-canal{flex:none;display:grid;grid-template-columns:38px 56px 1fr 12px;align-items:center;gap:12px;min-height:58px;padding:7px 14px 7px 8px;border:0;border-radius:var(--r-linha);background:var(--chapa);color:var(--texto);text-align:left;
   transition:background var(--t-foco),transform var(--t-foco) var(--sai),box-shadow var(--t-foco)}
 .tv-canal:hover{background:var(--chapa2)}
@@ -169,6 +169,18 @@
 .tv-filme .tv-volume{z-index:3}
 .tv-barra-botoes [hidden]{display:none!important}
 
+/* ---------- 3.4.0: modo TV — a TV ocupa a tela inteira, sem a barra de abas e o rodapé (tv-modo.js) */
+.tv-mode>:is(.topbar,footer,.subnav){display:none!important}
+.tv-mode{--topo-h:0px}
+.tv-mode .tv-page{position:fixed;inset:0;z-index:1;width:auto;height:auto;min-height:0;margin:0;padding:clamp(16px,3.2vh,40px) clamp(20px,3vw,56px) clamp(14px,2.6vh,32px);overflow:hidden}
+.tv-mode .tv-topo{flex:none;flex-wrap:nowrap}
+.tv-mode .tv-topo input{max-width:none}
+.tv-sair{margin-left:auto}
+.so-tv,.tv-mode .fora-tv{display:none}
+.tv-mode .so-tv{display:inline}
+.tv-mode .tv-grade{min-height:0}
+.big-picture.tv-mode .tv-page{bottom:var(--dicas-h)}      /* as dicas do controle ficam embaixo, sem cobrir a grade */
+
 @media (max-width:1100px){
   .tv-page{height:auto}
   .tv-grade{grid-template-columns:minmax(170px,30%) 1fr}
@@ -177,4 +189,6 @@
   .tv-grupos,.tv-canais{max-height:70vh}
   .tv-grade[data-secao="filmes"],.tv-grade[data-secao="series"]{grid-template-columns:minmax(170px,30%) 1fr}
   .tv-det{flex-direction:column}
+  .tv-mode .tv-page{overflow-y:auto}
+  .tv-mode .tv-grade{flex:none}
 }
