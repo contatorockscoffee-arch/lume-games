@@ -199,6 +199,7 @@
   <!-- 3.2.0: TV (listas M3U) — tv.js -->
   <section id="tvPage" class="library-section tv-page" aria-labelledby="tvHeading" hidden>
     <div class="tv-topo">
+      <button id="tvInicioBtn" type="button" class="ghost-button focusable" hidden>‹ Início</button>
       <h2 id="tvHeading">TV</h2>
       <select id="tvLista" class="focusable" aria-label="Lista de canais" hidden></select>
       <input id="tvBusca" type="search" class="focusable" placeholder="Buscar canal" aria-label="Buscar canal" hidden>
@@ -217,8 +218,10 @@
         </form>
         <p class="tv-web" hidden>Também dá para colocar a lista pelo navegador, entrando na sua conta Lume. <button type="button" class="ghost-button focusable" data-tv="pagina">Abrir a página das listas</button></p>
     </div>
-    <div id="tvGrade" class="tv-grade" hidden>
-      <nav id="tvGrupos" class="tv-grupos" aria-label="Grupos"></nav>
+    <!-- 3.3.0: tela inicial da lista: TV ao vivo, Filmes e Séries -->
+    <div id="tvInicio" class="tv-inicio" hidden></div>
+    <div id="tvGrade" class="tv-grade" data-secao="aoVivo" hidden>
+      <nav id="tvGrupos" class="tv-grupos" aria-label="Pastas"></nav>
       <div class="tv-meio">
         <h3 id="tvGrupoTitulo" class="tv-grupo-titulo"></h3>
         <div id="tvCanais" class="tv-canais" role="list"></div>
@@ -525,6 +528,37 @@
     <div id="tvFaixa" class="tv-faixa"></div>
     <button type="button" class="dialog-close focusable" data-close aria-label="Voltar">×</button>
   </dialog>
+  <!-- 3.3.0: detalhes de um filme ou de uma série (episódios por temporada) -->
+  <dialog id="tvDetalhe" class="dialog tv-detalhe" aria-label="Detalhes">
+    <div class="dialog-shell">
+      <button type="button" class="dialog-close focusable" data-close aria-label="Fechar">×</button>
+      <div id="tvDetalheCorpo" class="tv-det"></div>
+    </div>
+  </dialog>
+  <!-- 3.3.0: filme ou episódio em tela cheia -->
+  <dialog id="tvFilme" class="tv-tela tv-filme" aria-label="Filme em tela cheia">
+    <div id="tvFilmeVideo" class="tv-tela-video">
+      <div id="tvFilmeCaixa" class="tv-video" data-estado="">
+        <video id="tvFilmeVid" playsinline></video>
+        <div id="tvFilmeEstado" class="tv-estado" hidden></div>
+        <div id="tvFilmeAviso" class="tv-volume" aria-live="polite"></div>
+      </div>
+    </div>
+    <button id="tvFilmeZap" type="button" class="tv-zap" data-zapper data-passo aria-label="Filme: Cruz pausa, para os lados volta 10 segundos ou avança 30, para cima e para baixo troca de episódio ou muda o volume"></button>
+    <div id="tvFilmeBarra" class="tv-barra on">
+      <div class="tv-barra-titulo"><small id="tvFilmeSub"></small><h3 id="tvFilmeTitulo"></h3></div>
+      <div class="tv-barra-linha"><span id="tvFilmeAgora">0:00</span><div id="tvFilmeProg" class="tv-prog" role="progressbar" aria-label="Progresso"><i id="tvFilmeCheia"></i></div><span id="tvFilmeTotal">0:00</span></div>
+      <div class="tv-barra-botoes">
+        <button type="button" class="ghost-button" tabindex="-1" data-filme="ant" hidden>⏮ Anterior</button>
+        <button type="button" class="ghost-button" tabindex="-1" data-filme="-10">⟲ 10 s</button>
+        <button type="button" class="primary-button" tabindex="-1" data-filme="pausa">Pausar</button>
+        <button type="button" class="ghost-button" tabindex="-1" data-filme="+30">30 s ⟳</button>
+        <button type="button" class="ghost-button" tabindex="-1" data-filme="prox" hidden>Próximo ⏭</button>
+      </div>
+      <p class="tv-faixa-dicas"><span>◀ 10 s · ▶ 30 s</span><span id="tvFilmeDicaEp">▲▼ Volume</span><span>Cruz pausa · Bola / Esc voltar</span></p>
+    </div>
+    <button type="button" class="dialog-close focusable" data-close aria-label="Voltar">×</button>
+  </dialog>
   <dialog id="tvListasDlg" class="dialog" aria-labelledby="tvListasTitulo">
     <div class="dialog-shell">
       <button type="button" class="dialog-close focusable" data-close aria-label="Fechar">×</button>
@@ -720,6 +754,7 @@
   <script src="../node_modules/hls.js/dist/hls.min.js"></script>
   <script src="../node_modules/mpegts.js/dist/mpegts.js"></script>
   <script src="tv-m3u.js"></script>
+  <script src="tv-secoes.js"></script>
   <script src="tv.js"></script>
   <script src="nav.js"></script>
   <script src="retro/botoes.js"></script>
