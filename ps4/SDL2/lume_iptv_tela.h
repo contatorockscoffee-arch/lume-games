@@ -739,4 +739,6 @@ static void iptvPress(int b) {
     else if (b == LB_TRIANGLE) { if (const LumeCanal* k = ivCanalFoco()) { lume_iptv_favorito_troca(k->url); toast(lume_iptv_favorito(k->url) ? "Guardado nos favoritos" : "Tirado dos favoritos"); } }
     if (c != ivCanal) ivParadoMs = 0;
 }
+#else
+static const bool ivDentro = false;   // PS4: sem aba TV
 #endif
