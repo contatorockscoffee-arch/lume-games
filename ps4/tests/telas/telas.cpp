@@ -317,6 +317,7 @@ static void telasTvAoVivo() {
 // Lista com filmes e séries (iptv-falso.cpp, fMisto): início com os cartões, Filmes (pastas, capa, tela cheia, fim),
 // Séries (série, temporadas, episódios em ordem, o próximo episódio sozinho) e a volta pela Bola até o início.
 static void telasTvFilmesSeries() {
+    ivSecao = IVS_VIVO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false;   // as telas rodam duas vezes (tema escuro e claro)
     iptvFalsoMisto(1); vai(TAB_IPTV); espera(200);
     if (ivNTipo[0] != 64 || ivNTipo[1] != 6 || ivNTipo[2] != 7) falha("a lista mista contou %d canais, %d filmes, %d episódios (devia 64, 6, 7)", ivNTipo[0], ivNTipo[1], ivNTipo[2]);
     if (ivSeries.size() != 2) falha("os 7 episódios viraram %d séries (devia 2)", (int)ivSeries.size());
