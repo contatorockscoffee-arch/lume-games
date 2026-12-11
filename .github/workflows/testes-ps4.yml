@@ -23,6 +23,8 @@ jobs:
         run: sh ps4/tests/test_torrent_espera.sh
       - name: Extração de .7z/.zip uma por vez e download novo espera (dados inventados)
         run: sh ps4/tests/test_extracao.sh
+      - name: Jogo em .zip do 7-Zip e do zip no máximo abre no emulador (ROMs inventadas)
+        run: sh ps4/tests/test_zip_rom.sh
       - name: Download do Archive direto, sem o servidor no meio (dados inventados)
         run: sh ps4/tests/test_archive_direto.sh
       - name: ROMs iguais num card só (dados inventados)

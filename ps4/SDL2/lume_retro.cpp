@@ -58,6 +58,7 @@
 #include <arpa/inet.h>
 
 extern "C" char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, int* outlen); // _common/png.cpp
+#include "lume_unzip.h"   // lume_inflate_cru: a ROM de dentro do .zip
 
 #define FB_MAX_W 1920
 #ifdef LUME_LINUX
@@ -1042,7 +1043,7 @@ static uint8_t* unzipFirst(const uint8_t* z, size_t n, const char* exts, size_t*
         if (data + csize > n) return nullptr;
         const char* slash = strrchr(name, '/'); snprintf(outName, nameLen, "%s", slash ? slash + 1 : name);
         if (method == 0) { uint8_t* b = (uint8_t*)malloc(csize ? csize : 1); memcpy(b, z + data, csize); *outLen = csize; return b; }
-        if (method == 8) { int ol = 0; char* b = stbi_zlib_decode_noheader_malloc((const char*)z + data, (int)csize, &ol); if (!b || (uint32_t)ol != usize) { free(b); return nullptr; } *outLen = (size_t)ol; return (uint8_t*)b; }
+        if (method == 8) return (uint8_t*)lume_inflate_cru(z + data, csize, usize, outLen);
         return nullptr;
     }
     return nullptr;

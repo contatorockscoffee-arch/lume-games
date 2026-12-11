@@ -70,3 +70,11 @@ int lume_unzip_all(const char* zipPath, const char* destDir, int (*accepts)(cons
     if (done == 0 && why && !why[0]) snprintf(why, whyLen, "O .zip está vazio");
     return done > 0 ? done : -1;
 }
+
+// Antes: o inflate do stb_image (o mesmo das imagens)
+char* stbi_zlib_decode_noheader_malloc(const char* buffer, int len, int* outlen);
+void* lume_inflate_cru(const void* src, size_t n, size_t esperado, size_t* outLen) {
+    int ol = 0; char* b = stbi_zlib_decode_noheader_malloc((const char*)src, (int)n, &ol);
+    if (!b || (size_t)ol != esperado) { free(b); return NULL; }
+    *outLen = (size_t)ol; return b;
+}

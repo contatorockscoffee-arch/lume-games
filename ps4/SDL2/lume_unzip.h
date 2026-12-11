@@ -11,6 +11,10 @@ extern "C" {
 int lume_unzip_all(const char* zipPath, const char* destDir, int (*accepts)(const char* name, void* user), void* user,
                    char* mainOut, int mainLen, char* why, int whyLen, volatile int* cancel);
 
+// Um arquivo do zip comprimido com deflate (método 8), inteiro na memória: devolve o conteúdo (malloc) com
+// exatamente `esperado` bytes, ou NULL. É o que o emulador usa para abrir a ROM de dentro de um .zip.
+void* lume_inflate_cru(const void* src, size_t n, size_t esperado, size_t* outLen);
+
 #ifdef __cplusplus
 }
 #endif
