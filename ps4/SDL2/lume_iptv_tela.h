@@ -36,6 +36,11 @@ static Img ivVideo = {0, 0, 0, 0, false}; static uint32_t ivVideoVer = 0;
 static std::unordered_map<std::string, Img> ivLogos;
 
 int lume_iptv_aba(void) { return tab == TAB_IPTV; }
+// A TV é um modo de tela inteira (como o modo emulador): sem a barra de abas do Lume; no topo, as seções e a busca.
+// L1/R1 passam pelas seções e, depois da última (ou antes da primeira), seguem para as abas do Lume.
+// Bola na raiz (no início, ou nos grupos de uma lista só de canais) sai da TV e volta para a aba de antes.
+static void setTab(int t); static int ivTabAntes = -1;
+static void iptvEntrou(int antes) { if (antes != TAB_IPTV) ivTabAntes = antes; }
 
 // ---------------------------------------------------------------- canais visíveis
 static unsigned ivDobra(const char*& s) {   // letra minúscula e sem acento (Latin-1 em UTF-8); o resto passa igual
@@ -457,13 +462,13 @@ static void iptvJanela() {
 }
 static void iptvDicas() {
     ivEmDia();
-    if (lume_iptv_canais().empty()) { dica(B_OPT, "Listas"); return; }
-    if (ivSecao == IVS_INICIO) { dica(B_X, "Entrar"); dica(B_OPT, "Listas"); return; }
+    if (lume_iptv_canais().empty()) { dica(B_OPT, "Listas"); dica(B_BOLA, "Sair da TV"); return; }
+    if (ivSecao == IVS_INICIO) { dica(B_X, "Entrar"); dica(B_OPT, "Listas"); dica(B_BOLA, "Sair da TV"); return; }
     bool temporadas = ivSecao == IVS_SERIES && ivSerie >= 0;
     if (ivZona == 0) {
         dica(B_X, ivSecao == IVS_FILMES ? "Ver filmes" : ivSecao == IVS_SERIES ? (temporadas ? "Ver episódios" : "Ver séries") : "Ver canais");
         if (!temporadas) dica(B_QUAD, "Buscar");
-        dica(B_OPT, "Listas"); if (temporadas) dica(B_BOLA, "Séries"); else if (ivTemInicio()) dica(B_BOLA, "Início");
+        dica(B_OPT, "Listas"); if (temporadas) dica(B_BOLA, "Séries"); else if (ivTemInicio()) dica(B_BOLA, "Início"); else dica(B_BOLA, "Sair da TV");
         return;
     }
     if (const LumeCanal* c = ivCanalFoco()) {
@@ -524,15 +529,53 @@ static void ivListasPress(int b) {
     }
 }
 // Entra numa seção pelo cartão do início (3 = a janela das listas)
-static void ivEntra(int i) {
-    if (i == 3) { ivJanListas = true; ivConfirma = -1; return; }
-    int s = i == 0 ? IVS_VIVO : i == 1 ? IVS_FILMES : IVS_SERIES, n = i == 0 ? ivNTipo[0] : i == 1 ? ivNTipo[1] : ivNTipo[2];
-    if (!n) { toast(i == 0 ? "Esta lista não tem canais ao vivo" : i == 1 ? "Esta lista não tem filmes" : "Esta lista não tem séries"); return; }
-    ivSecao = s; ivSerie = -1; ivGrupos.clear(); ivGrupo = 0; ivZona = 0; ivTopoG = ivTopoC = 0; ivParadoMs = 0;
+static void ivEntraSecao(int s) {
+    ivPara(); ivSecao = s; ivSerie = -1; ivGrupos.clear(); ivGrupo = 0; ivZona = 0; ivTopoG = ivTopoC = 0; ivParadoMs = 0;
     if (ivBusca[0]) { ivBusca[0] = 0; ivTexto[0] = 0; }
     ivRemonta(false);
 }
-// Abre a série em foco: as temporadas à esquerda, os episódios da primeira no meio
+static void ivEntra(int i) {
+    if (i == 3) { ivJanListas = true; ivConfirma = -1; return; }
+    int n = i == 0 ? ivNTipo[0] : i == 1 ? ivNTipo[1] : ivNTipo[2];
+    if (!n) { toast(i == 0 ? "Esta lista não tem canais ao vivo" : i == 1 ? "Esta lista não tem filmes" : "Esta lista não tem séries"); return; }
+    ivEntraSecao(i == 0 ? IVS_VIVO : i == 1 ? IVS_FILMES : IVS_SERIES);
+}
+// Seções que esta lista tem, na ordem do topo
+static int ivSecoes(int* s) {
+    int n = 0; if (lume_iptv_canais().empty()) return 0;
+    if (ivTemInicio()) s[n++] = IVS_INICIO; if (ivNTipo[0]) s[n++] = IVS_VIVO; if (ivNTipo[1]) s[n++] = IVS_FILMES; if (ivNTipo[2]) s[n++] = IVS_SERIES;
+    return n;
+}
+static void ivSairTv() { int a = ivTabAntes; setTab(a >= 0 && a != TAB_IPTV ? a : navTabStep(TAB_IPTV, -1)); }
+static void ivSecaoPasso(int d) {
+    int s[4], n = ivSecoes(s), k = -1; for (int i = 0; i < n; i++) if (s[i] == ivSecao) k = i;
+    if (k < 0 || k + d < 0 || k + d >= n) { setTab(navTabStep(TAB_IPTV, d)); return; }
+    if (s[k + d] == IVS_INICIO) { ivPara(); ivSecao = IVS_INICIO; ivSerie = -1; if (ivBusca[0]) { ivBusca[0] = 0; ivTexto[0] = 0; } ivRemonta(false); }
+    else ivEntraSecao(s[k + d]);
+}
+static const char* ivSecaoNome(int s) { return s == IVS_INICIO ? "Início" : s == IVS_VIVO ? "TV ao vivo" : s == IVS_FILMES ? "Filmes" : "Séries"; }
+// Topo da TV: marca, as seções (pílula na escolhida), a busca sempre à vista e a dica de como sair
+static void iptvTopo() {
+    const int y = 24, h = 64, cy = y + h / 2; bool e = estreita(); int x = MX(), f = e ? LF_M24 : LF_M28, pad = e ? 16 : 24;
+    drawMarca(x, cy - 21, 42); x = drawText(LF_M36, x + 48, textYCenter(LF_M36, y, h), "Lume TV", T->texto) + (e ? 22 : 40);
+    int s[4], n = ivSecoes(s);
+    for (int i = 0; i < n; i++) {
+        const char* nome = ivSecaoNome(s[i]); int w = textW(f, nome) + 2 * pad; bool at = s[i] == ivSecao;
+        if (at) fillRound(x, cy - 30, w, 60, 30, T->brasa);
+        drawTextC(f, x + w / 2, textYCenter(f, cy - 30, 60), nome, at ? T->sobreBrasa : T->apoio); marcaControle(x, cy - 30, w, 60, nome); x += w + 4;
+    }
+    // busca: o que foi buscado, ou o convite; fica apagada onde não dá para buscar (início e temporadas)
+    bool pode = n && ivSecao != IVS_INICIO && !(ivSecao == IVS_SERIES && ivSerie >= 0);
+    int bw = e ? 330 : 460, bx = SW - MX() - bw; if (bx < x + 16) { bw -= x + 16 - bx; bx = x + 16; }
+    if (bw < 160) return;
+    fillRound(bx, cy - 30, bw, 60, 30, T->chapa); strokeRound(bx, cy - 30, bw, 60, 30, 2, ivBusca[0] ? T->luz : withA(T->linha, 200));
+    drawIcone(IC_BUSCA, bx + 34, cy, 26, pode ? T->luz : withA(T->apoio, 140), 26);
+    if (ivBusca[0]) drawTextFit(LF_R24, bx + 62, textYCenter(LF_R24, cy - 30, 60), ivBusca, T->texto, bw - 80);
+    else {
+        int fw = drawText(LF_R24, bx + 62, textYCenter(LF_R24, cy - 30, 60), "Buscar", pode ? T->apoio : withA(T->apoio, 140));
+        if (pode) drawTextFitR(LF_R24, bx + bw - 24, textYCenter(LF_R24, cy - 30, 60), "Quadrado", withA(T->apoio, 170), bx + bw - 24 - fw - 20);
+    }
+}: as temporadas à esquerda, os episódios da primeira no meio
 static void ivAbreSerie() {
     if (!ivNasSeries() || ivCanal >= (int)ivVis.size()) return;
     ivVoltaGrupo = ivGrupo; ivVoltaCanal = ivCanal; ivSerie = ivVis[ivCanal]; ivGrupos.clear(); ivGrupo = 0;
@@ -543,7 +586,7 @@ static void ivFechaSerie() {
     ivGrupo = iclamp(ivVoltaGrupo, 0, imax(0, (int)ivGrupos.size() - 1)); ivMontaCanais();
     ivCanal = iclamp(ivVoltaCanal, 0, imax(0, (int)ivVis.size() - 1)); ivZona = 1;
 }
-static bool iptvPegaTudo() { return tab == TAB_IPTV && (ivCheia || ivTeclado || ivJanListas); }   // L1/R1 não trocam de aba
+static bool iptvPegaTudo() { return tab == TAB_IPTV; }   // modo TV: L1/R1 passam pelas seções (ivSecaoPasso)
 static void iptvPress(int b) {
     ivEmDia();
     if (ivTeclado) { ivTecladoPress(b); return; }
@@ -558,7 +601,9 @@ static void iptvPress(int b) {
         dirty = true; return;
     }
     if (b == LB_OPTIONS) { ivJanListas = true; ivListaSel = lume_iptv_listas().empty() ? 0 : ivListaSel; ivConfirma = -1; return; }
-    if (lume_iptv_canais().empty()) { if (b == LB_CROSS) { ivJanListas = true; ivListaSel = (int)lume_iptv_listas().size(); } return; }
+    if (b == LB_L1 || b == LB_R1) { ivSecaoPasso(b == LB_R1 ? 1 : -1); return; }
+    if (lume_iptv_canais().empty()) { if (b == LB_CROSS) { ivJanListas = true; ivListaSel = (int)lume_iptv_listas().size(); } else if (b == LB_CIRCLE) ivSairTv(); return; }
+    if (ivSecao == IVS_INICIO && b == LB_CIRCLE) { ivSairTv(); return; }
     if (ivSecao == IVS_INICIO) {
         if (b == LB_LEFT && ivInicioSel > 0) ivInicioSel--; else if (b == LB_RIGHT && ivInicioSel < 3) ivInicioSel++;
         else if (b == LB_CROSS) ivEntra(ivInicioSel);
@@ -574,6 +619,7 @@ static void iptvPress(int b) {
         else if ((b == LB_RIGHT || b == LB_CROSS) && nc) { ivZona = 1; ivParadoMs = 0; }
         else if (b == LB_CIRCLE && temporadas) ivFechaSerie();
         else if (b == LB_CIRCLE && ivTemInicio()) { ivPara(); ivSecao = IVS_INICIO; if (ivBusca[0]) { ivBusca[0] = 0; ivTexto[0] = 0; } ivRemonta(false); }
+        else if (b == LB_CIRCLE) { ivSairTv(); return; }
         if (g != ivGrupo) { ivMontaCanais(); ivCanal = 0; ivTopoC = 0; }
         return;
     }
