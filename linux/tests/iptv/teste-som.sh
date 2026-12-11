@@ -3,7 +3,7 @@
 # O canal é inventado (ffmpeg testsrc2 + tom de 440 Hz) e servido "ao vivo" (no ritmo do relógio) só no próprio computador.
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd); C="$R/linux/app/compat"; T=$(mktemp -d); SRV=""
-trap '[ -n "$SRV" ] && kill $SRV 2>/dev/null; rm -rf "$T"' EXIT
+trap '[ -n "$SRV" ] && kill $SRV 2>/dev/null; rm -rf "$T"; true' EXIT
 AV=$(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale libswresample)
 g++ -O2 -g -std=gnu++17 -w -DLUME_LINUX -I "$C" -I "$R/ps4/SDL2" -o "$T/som" \
     "$R/linux/tests/iptv/teste-som.cpp" "$C/lume_iptv.cpp" "$C/lume_m3u.cpp" "$C/lume_iptv_conta.cpp" "$C/stb_image_impl.cpp" \
@@ -17,7 +17,7 @@ ffmpeg -loglevel error -re -i "$T/canal.ts" -c copy -f mpegts -listen 1 "http://
 sleep 1
 mkdir -p "$T/tv"; r=0
 LUME_IPTV_DIR="$T/tv" "$T/som" "http://127.0.0.1:$P/canal.ts" 25 > "$T/saida.txt" 2>&1 || r=$?
-cat "$T/saida.txt"
+cat "$T/saida.txt"; echo "(o teste saiu com $r)"
 # o registro nunca mostra endereço de canal
 if grep -F "[iptv]" "$T/saida.txt" | grep -qE "https?://|127\.0\.0\.1"; then echo "FALHOU: endereço de canal no registro"; exit 1; fi
 exit $r

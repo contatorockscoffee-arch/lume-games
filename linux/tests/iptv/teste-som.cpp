@@ -98,5 +98,5 @@ int main(int argc, char** argv) {
     if (estalos) { printf("FALHOU: %d estalos no som (pedaço de silêncio ou som jogado fora)\n", estalos); r = 1; }
     if (quadros < dur * 5) { printf("FALHOU: só %d quadros na tela em %.0f s (o vídeo travou)\n", quadros, dur); r = 1; }
     if (!r) printf("ok: som contínuo, sem secar e sem estalos, com o vídeo andando\n");
-    return r;
+    fflush(stdout); _exit(r);   // sem destruir o que as threads do tocador ainda podem estar usando
 }
