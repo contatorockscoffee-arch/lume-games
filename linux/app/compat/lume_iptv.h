@@ -51,3 +51,11 @@ void lume_iptv_parar(void);
 void lume_iptv_saida(int w, int h);
 int  lume_iptv_quadro(uint32_t* px, int w, int h, uint32_t* versao);   // 1 = copiou um quadro novo nesse tamanho
 int  lume_iptv_estado(char* aviso, int n);
+// Filme e episódio: pausar, pular (a partir de onde está; + avança, - volta) e onde está (dur 0 = sem fim conhecido)
+void lume_iptv_pausa(int pausado);
+int  lume_iptv_pausado(void);
+void lume_iptv_pular(double segundos);
+int  lume_iptv_tempo(double* pos, double* dur);   // 1 = sabe onde está
+// Volume da TV (0 a 100), só o som do tocador
+void lume_iptv_volume(int v);
+int  lume_iptv_volume_atual(void);

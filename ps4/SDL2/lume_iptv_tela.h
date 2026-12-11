@@ -188,7 +188,58 @@ static bool ivProximoEpisodio() {
     ivGrupo++; ivMontaCanais(); if (ivVis.empty()) return false; ivCanal = 0; ivTopoC = 0;
     const LumeCanal* c = ivCanalFoco(); ivToca(*c); lume_iptv_visto(c->url); ivFaixaMs = 4500; return true;
 }
-static void iptvSaiu() { ivPara(); ivCheia = false; ivJanListas = false; ivTeclado = false; }
+static void IvColsTam();
+// Anterior: o de antes na temporada; no primeiro, o último da temporada anterior
+static bool ivEpisodioAnterior() {
+    if (ivSecao != IVS_SERIES || ivSerie < 0) return false;
+    if (ivCanal > 0) { ivTrocaCheia(-1); return true; }
+    if (ivGrupo <= 0) return false;
+    ivGrupo--; ivMontaCanais(); if (ivVis.empty()) return false; ivCanal = (int)ivVis.size() - 1;
+    const LumeCanal* c = ivCanalFoco(); ivToca(*c); lume_iptv_visto(c->url); ivFaixaMs = 4500; return true;
+}
+// Filme e episódio em tela cheia: as setas nunca trocam de filme. Para os lados voltam 10 s ou avançam 30 s; cima e
+// baixo mudam o volume. X mostra os botões (foco em Pausar); somem sozinhos em 5 s com o filme rodando e ficam com ele
+// pausado. Bola com os botões abertos só esconde. Os canais ao vivo seguem trocando com cima e baixo.
+enum { IVB_ANTERIOR, IVB_VOLTA, IVB_PAUSA, IVB_FRENTE, IVB_PROXIMO };
+static bool ivCtrl = false; static int ivCtrlSel = 0, ivCtrlMs = 0, ivCtrlSeg = -1;
+static int ivBotoes(int* b) {
+    int n = 0; bool ep = ivSecao == IVS_SERIES && ivSerie >= 0;
+    if (ep) b[n++] = IVB_ANTERIOR; b[n++] = IVB_VOLTA; b[n++] = IVB_PAUSA; b[n++] = IVB_FRENTE; if (ep) b[n++] = IVB_PROXIMO; return n;
+}
+static const char* ivBotaoNome(int k) {
+    return k == IVB_ANTERIOR ? "Episódio anterior" : k == IVB_VOLTA ? "10 s para trás" : k == IVB_PAUSA ? (lume_iptv_pausado() ? "Continuar" : "Pausar") : k == IVB_FRENTE ? "30 s para frente" : "Próximo episódio";
+}
+static void ivVolume(int d) { int v = iclamp(lume_iptv_volume_atual() + d, 0, 100); lume_iptv_volume(v); char t[40]; snprintf(t, sizeof t, "Volume %d%%", v); toast(t); }
+static void ivSaiCheia() { ivCheia = false; ivFaixaMs = 0; ivCtrl = false; IvColsTam(); }
+static void ivFilmePress(int b) {
+    const LumeCanal* c = ivCanalFoco();
+    if (b == LB_TRIANGLE) { if (c) { lume_iptv_favorito_troca(c->url); toast(lume_iptv_favorito(c->url) ? "Guardado nos favoritos" : "Tirado dos favoritos"); } return; }
+    if (ivFalhou()) {   // acabou ou deu erro: X de novo, Bola sai
+        ivCtrl = false;
+        if (b == LB_CROSS && c) { ivToca(*c); ivFaixaMs = 4500; } else if (b == LB_CIRCLE) ivSaiCheia();
+        return;
+    }
+    if (ivCtrl) {
+        int bt[5], n = ivBotoes(bt); ivCtrlSel = iclamp(ivCtrlSel, 0, n - 1); ivCtrlMs = 5000;
+        if (b == LB_CIRCLE) ivCtrl = false;
+        else if (b == LB_LEFT) ivCtrlSel = imax(0, ivCtrlSel - 1);
+        else if (b == LB_RIGHT) ivCtrlSel = imin(n - 1, ivCtrlSel + 1);
+        else if (b == LB_UP || b == LB_DOWN) ivVolume(b == LB_UP ? 10 : -10);
+        else if (b == LB_CROSS) {
+            int k = bt[ivCtrlSel];
+            if (k == IVB_PAUSA) lume_iptv_pausa(!lume_iptv_pausado());
+            else if (k == IVB_VOLTA || k == IVB_FRENTE) lume_iptv_pular(k == IVB_VOLTA ? -10 : 30);
+            else if (k == IVB_ANTERIOR) { if (!ivEpisodioAnterior()) toast("Este é o primeiro episódio"); }
+            else if (!ivProximoEpisodio()) toast("Este é o último episódio");
+        }
+        return;
+    }
+    if (b == LB_CROSS) { int bt[5], n = ivBotoes(bt); ivCtrl = true; ivCtrlMs = 5000; for (int i = 0; i < n; i++) if (bt[i] == IVB_PAUSA) ivCtrlSel = i; }
+    else if (b == LB_CIRCLE) ivSaiCheia();
+    else if (b == LB_LEFT || b == LB_RIGHT) { lume_iptv_pular(b == LB_LEFT ? -10 : 30); toast(b == LB_LEFT ? "10 s para trás" : "30 s para frente"); }
+    else if (b == LB_UP || b == LB_DOWN) ivVolume(b == LB_UP ? 10 : -10);
+}
+static void iptvSaiu() { ivPara(); ivCheia = false; ivCtrl = false; ivJanListas = false; ivTeclado = false; }
 // Área da prévia (à direita) para o tamanho em que o tocador entrega o vídeo
 struct IvCols { int gx, gw, cx, cw, px, pw, y, h, vx, vy, vw, vh; };
 static IvCols ivCols() {
@@ -201,6 +252,7 @@ static void ivVideoTam(int w, int h) {
     imgFree(ivVideo); ivVideo = imgNew(w, h); if (ivVideo.px) for (int i = 0; i < w * h; i++) ivVideo.px[i] = 0xFF000000u;
     ivVideo.opaca = true; ivVideoVer = 0; lume_iptv_saida(w, h);
 }
+static void IvColsTam() { IvCols k = ivCols(); ivVideoTam(k.vw, k.vh); }
 
 // ---------------------------------------------------------------- a cada quadro (lume_tick)
 static bool iptvTick(int dt) {
@@ -215,6 +267,11 @@ static bool iptvTick(int dt) {
         if (ivVideo.px && lume_iptv_quadro(ivVideo.px, ivVideo.w, ivVideo.h, &ivVideoVer)) { ivVideo.id = serieNova(); suja = true; }
     }
     if (ivFaixaMs > 0) { ivFaixaMs -= dt; if (ivFaixaMs <= 0) suja = true; }
+    if (ivCtrl && (!ivCheia || ivSecao == IVS_VIVO || ivFalhou())) { ivCtrl = false; suja = true; }
+    if (ivCtrl) {
+        if (!lume_iptv_pausado()) { ivCtrlMs -= dt; if (ivCtrlMs <= 0) { ivCtrl = false; suja = true; } }
+        double pos = 0, dur = 0; if (lume_iptv_tempo(&pos, &dur) && (int)pos != ivCtrlSeg) { ivCtrlSeg = (int)pos; suja = true; }
+    }
     if (ivCheia && ivEstado == LUME_IPTV_FIM && ivProximoEpisodio()) suja = true;
     // filmes e séries não têm prévia: fora da tela cheia, nada toca
     if (ivSecao != IVS_VIVO) { if (!ivCheia && !ivTocando.empty()) ivPara(); return suja; }
@@ -401,6 +458,32 @@ static void desenhaIPTV() {
     if (tocando && ivFalhou()) y += wrapText(LF_R24, x, y, ivAviso, T->erro, w, 34, 3, true) * 34 + 10;
     if (y < k.y + k.h - 90) wrapText(LF_R24, x, k.y + k.h - 84, "X assiste em tela cheia. Lá, cima e baixo trocam de canal.", withA(T->apoio, 200), w, 32, 2, true);
 }
+static void ivHora(SB& t, double s) { int k = (int)s; if (k < 0) k = 0; if (k >= 3600) t.i(k / 3600).s(":").s(k / 60 % 60 < 10 ? "0" : ""); t.i(k / 60 % 60).s(":").s(k % 60 < 10 ? "0" : "").i(k % 60); }
+// Botões do filme e do episódio: nome, onde está, barra e a fileira de botões (foco na cor da brasa)
+static void ivDesenhaBotoes(const LumeCanal& c) {
+    int bt[5], n = ivBotoes(bt); ivCtrlSel = iclamp(ivCtrlSel, 0, n - 1);
+    int h = 270, y = SH - h - 40, x = MX(), w = LARG(); SB t;
+    fillRound(x, y, w, h, 32, withA(Col{12, 10, 9, 255}, 230)); strokeRound(x, y, w, h, 32, 2, withA(T->luz, 120));
+    int tx = x + 36, dir = x + w - 36; double pos = 0, dur = 0; bool sabe = lume_iptv_tempo(&pos, &dur) != 0;
+    t.clear(); if (sabe) { ivHora(t, pos); if (dur > 0) { t.s(" / "); ivHora(t, dur); } }
+    if (t.n) drawTextR(LF_R28, dir, y + 34, t.b, Col{220, 210, 200, 255});
+    SB nome; nome.clear(); nome.s(c.nome.c_str());
+    if (c.tipo == LUME_M3U_EPISODIO && ivSecao == IVS_SERIES) { nome.clear(); nome.s(c.serie.empty() ? c.nome.c_str() : c.serie.c_str()); nome.s("  •  T").i(c.temporada); if (c.episodio > 0) nome.s(" E").i(c.episodio); }
+    drawTextFit(LF_L40, tx, y + 28, nome.b, C_BRANCO, dir - tx - 320);
+    int by = y + 96; fillRound(tx, by, dir - tx, 10, 5, withA(C_BRANCO, 60));
+    if (sabe && dur > 0) { double r = pos / dur; if (r > 1) r = 1; int f = (int)((dir - tx) * r); if (f > 0) fillRound(tx, by, imax(10, f), 10, 5, T->brasa); }
+    int gap = 16, bw[5], tot = 0; for (int i = 0; i < n; i++) { bw[i] = textW(LF_R24, ivBotaoNome(bt[i])) + 44; tot += bw[i] + (i ? gap : 0); }
+    if (tot > dir - tx) { int cada = (dir - tx - gap * (n - 1)) / n; tot = 0; for (int i = 0; i < n; i++) { bw[i] = cada; tot += cada + (i ? gap : 0); } }
+    int bx = x + (w - tot) / 2, yy = by + 44, bh = 68;
+    for (int i = 0; i < n; i++) {
+        bool f = i == ivCtrlSel;
+        fillRound(bx, yy, bw[i], bh, 34, f ? T->brasa : withA(C_BRANCO, 34));
+        if (f) strokeRound(bx - 4, yy - 4, bw[i] + 8, bh + 8, 38, 3, T->luz);
+        drawTextFitC(LF_R24, bx + bw[i] / 2, yy + 18, ivBotaoNome(bt[i]), C_BRANCO, bw[i] - 20);
+        bx += bw[i] + gap;
+    }
+    drawTextFitC(LF_R24, SW / 2, y + h - 40, "Setas escolhem  •  X aperta  •  Cima e baixo: volume  •  Bola esconde", Col{200, 190, 180, 255}, w - 80);
+}
 // Tela cheia: só o vídeo; a faixa com logo e nome aparece ao trocar de canal (e com qualquer botão)
 static void desenhaIPTVCheia() {
     ivEmDia();
@@ -417,6 +500,7 @@ static void desenhaIPTVCheia() {
         }
         else drawTextFitC(LF_R28, SW / 2, SH / 2 + 130, vivo ? "Abrindo o canal…" : "Abrindo…", Col{200, 190, 180, 255}, SW - 200);
     }
+    if (c && ivCtrl && ivSecao != IVS_VIVO && !ivFalhou()) { ivDesenhaBotoes(*c); return; }
     if (!c || (ivFaixaMs <= 0 && ivEstado == LUME_IPTV_TOCANDO)) return;
     int h = 190, y = SH - h - 40, x = MX(), w = LARG(); SB t;
     fillRound(x, y, w, h, 32, withA(Col{12, 10, 9, 255}, 225)); strokeRound(x, y, w, h, 32, 2, withA(T->luz, 120));
@@ -431,7 +515,7 @@ static void desenhaIPTVCheia() {
     if (lume_iptv_favorito(c->url)) t.s("  •  Favorito");
     int dicasW = imin(560, (dir - tx) / 2);   // em 4:3 o grupo e as dicas dividem a linha sem encostar
     drawTextFit(LF_R24, tx, y + 140, t.b, Col{200, 190, 180, 255}, dir - tx - dicasW - 40);
-    drawTextFitR(LF_R24, dir, y + 140, ivSecao == IVS_SERIES ? "Cima e baixo trocam de episódio  •  Bola volta" : ivSecao == IVS_FILMES ? "Triângulo favorita  •  Bola volta" : "Cima e baixo trocam  •  Triângulo favorita  •  Bola volta", Col{200, 190, 180, 255}, dicasW);
+    drawTextFitR(LF_R24, dir, y + 140, ivSecao != IVS_VIVO ? "X mostra os botões  •  Lados: 10 s e 30 s  •  Bola volta" : "Cima e baixo trocam  •  Triângulo favorita  •  Bola volta", Col{200, 190, 180, 255}, dicasW);
 }
 static const char* ivEspecial(int k) { return k == 0 ? (ivTPag == 1 ? "abc" : "ABC") : k == 1 ? (ivTPag == 2 ? "abc" : "#+=") : k == 2 ? (ivTecEndereco ? "http://" : "Espaço") : k == 3 ? "Apagar" : ivTecEndereco ? "Adicionar" : "Pronto"; }
 static void iptvJanela() {
@@ -592,6 +676,7 @@ static void iptvPress(int b) {
     ivEmDia();
     if (ivTeclado) { ivTecladoPress(b); return; }
     if (ivJanListas) { ivListasPress(b); return; }
+    if (ivCheia && ivSecao != IVS_VIVO) { ivFilmePress(b); dirty = true; return; }
     if (ivCheia) {
         if (b == LB_CIRCLE) { ivCheia = false; ivFaixaMs = 0; IvCols k = ivCols(); ivVideoTam(k.vw, k.vh); }
         else if (b == LB_UP) ivTrocaCheia(-1);

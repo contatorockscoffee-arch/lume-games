@@ -368,6 +368,42 @@ static void telasTvTelaInteira() {
     if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("Bola nos grupos de Filmes devia voltar ao início, não sair"); ap(LB_CIRCLE);
     iptvFalsoMisto(0); vai(TAB_JOGOS);
 }
+// Filme e episódio em tela cheia: as setas nunca trocam de filme (para os lados voltam 10 s e avançam 30 s; cima e
+// baixo mudam o volume). X mostra os botões na tela com o foco em Pausar; somem sozinhos com o filme rodando e ficam
+// com ele pausado. Bola com os botões abertos só esconde; a segunda sai. Série: botões de episódio anterior e próximo.
+static void telasTvFilmeControles() {
+    ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
+    iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
+    ap(LB_RIGHT); ap(LB_CROSS); if (ivSecao != IVS_FILMES) falha("X no cartão Filmes não abriu os filmes");
+    ap(LB_CROSS); ap(LB_CROSS); if (!ivCheia || fTocando.find("/movie/") == std::string::npos) { falha("X no filme não abriu em tela cheia"); return; }
+    std::string filme = fTocando; fPulos = 0; fVolume = 100;
+    ap(LB_DOWN); ap(LB_UP); ap(LB_DOWN);
+    if (fTocando != filme) falha("cima e baixo trocaram de filme (só os canais trocam assim)");
+    if (fVolume >= 100) falha("baixo no filme não abaixou o volume");
+    ap(LB_RIGHT); if (fTocando != filme || fPulos != 30) falha("direita no filme não avançou 30 s (pulou %.0f)", fPulos);
+    ap(LB_LEFT); if (fTocando != filme || fPulos != 20) falha("esquerda no filme não voltou 10 s (pulou %.0f)", fPulos);
+    ap(LB_CROSS); tela("tv-filme-botoes");
+    if (!escrito("Pausar") || !escritoParte("10 s") || !escritoParte("30 s")) falha("X no filme não mostrou os botões");
+    if (escrito("Próximo episódio")) falha("o filme mostrou botão de episódio");
+    ap(LB_CROSS); if (!fPausado) falha("X no botão Pausar não pausou");
+    espera(7000); tela("tv-filme-pausado"); if (!escrito("Continuar")) falha("pausado, os botões sumiram ou não mostram Continuar");
+    ap(LB_LEFT); ap(LB_CROSS); if (fPulos != 10 || fTocando != filme) falha("o botão de 10 s para trás não voltou");
+    ap(LB_RIGHT, 2); ap(LB_CROSS); if (fPulos != 40) falha("o botão de 30 s para frente não avançou");
+    espera(7000); tela("tv-filme-sem-botoes"); if (escrito("Pausar") || escrito("Continuar")) falha("os botões não sumiram sozinhos com o filme rodando");
+    ap(LB_CROSS); ap(LB_CIRCLE); if (!ivCheia || fTocando != filme) falha("Bola com os botões abertos saiu do filme (devia só esconder)");
+    ap(LB_CIRCLE); if (ivCheia) falha("a segunda Bola não saiu do filme");
+    ap(LB_R1); if (ivSecao != IVS_SERIES) { falha("R1 em Filmes não foi para Séries"); return; }
+    ap(LB_CROSS); ap(LB_CROSS); ap(LB_CROSS);
+    if (!ivCheia || ivSerie < 0) { falha("X no primeiro episódio não abriu em tela cheia"); return; }
+    const std::vector<LumeCanal>& C = lume_iptv_canais(); std::string ep = fTocando;
+    ap(LB_DOWN); ap(LB_UP); if (fTocando != ep) falha("cima e baixo trocaram de episódio");
+    ap(LB_CROSS); tela("tv-serie-botoes");
+    if (!escrito("Próximo episódio") || !escrito("Episódio anterior") || !escrito("Pausar")) falha("X no episódio não mostrou os botões de episódio");
+    ap(LB_RIGHT, 2); ap(LB_CROSS);
+    if (ivVis.size() < 2 || fTocando != C[ivVis[1]].url) falha("o botão Próximo episódio não passou para o episódio 2");
+    ap(LB_CIRCLE); ap(LB_CIRCLE); ap(LB_LEFT); ap(LB_CIRCLE); ap(LB_LEFT); ap(LB_CIRCLE);
+    iptvFalsoMisto(0); vai(TAB_JOGOS);
+}
 static void telasBartop() {
     vai(TAB_COMM); commAberta = -1; salas(0); tela("comunidade-sem-conta"); salas(1); tela("comunidade-abrindo"); if (!escrito("Abrindo a Comunidade…")) falha("não diz que está abrindo");
     salas(1, "Sem conexão com a Comunidade (rede inventada)"); tela("comunidade-sem-conexao"); if (escrito("Abrindo a Comunidade…") || !escrito("A Comunidade não abriu")) falha("sem conexão e ainda diz que está abrindo");
@@ -378,7 +414,7 @@ static void telasBartop() {
     abreAjuste(AJ_CTL); lume_controles_ui_comeco(); for (int i = 0; i < 7; i++) { char id[20]; snprintf(id, 20, "AA:BB:CC:00:00:%02d", i); lume_controles_ui_um(id, i == 2 ? "Controle Inventado com um Nome Muito Comprido Mesmo" : "Controle de PS4", i == 0, i ? -1 : 45); }
     lume_controles_ui_fim(1); lume_controles_ui_pronto("Pronto. Nenhum controle novo por perto."); tela("controles"); ap(LB_CIRCLE); lume_remote_prompt("PC Inventado com Nome Comprido", "123456"); tela("acesso-remoto"); ap(LB_CIRCLE);
     lume_update_restart_prompt("9.9.10"); tela("atualizacao-reiniciar"); ap(LB_CIRCLE);
-    telasTvAoVivo(); telasTvFilmesSeries(); telasTvTelaInteira();
+    telasTvAoVivo(); telasTvFilmesSeries(); telasTvTelaInteira(); telasTvFilmeControles();
 }
 #endif
 // O texto mais comprido que a lista da conta mostra em Ajustes (listaTexto, em lume_lista_app.h) cabe inteiro.
