@@ -31,6 +31,9 @@ jobs:
       - name: Interface do Bartop em 16:9 e 4:3 - telas, letras, navegação e tempo dos quadros (dados inventados)
         run: LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/test_interface.sh
 
+      - name: Jogo em .zip abre no emulador (ROMs inventadas; o stb desta máquina é o mesmo do Lume do Bartop)
+        run: sh ps4/tests/test_zip_rom.sh
+
       - name: TV ao vivo - leitor de listas M3U (listas inventadas)
         run: |
           g++ -O1 -g -std=gnu++17 -fsanitize=address,undefined -fno-sanitize-recover=all -I linux/app/compat -o "$RUNNER_TEMP/m3u" linux/tests/iptv/teste-m3u.cpp linux/app/compat/lume_m3u.cpp

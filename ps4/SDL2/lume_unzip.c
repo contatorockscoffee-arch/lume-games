@@ -70,3 +70,12 @@ int lume_unzip_all(const char* zipPath, const char* destDir, int (*accepts)(cons
     if (done == 0 && why && !why[0]) snprintf(why, whyLen, "O .zip está vazio");
     return done > 0 ? done : -1;
 }
+
+// O inflate do miniz (tinfl) lê o fluxo inteiro até o último bit. O do stb_image (versão do Ubuntu 24.04, com que o
+// Lume do Bartop é montado) recusava um .zip perfeito quando o último código do fluxo ficava a menos de 16 bits do
+// fim: "bad huffman code", e o jogo não abria.
+void* lume_inflate_cru(const void* src, size_t n, size_t esperado, size_t* outLen) {
+    size_t ol = 0; void* b = tinfl_decompress_mem_to_heap(src, n, &ol, 0);
+    if (!b || ol != esperado) { mz_free(b); return NULL; }
+    *outLen = ol; return b;
+}

@@ -133,6 +133,10 @@ void        lume_key_for_url(const char* url, char out[24]);
 // A comparação usa primeiro o código do título e, quando não existe, o nome.
 int         lume_feed_find_url(const char* json, int len, const char* titleId, const char* title,
                                const char* oldUrl, char* out, int outLen);
+// O mesmo para uma ROM da fila: sys é o console dela (lume_game_sys). Um item com o mesmo nome de outro console
+// (Sunset Riders do Mega Drive para o Super Nintendo) não serve.
+int         lume_feed_find_rom_url(const char* json, int len, const char* title, int sys,
+                                   const char* oldUrl, char* out, int outLen);
 
 // Sincronização de capas. mode: 0 desligado, 1 tela de primeira abertura, 2 em segundo plano, 3 erro.
 void        lume_sync_state(int mode, int done, int total, int failed, const char* status);
