@@ -4,7 +4,7 @@
 // num canal de filme em 1080i). A saída de som de mentira anda no ritmo de uma placa de verdade (fila de 4 blocos) e conta:
 //   secou   - a placa ficou sem som para tocar (é o "pipocar")
 //   estalos - um pulo no tom: silêncio no meio ou um pedaço de som jogado fora
-// Uso: teste-som <endereço do canal> <segundos>
+// Uso: teste-som <endereço do canal> <segundos>   (TESTE_SOM_MAQUINA_REAL=1: sem a lentidão de mentira, para rodar no Bartop)
 #include "lume_iptv.h"
 #include "lume_cloud.h"
 #include "lume_som_menu.h"
@@ -35,7 +35,8 @@ static std::atomic<int> quadrosDesenhados{0};
 extern "C" int __real_sws_scale(SwsContext*, const uint8_t* const[], const int[], int, int, uint8_t* const[], const int[]);
 extern "C" int __wrap_sws_scale(SwsContext* c, const uint8_t* const src[], const int ss[], int y, int h, uint8_t* const dst[], const int ds[]) {
     int n = ++quadrosDesenhados;
-    usleep(n % 25 == 0 ? 220000 : 22000);   // 22 ms por quadro e, uma vez por segundo, um de 220 ms
+    static const bool real = getenv("TESTE_SOM_MAQUINA_REAL") != nullptr;   // no próprio Bartop: a lentidão é a de verdade
+    if (!real) usleep(n % 25 == 0 ? 220000 : 22000);   // 22 ms por quadro e, uma vez por segundo, um de 220 ms
     return __real_sws_scale(c, src, ss, y, h, dst, ds);
 }
 
