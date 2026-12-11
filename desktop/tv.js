@@ -9,6 +9,7 @@ const fsp=fs.promises;
 const path=require('path');
 const crypto=require('crypto');
 const {lerM3u,absolutizarPlaylist}=require('./app/tv-m3u');
+const {classifica,temporadas}=require('./app/tv-secoes');
 
 const ESQUEMA='lume-tv';
 const UA_PADRAO='VLC/3.0.20 LibVLC/3.0.20';          // muitas listas só respondem a tocadores conhecidos
@@ -26,6 +27,7 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
   const arquivoListas=()=>path.join(dir(),'listas.json');
   const arquivoM3u=id=>path.join(dir(),id+'.m3u');
   const lidas=new Map();                               // id -> {quando, dados}
+  const separadas=new WeakMap();                       // dados -> classificação (ao vivo / filmes / séries), feita uma vez só
 
   async function listas(){
     try{const l=JSON.parse(await fsp.readFile(arquivoListas(),'utf8'));return Array.isArray(l)?l:[]}catch{return []}
@@ -121,6 +123,73 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
     return dados;
   }
 
+
+  // 3.3.0: a lista de 300 mil itens fica aqui no processo principal; a tela só recebe o resumo e as páginas que pede.
+  async function separa(id){
+    const dados=await canais(id);
+    let s=separadas.get(dados);
+    if(!s){
+      s=classifica(dados);
+      const tipos=new Uint8Array(dados.canais.length),porUrl=new Map();       // 1 ao vivo, 2 filme (série fica 0)
+      for(const i of s.aoVivo)tipos[i]=1;
+      for(const i of s.filmes)tipos[i]=2;
+      s.secaoDe=tipos;s.porUrl=porUrl;s.porChave=new Map(s.series.map((x,k)=>[x.chave,k]));
+      dados.canais.forEach((c,i)=>{if(!porUrl.has(c.url))porUrl.set(c.url,i)});
+      separadas.set(dados,s);
+    }
+    return {dados,s};
+  }
+  const nTemporadas=serie=>{let n=0,ultima=null;for(const e of serie.eps)if(e.t!==ultima){n++;ultima=e.t}return n};
+  const itemCanal=(c,i)=>{const o={i,nome:c.nome,logo:c.logo,grupo:c.grupo,url:c.url,chave:c.url};if(c.ua)o.ua=c.ua;if(c.referer)o.referer=c.referer;return o};
+
+  // Resumo para a tela inicial: quantos de cada tipo e as pastas de cada um (com contagem).
+  async function resumo(id){
+    const {s}=await separa(id);
+    return {
+      aoVivo:{total:s.aoVivo.length,pastas:s.pastas.aoVivo},
+      filmes:{total:s.filmes.length,pastas:s.pastas.filmes},
+      series:{total:s.series.length,episodios:s.episodios,pastas:s.pastas.series}
+    };
+  }
+
+  // Uma página de uma seção. secao: 'aoVivo' | 'filmes' | 'series'. pasta (opcional) filtra pela pasta.
+  // chaves (opcional, para Favoritos e Vistos) = endereços (canais/filmes) ou chaves de série; vale a ordem dada.
+  async function secao({id,secao:nome,pasta,busca,chaves,de=0,ate=200}){
+    const {dados,s}=await separa(id);
+    if(!['aoVivo','filmes','series'].includes(nome))throw new Error('Seção desconhecida.');
+    de=Math.max(0,Number(de)||0);ate=Math.min(Number(ate)||0,de+500);
+    const q=String(busca||'').trim().toLowerCase();
+    const ehSerie=nome==='series',numero=nome==='aoVivo'?1:2;
+    let base;                                                               // posições (canais) ou números de série
+    if(Array.isArray(chaves)){
+      base=[];
+      for(const ch of chaves){
+        if(ehSerie){const k=s.porChave.get(ch);if(k!==undefined)base.push(k)}
+        else{const i=s.porUrl.get(ch);if(i!==undefined&&s.secaoDe[i]===numero)base.push(i)}
+      }
+    }else base=ehSerie?null:s[nome];
+    const nomeDe=x=>ehSerie?s.series[x].nome:dados.canais[x].nome;
+    const pastaDe=x=>ehSerie?s.series[x].pasta:dados.canais[x].grupo;
+    const passa=x=>(typeof pasta!=='string'||pastaDe(x)===pasta)&&(!q||nomeDe(x).toLowerCase().includes(q));
+    const todos=[];
+    if(base)for(const x of base){if(passa(x))todos.push(x)}
+    else for(let k=0;k<s.series.length;k++){if(passa(k))todos.push(k)}
+    const itens=todos.slice(de,ate).map(x=>{
+      if(!ehSerie)return itemCanal(dados.canais[x],x);
+      const e=s.series[x];
+      return {k:x,nome:e.nome,logo:e.logo,pasta:e.pasta,eps:e.eps.length,temporadas:nTemporadas(e),chave:e.chave};
+    });
+    return {total:todos.length,itens};
+  }
+
+  // Temporadas e episódios de uma série.
+  async function serie(id,k){
+    const {dados,s}=await separa(id),e=s.series[k];
+    if(!e)throw new Error('Série não encontrada.');
+    return {k,nome:e.nome,logo:e.logo,pasta:e.pasta,chave:e.chave,
+      temporadas:temporadas(e).map(t=>({n:t.n,eps:t.eps.map(x=>({...itemCanal(dados.canais[x.i],x.i),e:x.e}))}))};
+  }
+
   // lume-tv://canal/?u=...  → busca no endereço do canal e devolve com Access-Control-Allow-Origin.
   async function responde(request){
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});
@@ -149,7 +218,7 @@ function createTv({pasta,fetch,agora=()=>Date.now(),lerArquivo=p=>fsp.readFile(p
     return new Response(res.body,{status:res.status,headers:h});
   }
 
-  return {listas,sincroniza,naConta,adiciona,atualiza,remove,canais,responde};
+  return {listas,sincroniza,naConta,adiciona,atualiza,remove,canais,resumo,secao,serie,responde};
 }
 
 // conta: o cloud-sync.js (call/connected/status). As listas da conta passam pelo servidor só como nome e endereço.
@@ -178,6 +247,9 @@ function registerTv({app,ipcMain,net,session,dialog,shell,getWindow,cloud=()=>nu
   ipcMain.handle('tv-atualizar',(_e,id)=>tv.atualiza(id));
   ipcMain.handle('tv-remover',(_e,id)=>tv.remove(id));
   ipcMain.handle('tv-canais',(_e,id)=>tv.canais(id));
+  ipcMain.handle('tv-resumo',(_e,id)=>tv.resumo(id));
+  ipcMain.handle('tv-secao',(_e,pedido)=>tv.secao(pedido||{}));
+  ipcMain.handle('tv-serie',(_e,id,k)=>tv.serie(id,k));
   // Tela cheia do Windows enquanto o canal está em tela cheia; ao sair, volta como estava.
   let antes=null;
   ipcMain.handle('tv-tela-cheia',(_e,on)=>{
