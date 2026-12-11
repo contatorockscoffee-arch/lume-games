@@ -77,6 +77,7 @@
 .tv-faixa-dicas{display:flex;gap:18px;margin:0;color:var(--apoio);font-size:14px;white-space:nowrap}
 .tv-tela .dialog-close{z-index:3;opacity:.7}
 .tv-tela .tv-estado{z-index:2}
+.tv-tela .tv-video[data-estado="erro"] .tv-estado p{color:var(--texto)}
 
 /* ---------- sem lista ainda, e janela das listas */
 .tv-vazio{align-self:center;display:flex;flex-direction:column;align-items:center;gap:10px;width:min(620px,100%);margin:auto;padding:36px;border-radius:var(--r-painel);background:var(--chapa);text-align:center;box-shadow:var(--sombra)}

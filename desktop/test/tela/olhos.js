@@ -43,18 +43,19 @@ function olhar(){
     const larg=Math.min(a.r.x1,b.r.x1)-Math.max(a.r.x0,b.r.x0),alt=Math.min(a.r.y1,b.r.y1)-Math.max(a.r.y0,b.r.y0);
     if(larg<=1.5||alt<=(a.texto&&b.texto?5:a.texto||b.texto?3:1.5))continue;
     if(a.e.closest('.estante')&&b.e.closest('.estante'))continue;
+    if(a.e.matches('[data-fundo]')||b.e.matches('[data-fundo]'))continue;          // botão invisível do tamanho da tela (TV em tela cheia): fica por baixo de tudo de propósito
     // selo e estrela ficam sobre a capa de propósito; um selo em cima do outro, não
     nota('por cima',nome(a.e)+'  ×  '+nome(b.e),Math.round(larg)+'x'+Math.round(alt));
   }
   // ---------- o clique chega no botão?
   for(const {e,r} of pecas.filter(p=>p.acao)){
-    if(e.disabled||r.x1-r.x0<8||r.y1-r.y0<8)continue;
+    if(e.disabled||r.x1-r.x0<8||r.y1-r.y0<8||e.matches('[data-fundo]'))continue;
     const t=document.elementFromPoint((r.x0+r.x1)/2,(r.y0+r.y1)/2);
     if(t&&!e.contains(t)&&!t.contains(e)&&![...(e.labels||[])].some(l=>l.contains(t))&&!(camada(t)&&camada(t)!==camada(e)&&!janela))nota('clique não chega',nome(e),'coberto por '+nome(t));
   }
   // ---------- contorno do foco (3 px + folga de 3 px) cortado por quem está em volta
   for(const {e} of pecas.filter(p=>p.acao)){
-    if(e.disabled||e.tabIndex<0&&!e.matches('.focusable')||e.matches('.estante'))continue;   // na estante o foco é o contorno da capa do meio
+    if(e.disabled||e.tabIndex<0&&!e.matches('.focusable')||e.matches('.estante,[data-fundo]'))continue;   // na estante o foco é o contorno da capa do meio
     const b=e.getBoundingClientRect(),fs=getComputedStyle(e);
     for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){
       const s=getComputedStyle(p);if(s.overflowX==='visible'&&s.overflowY==='visible'){if(s.position==='fixed')break;continue}
