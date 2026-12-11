@@ -12,6 +12,7 @@ static void setTab(int t) {
     if (old == tab) return;
 #ifdef LUME_LINUX
     if (old == TAB_IPTV) iptvSaiu();   // saiu da TV ao vivo: o canal para
+    if (tab == TAB_IPTV) iptvEntrou(old);   // a Bola na raiz da TV volta para esta aba
 #endif
     trocouAba = true; searchQ[0] = 0;                              // a busca vale só para a aba em que foi feita
     if (old == TAB_LIB) { if (libLevel) tabSel[TAB_LIB] = 0; libLevel = 0; }      // voltar para Emuladores começa nos consoles

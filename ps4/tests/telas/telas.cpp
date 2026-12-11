@@ -66,7 +66,7 @@ static void espera(int ms) { while (ms > 0) { lume_tick(50); app(); ms -= 50; } 
 static void assenta() { espera(1500); capas(); for (int i = 0; i < 50; i++) { lume_tick(50); app(); lume_render(); if (i == 30) capas(); } }
 static void ap(int b, int n = 1) { int antes = nPed; while (n--) { espera(100); lume_button(b, 1); lume_button(b, 0); app(); } (void)antes; }
 // R1 até a aba. A pergunta do modo emulador (PS4) aparece ao passar por Emuladores: entra só se for o destino.
-static void vai(int t) { for (int i = 0; i < 12 && tab != t; i++) { ap(LB_R1); if (emuPergunta) ap(emuSaindo || t == TAB_LIB ? LB_CROSS : LB_CIRCLE); } if (tab != t) falha("a aba %s não é alcançada com R1", TAB_NAME[t]); }
+static void vai(int t) { for (int i = 0; i < 24 && tab != t; i++) { ap(LB_R1); if (emuPergunta) ap(emuSaindo || t == TAB_LIB ? LB_CROSS : LB_CIRCLE); } if (tab != t) falha("a aba %s não é alcançada com R1", TAB_NAME[t]); }
 
 #ifdef LUME_LINUX
 static const char* FONTS = "fonts";
@@ -346,6 +346,28 @@ static void telasTvFilmesSeries() {
     ap(LB_LEFT); ap(LB_CIRCLE); if (ivSecao != IVS_INICIO) falha("Bola nas pastas das séries não voltou ao início");
     vai(TAB_JOGOS); iptvFalsoMisto(0); if (!fTocando.empty()) falha("sair da aba deixou algo tocando");
 }
+// Modo TV em tela inteira: sem a barra de abas do Lume, com as seções e a busca no topo; L1/R1 passam pelas seções
+// e só depois da última seguem para a próxima aba; Bola no início volta para a aba de onde se veio.
+static void telasTvTelaInteira() {
+    ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
+    iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
+    if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("R1 chegando na TV não parou no início da TV");
+    tela("tv-tela-inteira");
+    if (escrito(TAB_NAME[TAB_JOGOS]) || escrito(TAB_NAME[TAB_SETTINGS])) falha("a barra de abas do Lume aparece dentro da TV");
+    if (!escrito("Filmes") || !escrito("Séries") || !escrito("TV ao vivo") || !escrito("Buscar")) falha("o topo da TV não mostra as seções e a busca");
+    ap(LB_R1); if (tab != TAB_IPTV || ivSecao != IVS_VIVO) falha("R1 no início da TV não foi para TV ao vivo");
+    ap(LB_R1); if (tab != TAB_IPTV || ivSecao != IVS_FILMES) falha("R1 não foi para Filmes"); tela("tv-tela-inteira-filmes");
+    ap(LB_SQUARE); if (!ivTeclado) falha("Quadrado em Filmes não abriu a busca"); ap(LB_CROSS); ap(LB_OPTIONS);
+    if (!ivBusca[0]) falha("a busca não ficou no topo"); tela("tv-tela-inteira-busca"); if (!escrito(ivBusca)) falha("o texto buscado não aparece no topo");
+    ap(LB_R1); if (tab != TAB_IPTV || ivSecao != IVS_SERIES || ivBusca[0]) falha("R1 não foi para Séries (com a busca limpa)");
+    ap(LB_L1, 3); if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("L1 não voltou pelas seções até o início");
+    ap(LB_R1, 4); if (tab == TAB_IPTV) falha("R1 depois de Séries não seguiu para a próxima aba");
+    vai(TAB_JOGOS); vai(TAB_IPTV); ivSecao = IVS_INICIO; ivRemonta(false);
+    ap(LB_CIRCLE); if (tab == TAB_IPTV) falha("Bola no início não saiu da TV");
+    vai(TAB_IPTV); ivSecao = IVS_INICIO; ivRemonta(false); ap(LB_RIGHT); ap(LB_CROSS); ap(LB_CIRCLE);
+    if (tab != TAB_IPTV || ivSecao != IVS_INICIO) falha("Bola nos grupos de Filmes devia voltar ao início, não sair"); ap(LB_CIRCLE);
+    iptvFalsoMisto(0); vai(TAB_JOGOS);
+}
 static void telasBartop() {
     vai(TAB_COMM); commAberta = -1; salas(0); tela("comunidade-sem-conta"); salas(1); tela("comunidade-abrindo"); if (!escrito("Abrindo a Comunidade…")) falha("não diz que está abrindo");
     salas(1, "Sem conexão com a Comunidade (rede inventada)"); tela("comunidade-sem-conexao"); if (escrito("Abrindo a Comunidade…") || !escrito("A Comunidade não abriu")) falha("sem conexão e ainda diz que está abrindo");
@@ -356,7 +378,7 @@ static void telasBartop() {
     abreAjuste(AJ_CTL); lume_controles_ui_comeco(); for (int i = 0; i < 7; i++) { char id[20]; snprintf(id, 20, "AA:BB:CC:00:00:%02d", i); lume_controles_ui_um(id, i == 2 ? "Controle Inventado com um Nome Muito Comprido Mesmo" : "Controle de PS4", i == 0, i ? -1 : 45); }
     lume_controles_ui_fim(1); lume_controles_ui_pronto("Pronto. Nenhum controle novo por perto."); tela("controles"); ap(LB_CIRCLE); lume_remote_prompt("PC Inventado com Nome Comprido", "123456"); tela("acesso-remoto"); ap(LB_CIRCLE);
     lume_update_restart_prompt("9.9.10"); tela("atualizacao-reiniciar"); ap(LB_CIRCLE);
-    telasTvAoVivo(); telasTvFilmesSeries();
+    telasTvAoVivo(); telasTvFilmesSeries(); telasTvTelaInteira();
 }
 #endif
 // O texto mais comprido que a lista da conta mostra em Ajustes (listaTexto, em lume_lista_app.h) cabe inteiro.
