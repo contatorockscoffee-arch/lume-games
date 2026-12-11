@@ -41,6 +41,13 @@ function registerAdminCatalogo({ ipcMain, dialog, getWindow, allowed, fetchImpl 
     exigir();
     return varrer(String(link || ''), { fetchImpl, magnet: leitor(), tempo: Math.min(120000, Math.max(10000, Number(opcoes.tempo) || 60000)) });
   });
+  // 3.5.0: torrent de coleção: a lista inteira de arquivos (com o índice de cada um), sem baixar nenhum jogo.
+  ipcMain.handle('admin-colecao-ler', async (_e, link) => {
+    exigir();
+    const m = String(link || '');
+    if (!/^magnet:\?/i.test(m)) throw new Error('Isso não é um magnet.');
+    return leitor().ler(m, { tempo: 120000 });
+  });
   ipcMain.handle('admin-varrer-parar', () => { if (magnet) { magnet.fechar(); magnet = null; } return true; });
 
   ipcMain.handle('admin-capa-arquivo', async () => {

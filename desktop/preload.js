@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('desktop',{
   adminPlanilhaAbrir:()=>ipcRenderer.invoke('admin-planilha-abrir'),
   adminVarrer:(link,opcoes)=>ipcRenderer.invoke('admin-varrer',link,opcoes||{}),
   adminVarrerParar:()=>ipcRenderer.invoke('admin-varrer-parar'),
+  adminColecaoLer:link=>ipcRenderer.invoke('admin-colecao-ler',String(link||'')),
   adminCapaArquivo:()=>ipcRenderer.invoke('admin-capa-arquivo'),
   adminCapaTestar:url=>ipcRenderer.invoke('admin-capa-testar',url),
   readTestCatalog:()=>ipcRenderer.invoke('read-test-catalog'),
