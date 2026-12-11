@@ -1155,7 +1155,8 @@ static bool refreshCatalogUrl(const Dl* d, const char* oldUrl, char* out, int ou
         int len = 0; char why[120] = "";
         char* json = fetchText(feed, &len, why, sizeof why);
         if (!json) continue;
-        int found = lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
+        int found = i < nRom ? lume_feed_find_rom_url(json, len, title, lume_game_sys(d->game), oldUrl, out, outLen)
+                             : lume_feed_find_url(json, len, titleId, title, oldUrl, out, outLen);
         free(json);
         if (found && strcmp(out, oldUrl) != 0) {
             const char* h = strstr(feed, "://"); printf("[lume] renovar link: achado na lista %.60s\n", h ? h + 3 : feed);

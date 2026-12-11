@@ -1712,6 +1712,10 @@ int lume_feed_find_url(const char* json, int len, const char* titleId, const cha
     return out[0] ? 1 : 0;
 }
 
+int lume_feed_find_rom_url(const char* json, int len, const char* title, int sys, const char* oldUrl, char* out, int outLen) {
+    (void)sys; return lume_feed_find_url(json, len, "", title, oldUrl, out, outLen);
+}
+
 void lume_sync_state(int mode, int done, int total, int failed, const char* status) {
     if (mode != syncMode) dirty = true;
     else if (done != syncDone || total != syncTotal || failed != syncFailed) bgDirty = true;

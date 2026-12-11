@@ -10,6 +10,7 @@
 void* lume_alloc(size_t n) { return calloc(1, n); }
 void lume_free(void* p) { free(p); }
 static int falhas = 0;
+static int consoleTeste(const char* c, const char*) { return !strcmp(c, "megateste") ? 1 : !strcmp(c, "snesteste") ? 2 : -1; }
 static void confere(bool ok, const char* o) { if (!ok) { printf("FALHA: %s\n", o); falhas++; } }
 static bool acha(const char* lista, const char* id, const char* nome, const char* velha, const char* esperada) {
     char u[300] = ""; int r = lume_feed_find_url(lista, (int)strlen(lista), id, nome, velha, u, sizeof u);
@@ -57,6 +58,17 @@ int main(int argc, char** argv) {
         f = fopen(part, "rb"); char b[8] = ""; size_t n = f ? fread(b, 1, 7, f) : 0; if (f) fclose(f);
         confere(!strcmp(src, "https://example.com/jogo-novo.pkg") && n == 5, "parcial preservado e retomado na URL nova");
     }
+    // 7) ROM com o mesmo nome em dois consoles: vale só a do console do download
+    lume_set_rom_resolver(consoleTeste);
+    const char doisConsoles[] = R"J({"DATA":{"https://example.com/mega.zip":{"name":"Jogo Teste (USA).zip","console":"megateste"},"https://example.com/snes.zip":{"name":"Jogo Teste (USA).zip","console":"snesteste"}}})J";
+    const char soOutro[] = R"J({"DATA":{"https://example.com/mega.zip":{"name":"Jogo Teste (USA).zip","console":"megateste"}}})J";
+    u[0] = 0; int r7 = lume_feed_find_rom_url(doisConsoles, (int)strlen(doisConsoles), "Jogo Teste (USA).zip", 2, "https://example.com/velha.zip", u, sizeof u);
+    confere(r7 && !strcmp(u, "https://example.com/snes.zip"), "ROM de dois consoles: vem a do console certo");
+    u[0] = 0; r7 = lume_feed_find_rom_url(soOutro, (int)strlen(soOutro), "Jogo Teste (USA).zip", 2, "https://example.com/velha.zip", u, sizeof u);
+    confere(!r7, "ROM só de outro console: não é usada");
+    u[0] = 0; r7 = lume_feed_find_rom_url(soOutro, (int)strlen(soOutro), "Jogo Teste (USA).zip", 1, "https://example.com/velha.zip", u, sizeof u);
+    confere(r7 && !strcmp(u, "https://example.com/mega.zip"), "ROM do mesmo console: achada");
+    lume_set_rom_resolver(nullptr);
     if (!falhas) printf("ok\n");
     return falhas ? 1 : 0;
 }
