@@ -226,7 +226,10 @@ function renovaDoJob(job){
   const item=job.item||{},fontes=[item.sourceId];
   try{if(typeof sources!=='undefined')for(const s of sources.values())if(!s.isDefault&&s.kind!=='oficial')fontes.push(s.id)}catch{}
   const kind=job.rom?'rom':String(item.contentKind||'game');
-  return {codigo:item.serial||'',nome:item.title||'',arquivo:job.file?.name||'',tipo:kind,versao:item.version||'',fontes:fontes.filter(Boolean)};
+  // 3.4.1: a ROM leva o console (o mesmo da Loja), para a renovação não pegar o arquivo de mesmo nome de outro console
+  let consoleId='';
+  if(kind==='rom'){try{const C=window.lumeConsolesLoja;consoleId=C?.consoleDoItem(item,globalThis.catalogPlatforms?.classify(item))||[item.lojaConsole,item.platformHints].flat().map(v=>C?.idConsole(v)).find(Boolean)||''}catch{}}
+  return {codigo:item.serial||'',nome:item.title||'',arquivo:job.file?.name||'',tipo:kind,versao:item.version||'',console:consoleId,fontes:fontes.filter(Boolean)};
 }
 // a URL do download trocou (link novo da lista): só a fila guarda; o card e a biblioteca não mudam
 window.desktop.onLinkRenovado?.(({jobId,url})=>{const job=desktopQueue.find(j=>j.id===jobId);if(job&&url){job.urlRenovada=url;saveDesktopQueue()}});

@@ -55,7 +55,6 @@
   new MutationObserver(ajeitaTopo).observe($('#updatePill'),{attributes:true,attributeFilter:['hidden']});
   document.fonts?.ready.then(ajeitaTopo);
 
-  let recusou='';                                           // L1/R1 disse não para o modo emulação: na próxima passa direto
   const modoTv=window.lumeTvModo?.criaModoTv({body:document.body,telaCheia:window.desktop?.tvTelaCheia});   // 3.4.0: a TV ocupa o Lume inteiro
   // Entrar e sair de Emuladores pergunta antes (emulacao.js). Quem chama recebe a promessa com a resposta.
   function show(view,options={}){
@@ -65,7 +64,6 @@
       if(view==='emuladores'){if(!emu.ativo)return emu.entrar()}
       else if(emu.ativo)return emu.sair({para:view});
     }
-    recusou='';
     const previous=current,v=VIEWS[view],antes=VIEWS[previous];
     const changedTab=antes?.tab!==v.tab||(view!==previous&&CONTEUDO.has(view));
     if(changedTab)clearSearches();
@@ -119,10 +117,7 @@
     if(current==='tv'){window.lumeSom?.toca(window.lumeTv?.troca(direction)?'aba':'limite');return}   // modo TV: L1/R1 trocam de seção
     const lista=abas(),index=lista.indexOf(VIEWS[current]?.tab||ultimaAba),em=n=>lista[(Math.max(0,index)+direction*n+lista.length)%lista.length];
     let alvo=em(1);window.lumeSom?.toca('aba');
-    if(alvo==='emuladores'){
-      if(recusou!==current){const aqui=current;Promise.resolve(show(alvo,{viaShoulder:true})).then(foi=>{if(!foi&&current===aqui)recusou=aqui});return}
-      alvo=em(2);
-    }
+    if(alvo==='emuladores')alvo=em(2);   // 3.4.1: L1/R1 passam reto por Emuladores, sem perguntar; entra-se clicando na aba ou em Entrar
     show(alvo,{viaShoulder:true});
   }
   // Voltar de uma tela sem aba (Aparelhos) leva para a última aba usada.

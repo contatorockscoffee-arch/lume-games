@@ -3,6 +3,11 @@
 // Serve para o caso em que o PRÓPRIO link da lista já responde 401/403/404/410 (sem redirecionar).
 // A lista nova só é lida em memória: nunca mexe na biblioteca nem nos cards mostrados.
 // Este arquivo não conhece Electron: quem monta as listas e o `ler` é o main.js (e o teste).
+// 3.4.1: a ROM tem console. O mesmo nome em outro console (o arquivo de Mega Drive para um download de Super
+// Nintendo) não é o mesmo jogo. O console vira o mesmo id da Loja ('snes', 'megadrive'...): app/consoles-loja.js.
+const {findPlatforms}=require('./app/catalog-platforms');
+const {idConsole}=require('./app/consoles-loja');
+const consoleId=v=>{for(const x of [v].flat(2))if(typeof x==='string'){const id=idConsole(x,findPlatforms);if(id)return id}return ''};
 
 // Só http(s). Magnet e .torrent nunca; link Fast (CDN da PlayStation) também não.
 function renovaPode(url){
@@ -56,7 +61,8 @@ function extrairEntradas(json,tipoLista=''){
     const nome=texto(entry.nome??entry.title??entry.name??entry.game_title??entry.game);
     const arquivo=texto(entry.arquivo??entry.filename??entry.file_name??entry.fileName)||'';
     const tipo=tipoDoTexto(entry.loja==='roms'?'rom':entry.tipo??entry.content_type??entry.contentKind??entry.kind)||tipoLista;
-    saida.push({codigo,nome,arquivo,tipo,versao:texto(String(entry.versao??entry.version??'')),links});
+    const idCons=consoleId([entry.console,entry.platform,entry.platforms,entry.system,entry.sistema]);
+    saida.push({codigo,nome,arquivo,tipo,versao:texto(String(entry.versao??entry.version??'')),links,console:idCons});
   };
   if(json&&typeof json==='object'&&!Array.isArray(json)&&json.DATA&&typeof json.DATA==='object'&&!Array.isArray(json.DATA)){
     for(const [url,campos] of Object.entries(json.DATA))empurra(campos&&typeof campos==='object'?campos:{},url);
@@ -76,7 +82,9 @@ function extrairEntradas(json,tipoLista=''){
 function acharNaLista(entradas,alvo){
   const velha=alvo.urlVelha||'';
   const serve=url=>renovaPode(url)&&url!==velha;
-  const tipoOk=e=>!e.tipo||!alvo.tipo||e.tipo===alvo.tipo;
+  // tipo e console: um lado sem a informação não barra; os dois com ela têm que bater
+  const consoleAlvo=consoleId(alvo.console||'');
+  const tipoOk=e=>(!e.tipo||!alvo.tipo||e.tipo===alvo.tipo)&&(!consoleAlvo||!e.console||e.console===consoleAlvo);
   // escolhe um link da entrada: o de nome igual ao do arquivo, ou o único
   const escolhe=e=>{
     const ok=e.links.filter(serve);
@@ -155,4 +163,4 @@ function createRenovador({listas,log=()=>{},ttl=30000,agora=Date.now}){
   return {renovar};
 }
 
-module.exports={renovaPode,codigoRenova,extrairEntradas,acharNaLista,createRenovador,CODIGOS_RENOVA};
+module.exports={renovaPode,codigoRenova,extrairEntradas,acharNaLista,createRenovador,CODIGOS_RENOVA,consoleId};
