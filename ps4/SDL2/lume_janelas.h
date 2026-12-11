@@ -175,6 +175,7 @@ static void desenhaDicas() {
     else if (grade) { int a = primaryAction(g); dica(B_X, "Detalhes"); if (a != LUME_ACT_NONE) dica(B_TRI, actionLabel(a, g)); dica(B_QUAD, "Buscar"); dica(B_OPT, "Filtros"); }
     else if (tab == TAB_COMM && commEst == 2) { if (commAberta < 0) dica(B_X, "Abrir sala"); else { dica(B_X, "Escrever"); dica(B_BOLA, "Salas"); } dica(B_QUAD, "Atualizar"); }
 #ifdef LUME_LINUX
+    else if (tab == TAB_IPTV) iptvDicas();
     else if (tab == TAB_TV) dica(B_X, tvSel == TV_SPOTIFY ? "Ligar ou desligar" : "Abrir");
 #endif
     else if (tab == TAB_SETTINGS) { int tp = nAj ? ajs[ajSel].tipo : AJ_OPCAO; if (tp == AJ_OPCAO) { dica(B_X, "Mudar"); dica(B_TRI, "Valor anterior"); } else if (tp != AJ_INFO) dica(B_X, "Abrir"); }
@@ -204,25 +205,31 @@ static void desenhaEspera(const char* t, const char* s) {
 static int janelaAberta() {    // qual aparece: a mesma ordem em que os botões são atendidos (lume_controle.h)
 #ifdef LUME_LINUX
     if (remOn) return 1; if (wifiOn) return wifiTeclado ? 3 : 2; if (ctlOn) return 4; if (enOn) return 5;
+    if (tab == TAB_IPTV && (ivJanListas || ivTeclado)) return 15;
 #endif
     if (pairOn) return 6; if (acctOn) return 7; if (updOn) return 8; if (apgOn) return 14; if (emuPergunta) return 13; if (actMenu) return 9; if (modal) return 10; if (kbOn) return 11; if (avOn) return 12; return 0;
 }
 static void desenhaJanela(int q) {
     switch (q) {
 #ifdef LUME_LINUX
-        case 1: janelaRemoto(); break; case 2: case 3: janelaWifi(); break; case 4: janelaControles(); break; case 5: janelaEnergia(); break;
+        case 1: janelaRemoto(); break; case 2: case 3: janelaWifi(); break; case 4: janelaControles(); break; case 5: janelaEnergia(); break; case 15: iptvJanela(); break;
 #endif
         case 6: janelaQr(); break; case 7: janelaConta(); break; case 8: janelaAtualiza(); break; case 9: janelaMenu(); break; case 10: janelaDetalhes(); break; case 11: janelaTeclado(); break; case 12: janelaAvatar(); break; case 13: janelaEmu(); break; case 14: janelaApagar(); break;
     }
 }
 static void desenhaTudo() {
-    quadroN++; arteFeitas = 0; faltaArte = false; T = &TEMAS[settingVal("tema") ? 1 : 0]; quadroInicio(); desenhaFundo(); int q = janelaAberta();
+    quadroN++; arteFeitas = 0; faltaArte = false; T = &TEMAS[settingVal("tema") ? 1 : 0]; quadroInicio(); 
+#ifdef LUME_LINUX
+    if (tab == TAB_IPTV && ivCheia) { desenhaIPTVCheia(); desenhaAviso(); quadroFim(); return; }   // tela cheia: só o vídeo
+#endif
+   desenhaFundo(); int q = janelaAberta();
     if ((syncMode == 1 || syncMode == 3) && q != 1) { desenhaSync(); desenhaAviso(); quadroFim(); return; }
     gAlfa = (int)(255 * entraA.v); gDy = fround((1 - entraA.v) * 18);
     if (tab == TAB_LIB && !libLevel) desenhaConsoles(); else if (estanteOn()) desenhaEstante(); else if (isGridTab(tab)) desenhaGrade(tab == TAB_LIB ? PL_NAME[SYS_PL[libSys]] : TAB_NAME[tab]);
     else if (tab == TAB_DOWNLOADS) desenhaDownloads(); else if (tab == TAB_COMM) desenhaComunidade();
 #ifdef LUME_LINUX
     else if (tab == TAB_TV) desenhaTV();
+    else if (tab == TAB_IPTV) desenhaIPTV();
 #endif
     else desenhaAjustes();
     gAlfa = 255; gDy = 0; desenhaTopo(); desenhaDicas(); desenhaLetraGrande(); desenhaFiltros();

@@ -22,6 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
             libasound2-dev libbearssl-dev libstb-dev libjpeg-dev xvfb x11-apps imagemagick \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev ffmpeg \
             libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1   # placa de vídeo (OpenGL ES) por software: teste do N64
 
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)
@@ -29,6 +30,19 @@ jobs:
 
       - name: Interface do Bartop em 16:9 e 4:3 - telas, letras, navegação e tempo dos quadros (dados inventados)
         run: LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/test_interface.sh
+
+      - name: TV ao vivo - leitor de listas M3U (listas inventadas)
+        run: |
+          g++ -O1 -g -std=gnu++17 -fsanitize=address,undefined -fno-sanitize-recover=all -I linux/app/compat -o "$RUNNER_TEMP/m3u" linux/tests/iptv/teste-m3u.cpp linux/app/compat/lume_m3u.cpp
+          "$RUNNER_TEMP/m3u"
+
+      - name: Fotos das telas da TV ao vivo (canais inventados)
+        continue-on-error: true   # só para ver; quem confere as telas é o teste da interface
+        run: |
+          LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/telas/telas.sh fotos "$RUNNER_TEMP/telas" > "$RUNNER_TEMP/fotos.txt" 2>&1 || { tail -n 40 "$RUNNER_TEMP/fotos.txt"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/fotos/tv-ao-vivo"
+          for d in bartop-16x9 bartop-4x3; do for f in "$RUNNER_TEMP/telas/$d"/tv-ao-vivo*.png; do [ -f "$f" ] || { echo "sem fotos da TV em $d:"; ls "$RUNNER_TEMP/telas/$d" | head; exit 1; }; cp "$f" "$RUNNER_TEMP/fotos/tv-ao-vivo/$d-$(basename "$f")"; done; done
+          ls "$RUNNER_TEMP/telas"/*/ | grep -c png; ls "$RUNNER_TEMP/fotos/tv-ao-vivo" | head -n 60
 
       - name: Compilar (x86-64-v2, sem AVX, para o Pentium G2030)
         run: |

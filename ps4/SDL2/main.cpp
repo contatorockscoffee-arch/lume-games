@@ -41,6 +41,7 @@
 #include "lume_wifi.h"         // Configurações > Wi-Fi
 #include "lume_controles.h"    // Configurações > Controles sem fio
 #include "lume_tv_app.h"       // aba TV: Netflix, YouTube, espelhar o celular (o Lume fecha e o lume-tv assume a tela)
+#include "lume_iptv.h"          // aba TV ao vivo: listas de canais, logos e o tocador (lume_iptv_tela.h desenha)
 #include "lume_spotify.h"       // Spotify completo: painel à direita (OPTIONS + SHARE), Chrome sem janela
 #include "lume_remoto.h"       // acesso remoto pelo Lume do computador
 #endif
@@ -3678,7 +3679,7 @@ int main(int, char**) {
 #ifdef LUME_LINUX
         // Comunidade: busca salas e mensagens só com a aba na tela; dado novo vai para a interface
         if (lume_comm_tick(lume_comm_ui_visible(), lume_comm_ui_room_open(), SDL_GetTicks())) lume_comm_publish();
-        lume_wifi_passo(); lume_controles_passo(); lume_tv_passo();
+        lume_wifi_passo(); lume_controles_passo(); lume_tv_passo(); lume_iptv_passo(lume_iptv_aba());
         // monitor trocado: fora do jogo e sem a nuvem gravando, fecha; o S95lume abre de novo na resolução nova
         if (lume_linux_monitor_mudou(SDL_GetTicks()) && !coverPaused && !lume_cloud_busy()) lume_linux_sair();
         {   // acesso remoto: janela "Autorizar" e avisos de quem entrou e saiu

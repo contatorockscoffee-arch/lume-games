@@ -1,0 +1,68 @@
+// TV ao vivo de mentira para o teste das telas (ps4/tests/telas/telas.cpp): canais, listas e logos inventados, e um
+// "vídeo" desenhado na hora. Faz o papel de linux/app/compat/lume_iptv.cpp, sem rede e sem ffmpeg.
+#include "../../app/compat/lume_iptv.h"
+#include <stdio.h>
+#include <string.h>
+#include <unordered_set>
+
+static std::vector<LumeCanal> fCanais; static std::vector<LumeIptvLista> fListas; static std::vector<std::string> fVistos;
+static std::unordered_set<std::string> fFavs; static uint32_t fVer = 1, fQuadroVer = 0; static int fEstado = LUME_IPTV_PARADO, fW = 0, fH = 0;
+static std::string fTocando; static int fTocou = 0, fVazio = 0; static std::vector<uint32_t> fLogo[4];
+
+static void iptvFalsoMonta() {
+    static const char* const G[5] = {"Notícias", "Esportes", "Filmes e Séries com um Nome de Grupo Bem Comprido Mesmo", "Infantil", "Música"};
+    fCanais.clear(); fListas.clear();
+    if (fVazio) { fVer++; return; }
+    for (int i = 0; i < 64; i++) {
+        LumeCanal c; char b[200];
+        snprintf(b, sizeof b, i == 5 ? "Canal Teste %d com um Nome Muito Comprido que Não Cabe na Linha da Lista" : "Canal Teste %d", i + 1); c.nome = b;
+        c.grupo = G[i % 5]; snprintf(b, sizeof b, "http://example.com/canal%d.m3u8", i + 1); c.url = b;
+        if (i % 3 != 2) { snprintf(b, sizeof b, "http://example.com/logo%d.png", i % 4); c.logo = b; }
+        fCanais.push_back(c);
+    }
+    LumeIptvLista a; a.endereco = "http://example.com/lista.m3u"; a.nome = "example.com"; a.canais = 60; fListas.push_back(a);
+    LumeIptvLista b; b.endereco = "http://example.net/outra.m3u8"; b.nome = "example.net"; b.erro = 1; b.aviso = "Sem conexão com o servidor da lista. Usando a última cópia."; fListas.push_back(b);
+    LumeIptvLista c; c.endereco = "/mnt/usb0/canais-teste.m3u"; c.nome = "canais-teste.m3u"; c.arquivo = 1; c.canais = 4; fListas.push_back(c);
+    fFavs.insert("http://example.com/canal2.m3u8"); fVistos = {"http://example.com/canal3.m3u8", "http://example.com/canal1.m3u8"}; fVer++;
+}
+static void iptvFalsoVazio(int v) { fVazio = v; iptvFalsoMonta(); }
+
+void lume_iptv_iniciar(void) {}
+void lume_iptv_passo(int) {}
+uint32_t lume_iptv_versao(void) { if (fCanais.empty() && !fVazio) iptvFalsoMonta(); return fVer; }
+const std::vector<LumeIptvLista>& lume_iptv_listas(void) { return fListas; }
+const std::vector<LumeCanal>& lume_iptv_canais(void) { return fCanais; }
+int lume_iptv_adicionar(const char* e) { if (strncmp(e, "http", 4)) return 0; LumeIptvLista l; l.endereco = e; l.nome = "example.org"; l.baixando = 1; fListas.insert(fListas.begin(), l); fVer++; return 1; }
+const char* lume_iptv_motivo(void) { return "O endereço começa com http:// ou https://"; }
+void lume_iptv_remover(int i) { if (i >= 0 && i < (int)fListas.size()) fListas.erase(fListas.begin() + i); fVer++; }
+void lume_iptv_atualizar(void) {}
+int lume_iptv_baixando(void) { return 0; }
+int lume_iptv_favorito(const std::string& u) { return fFavs.count(u) ? 1 : 0; }
+void lume_iptv_favorito_troca(const std::string& u) { if (!fFavs.erase(u)) fFavs.insert(u); fVer++; }
+const std::vector<std::string>& lume_iptv_vistos(void) { return fVistos; }
+void lume_iptv_visto(const std::string& u) { fVistos.insert(fVistos.begin(), u); fVer++; }
+const uint32_t* lume_iptv_logo(const std::string& url, int* w, int* h) {
+    int k = url.empty() ? 0 : url[url.size() - 5] - '0'; if (k < 0 || k > 3) return nullptr;
+    int W = k == 1 ? 96 : 96, H = k == 1 ? 40 : k == 2 ? 96 : 60;   // logos deitadas e quadradas
+    if (fLogo[k].empty()) {
+        fLogo[k].resize((size_t)W * H);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            bool letra = (x / 12 + y / 12) % 3 == 0, borda = x < 4 || y < 4 || x >= W - 4 || y >= H - 4;
+            fLogo[k][(size_t)y * W + x] = k == 3 && !borda && !letra ? 0 : 0xFF000000u | (letra ? 0xFFFFFF : (0x3366FF + k * 0x4A2210) & 0xFFFFFF);
+        }
+    }
+    *w = W; *h = H; return fLogo[k].data();
+}
+uint32_t lume_iptv_logos_versao(void) { return 1; }
+void lume_iptv_tocar(const LumeCanal& c) { fTocando = c.url; fEstado = c.url.find("canal7.") != std::string::npos ? LUME_IPTV_ERRO : LUME_IPTV_TOCANDO; fQuadroVer++; fTocou++; }
+void lume_iptv_parar(void) { fTocando.clear(); fEstado = LUME_IPTV_PARADO; }
+void lume_iptv_saida(int w, int h) { fW = w; fH = h; fQuadroVer++; }
+int lume_iptv_quadro(uint32_t* px, int w, int h, uint32_t* versao) {
+    if (fEstado != LUME_IPTV_TOCANDO || w != fW || h != fH || *versao == fQuadroVer) return 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {   // céu, sol e chão: uma "imagem" de TV
+        bool sol = (x - w * 3 / 4) * (x - w * 3 / 4) + (y - h / 3) * (y - h / 3) < (h / 8) * (h / 8);
+        px[(size_t)y * w + x] = 0xFF000000u | (sol ? 0xFFD24A : y > h * 2 / 3 ? (0x2E7D32 + ((x / 40 + y / 40) & 1) * 0x0A1408) : (((40 + y * 120 / h) << 16) | ((90 + y * 100 / h) << 8) | 200));
+    }
+    *versao = fQuadroVer; return 1;
+}
+int lume_iptv_estado(char* a, int n) { if (a && n) snprintf(a, n, "%s", fEstado == LUME_IPTV_ERRO ? "O canal recusou a conexão. A lista pode ter vencido ou o canal pede outro acesso." : ""); return fEstado; }

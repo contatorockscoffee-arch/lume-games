@@ -115,8 +115,8 @@ grep -q -- "--no-as-needed -lm" "$REPO/linux/app/Makefile" && ok "Lume liga a li
 awk '/^#if defined\(LUME_LINUX\)/,/^#else/' "$REPO/ps4/SDL2/main.cpp" > "$T/feeds-linux"
 grep -q 'main/desktop/app/archive-roms.json", LUME_FEED_ROMS' "$T/feeds-linux" && [ "$(grep -c 'LUME_FEED_' "$T/feeds-linux")" = 1 ] \
     && ok "Bartop lê só a lista de ROMs do desktop (main)" || falha "FEEDS do Linux deveria ter só o archive-roms.json do desktop"
-grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
-    && ok "abas do Bartop: Jogos, Loja (ROMs), Emuladores, TV, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
+grep -q 'static const int NAV_TABS\[\] = {TAB_JOGOS, TAB_ROMS, TAB_IPTV, TAB_LIB, TAB_TV, TAB_DOWNLOADS, TAB_COMM, TAB_SETTINGS};' "$REPO/ps4/SDL2/lume_core.cpp" \
+    && ok "abas do Bartop: Jogos, Loja (ROMs), TV ao vivo, Emuladores, TV, Downloads, Comunidade, Ajustes" || falha "NAV_TABS do Linux com abas de PS4"
 
 # --- troca de monitor: a assinatura muda com outro monitor/resolução e ignora saídas desligadas ---
 if command -v cc >/dev/null 2>&1; then
@@ -195,7 +195,7 @@ fi
 # --- Loja do Bartop (núcleo de verdade): mostra os jogos publicados, de todos os consoles, e não os já baixados ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/loja" \
-        "$REPO/linux/tests/loja/teste-loja.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da Loja não compilou"
+        "$REPO/linux/tests/loja/teste-loja.cpp" "$REPO/ps4/SDL2/lume_core.cpp" "$REPO/linux/tests/iptv/iptv-falso.cpp" || falha "teste da Loja não compilou"
     O=$("$T/loja" | tr '\n' ';')
     [ "$O" = "abre=Teste B1;outro console=Teste A2;depois do download=Teste A2;detalhes=Baixado A;" ] \
         && ok "Loja: jogos publicados aparecem e a escolha não muda sozinha" || falha "Loja do Bartop: $O"
@@ -205,7 +205,7 @@ fi
 # --- ROMs com o mesmo nome e console: um card com opções de download (núcleo de verdade) ---
 if command -v c++ >/dev/null 2>&1; then
     c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/grupos" \
-        "$REPO/linux/tests/loja/teste-grupos.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste dos grupos de ROMs não compilou"
+        "$REPO/linux/tests/loja/teste-grupos.cpp" "$REPO/ps4/SDL2/lume_core.cpp" "$REPO/linux/tests/iptv/iptv-falso.cpp" || falha "teste dos grupos de ROMs não compilou"
     O=$("$T/grupos" | tr '\n' ';')
     [ "$O" = "cards=5;capa=sim sim;opcoes=1 2 3 1;baixada=2 joga;" ] && ok "ROMs iguais viram um card com opções" || falha "grupos de ROMs: $O"
 fi
@@ -545,7 +545,7 @@ fi
 tem "BR2_PACKAGE_WPA_SUPPLICANT_EAP=y" && tem "BR2_PACKAGE_CONNMAN_WIFI=y" && tem "BR2_PACKAGE_CONNMAN_CLIENT=y" && tem "BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y" && grep -q 'usr/bin/lume-wifi' "$LX/post-build.sh" \
     && ok "Wi-Fi entra na imagem (com o EAP que o connman exige)" || falha "Wi-Fi: falta algo na imagem"
 if command -v c++ >/dev/null 2>&1; then
-    c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/4x3" "$REPO/linux/tests/tela/teste-4x3.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste-4x3 não compilou"
+    c++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/4x3" "$REPO/linux/tests/tela/teste-4x3.cpp" "$REPO/ps4/SDL2/lume_core.cpp" "$REPO/linux/tests/iptv/iptv-falso.cpp" || falha "teste-4x3 não compilou"
     ASAN_OPTIONS=detect_leaks=0 "$T/4x3" > "$T/4x3.txt" 2>&1
     cmp -s "$T/4x3.txt" "$REPO/linux/tests/tela/esperado-4x3.txt" && ok "menu em 4:3, janelas do Wi-Fi e dos controles" || { falha "menu em 4:3 ou janela do Wi-Fi ou dos controles:"; diff "$REPO/linux/tests/tela/esperado-4x3.txt" "$T/4x3.txt" | head -n 30; }
 fi
@@ -561,7 +561,7 @@ fi
 
 # --- acesso remoto: o programa do Bartop e o do computador (desktop/bartop.js) conversando de verdade ---
 if command -v c++ >/dev/null 2>&1; then
-    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/janela" "$REPO/linux/tests/remoto/teste-janela.cpp" "$REPO/ps4/SDL2/lume_core.cpp" || falha "teste da janela Autorizar não compilou"
+    c++ -O1 -std=gnu++17 -fno-exceptions -DLUME_LINUX -w -I "$REPO/ps4/SDL2" -o "$T/janela" "$REPO/linux/tests/remoto/teste-janela.cpp" "$REPO/ps4/SDL2/lume_core.cpp" "$REPO/linux/tests/iptv/iptv-falso.cpp" || falha "teste da janela Autorizar não compilou"
     O=$("$T/janela"); [ "$O" = "8 7 8 0 1" ] && ok "acesso remoto: a TV só autoriza quem for escolhido de propósito" || falha "janela Autorizar: $O"
 fi
 if [ "${LUME_TESTE_GL:-}" = 1 ]; then   # linux-app.yml: tem BearSSL, libjpeg e node

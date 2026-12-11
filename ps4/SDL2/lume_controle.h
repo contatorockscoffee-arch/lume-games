@@ -10,6 +10,9 @@ static void setTab(int t) {
     if (isGridTab(tab)) { tabSel[tab] = sel; tabFilter[tab] = filterSel; }
     int old = tab; tab = normalizeTab(t); dirty = true; modal = false; kbOn = false; kbChat = false; flOn = false; letterFlashMs = 0; chipPrim = 0;
     if (old == tab) return;
+#ifdef LUME_LINUX
+    if (old == TAB_IPTV) iptvSaiu();   // saiu da TV ao vivo: o canal para
+#endif
     trocouAba = true; searchQ[0] = 0;                              // a busca vale só para a aba em que foi feita
     if (old == TAB_LIB) { if (libLevel) tabSel[TAB_LIB] = 0; libLevel = 0; }      // voltar para Emuladores começa nos consoles
     if (tab == TAB_LIB) { rebuildCons(); rebuildFilters(); rebuildVisible(false); zone = Z_GRID; secFocus = 0; }
@@ -190,6 +193,9 @@ static void press(int b) {
     }
     if (apgOn) { apagarPress(b); return; }
     if (emuPergunta) { emuPress(b); return; }
+#ifdef LUME_LINUX
+    if (iptvPegaTudo()) { iptvPress(b); return; }   // TV ao vivo em tela cheia, teclado ou listas: L1/R1 ficam com ela
+#endif
     if (b == LB_L1 || b == LB_R1) {
         actMenu = false; modal = false; kbOn = false; kbChat = false; avOn = false; flOn = false; int d = b == LB_R1 ? 1 : -1, nova = navTabStep(tab, d);
         if (emuModo) emuPergunta = emuSaindo = true, emuBtn = 0;                       // tela única: L1/R1 perguntam se é para sair
@@ -209,6 +215,7 @@ static void press(int b) {
     if (tab == TAB_COMM) commPress(b); else if (tab == TAB_DOWNLOADS) downloadsPress(b); else if (tab == TAB_SETTINGS) ajustesPress(b);
 #ifdef LUME_LINUX
     else if (tab == TAB_TV) tvPress(b);
+    else if (tab == TAB_IPTV) iptvPress(b);
 #endif
     else if (tab == TAB_LIB && !libLevel) consolesPress(b); else gradePress(b);
 }
@@ -219,6 +226,7 @@ static u64 focoSoma() {
                flOn, flSel, updOn, updBtn, emuModo, emuPergunta, emuBtn, apgOn, apgBtn, pairOn, acctOn, commSel, commAberta, commRolagem, nAct, syncReq, nFav,
 #ifdef LUME_LINUX
                remOn, remBtn, wifiOn, wifiTeclado, wifiSel, wifiRow, wifiCol, wifiPag, slen(wifiSenha), ctlOn, ctlSel, enOn, enSel,
+               ivZona, ivGrupo, ivCanal, ivCheia, ivJanListas, ivTeclado, ivTRow, ivTCol, ivTPag, ivListaSel, ivConfirma, slen(ivTexto),
 #endif
                };
     u64 h = 17; for (int x : v) h = mistura(h, (u32)x); for (int i = 0; i < NSET; i++) h = mistura(h, SETTINGS[i].value); return h;
