@@ -77,8 +77,15 @@ const uint32_t* lume_iptv_logo(const std::string& url, int* w, int* h) {
     *w = W; *h = H; return fLogo[k].data();
 }
 uint32_t lume_iptv_logos_versao(void) { return 1; }
-void lume_iptv_tocar(const LumeCanal& c) { fTocando = c.url; fEstado = c.url.find("canal7.") != std::string::npos ? LUME_IPTV_ERRO : LUME_IPTV_TOCANDO; fQuadroVer++; fTocou++; }
-void lume_iptv_parar(void) { fTocando.clear(); fEstado = LUME_IPTV_PARADO; }
+static int fPausado = 0, fVolume = 100; static double fPulos = 0;   // o que a tela pediu ao tocador (filme e episódio)
+void lume_iptv_pausa(int p) { fPausado = p ? 1 : 0; }
+int lume_iptv_pausado(void) { return fPausado; }
+void lume_iptv_pular(double s) { fPulos += s; fPausado = 0; }
+int lume_iptv_tempo(double* pos, double* dur) { if (fTocando.empty()) return 0; *pos = 754 + fPulos; *dur = fTocando.find("/movie/") != std::string::npos ? 6300 : 2580; return 1; }
+void lume_iptv_volume(int v) { fVolume = v < 0 ? 0 : v > 100 ? 100 : v; }
+int lume_iptv_volume_atual(void) { return fVolume; }
+void lume_iptv_tocar(const LumeCanal& c) { fPausado = 0; fTocando = c.url; fEstado = c.url.find("canal7.") != std::string::npos ? LUME_IPTV_ERRO : LUME_IPTV_TOCANDO; fQuadroVer++; fTocou++; }
+void lume_iptv_parar(void) { fTocando.clear(); fEstado = LUME_IPTV_PARADO; fPausado = 0; }
 void lume_iptv_saida(int w, int h) { fW = w; fH = h; fQuadroVer++; }
 int lume_iptv_quadro(uint32_t* px, int w, int h, uint32_t* versao) {
     if (fEstado != LUME_IPTV_TOCANDO || w != fW || h != fH || *versao == fQuadroVer) return 0;
