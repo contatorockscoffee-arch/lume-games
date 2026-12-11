@@ -39,6 +39,9 @@ jobs:
       - name: TV ao vivo - listas da conta Lume (servidor falso, conta inventada)
         run: sh linux/tests/iptv/teste-conta.sh
 
+      - name: TV ao vivo - som sem estalos num canal pesado (1080i, AC3 5.1, canal inventado servido no próprio computador)
+        run: sh linux/tests/iptv/teste-som.sh
+
       - name: Fotos das telas da TV ao vivo (canais inventados)
         continue-on-error: true   # só para ver; quem confere as telas é o teste da interface
         run: |
