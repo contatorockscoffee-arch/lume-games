@@ -1024,7 +1024,9 @@ static bool bundleExtract(const char* pak, const char* dir, const char* mustHave
 // ------------------------------------------------------------------ zip (só o primeiro arquivo que serve)
 static uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-static uint8_t* unzipFirst(const uint8_t* z, size_t n, const char* exts, size_t* outLen, char* outName, int nameLen) {
+// outra: extensão do primeiro arquivo que não serve para este console (um .md no lugar de um .sfc, por exemplo)
+static uint8_t* unzipFirst(const uint8_t* z, size_t n, const char* exts, size_t* outLen, char* outName, int nameLen, char* outra, int outraLen) {
+    if (outraLen > 0) outra[0] = 0;
     if (n < 22) return nullptr;
     size_t eocd = 0; bool found = false;
     for (size_t i = n - 22 + 1; i-- > 0 && n - i <= 65557;) if (rd32(z + i) == 0x06054b50) { eocd = i; found = true; break; }
@@ -1037,7 +1039,8 @@ static uint8_t* unzipFirst(const uint8_t* z, size_t n, const char* exts, size_t*
         uint16_t fnl = rd16(z + p + 28), exl = rd16(z + p + 30), cml = rd16(z + p + 32); uint32_t lho = rd32(z + p + 42);
         char name[256]; int l = fnl < 255 ? fnl : 255; memcpy(name, z + p + 46, l); name[l] = 0;
         p += 46 + fnl + exl + cml;
-        if (!l || name[l - 1] == '/' || !extIn(extOf(name), exts)) continue;
+        if (!l || name[l - 1] == '/') continue;
+        if (!extIn(extOf(name), exts)) { if (outraLen > 0 && !outra[0] && *extOf(name)) snprintf(outra, outraLen, "%s", extOf(name)); continue; }
         if (lho + 30 > n || rd32(z + lho) != 0x04034b50) return nullptr;
         size_t data = lho + 30 + rd16(z + lho + 26) + rd16(z + lho + 28);
         if (data + csize > n) return nullptr;
@@ -2237,10 +2240,13 @@ const char* lume_retro_play(int game) {
     bool isZip = !noGame && !strcasecmp(extOf(path), "zip") && !(S.flags & SF_ARCADE);
     if (isZip) {
         size_t zl = 0; uint8_t* z = readAll(path, &zl, 256u << 20);
-        char inner[256] = "";
+        char inner[256] = "", outra[16] = "";
         // extensões aceitas dentro do zip = as do console, sem "zip"
-        data = z ? unzipFirst(z, zl, S.exts, &size, inner, sizeof inner) : nullptr;
+        data = z ? unzipFirst(z, zl, S.exts, &size, inner, sizeof inner, outra, sizeof outra) : nullptr;
         free(z);
+        if (!data && outra[0]) {   // o .zip é de outro console (baixou a versão errada)
+            C->deinit(); snprintf(err, sizeof err, "Este .zip não tem jogo de %s: dentro tem um arquivo .%s, de outro console. Baixe a versão de %s.", S.name, outra, S.name); return err;
+        }
         if (!data) { C->deinit(); return "Não deu para abrir o .zip (precisa ter a ROM dentro, sem senha)"; }
         snprintf(loadPath, sizeof loadPath, TMP_DIR "/%s", inner);
         if (si.need_fullpath && !writeAll(loadPath, data, size)) { free(data); C->deinit(); return "Sem espaço para extrair o .zip"; }
