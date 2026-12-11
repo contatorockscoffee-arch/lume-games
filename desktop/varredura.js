@@ -111,7 +111,7 @@ function criarLeitorMagnet({ createClient } = {}) {
         torrent = c.add(magnet, { path: path.join(os.tmpdir(), 'lume-varredura'), deselect: true, destroyStoreOnDestroy: true });
         torrent.on('metadata', () => {
           try { torrent.files.forEach(f => f.deselect && f.deselect()); } catch {}
-          acabar({ arquivos: torrent.files.map(f => ({ nome: f.path || f.name, tamanho: Number(f.length) || 0 })), titulo: torrent.name || '' });
+          acabar({ arquivos: torrent.files.map((f, indice) => ({ nome: f.path || f.name, tamanho: Number(f.length) || 0, indice })), titulo: torrent.name || '' });
         });
         torrent.on('error', e => acabar({ erro: String(e && e.message || e), arquivos: [] }));
       } catch (e) { acabar({ erro: String(e && e.message || e), arquivos: [] }); }

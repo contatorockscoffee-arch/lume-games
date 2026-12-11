@@ -42,3 +42,5 @@ jobs:
         run: node test-tv-listas.mjs
       - name: Página de vincular aparelho (/vincular)
         run: node test-vincular.mjs
+      - name: Torrent de coleção (so=) não vai para o PS4/Bartop
+        run: node test-colecao.mjs

@@ -269,6 +269,27 @@
     aviso(novos+' links da Loja atual entraram no rascunho ('+(r.itens.length-novos)+' já estavam).');pintar();
   }
 
+  // 3.5.0: torrent de coleção (torrent-colecao.js). Lê só a lista de arquivos do magnet; cada arquivo vira um link de ROM
+  // com so=<índice> e baixa sozinho. O console vem da pasta de cada arquivo; sem pasta reconhecida, vale o informado.
+  async function importarColecao(){
+    const magnet=String(await window.lumeDialogo.perguntar('Cole o magnet do torrent de coleção.\nCada jogo de dentro vira um card de ROM e baixa sozinho, sem os outros.',{ok:'Ler a lista'})||'').trim();
+    if(!magnet)return;
+    if(!/^magnet:\?/i.test(magnet)||!/[?&]xt=urn:btih:[a-z0-9]{32,40}/i.test(magnet)){aviso('Isso não é um magnet.');return}
+    const cons=await window.lumeDialogo.perguntar('Console dos jogos que não estiverem numa pasta com o nome do console (ex.: arcade, snes, megadrive).',{valor:'',ok:'Continuar'});
+    if(cons==null)return;
+    aviso('Lendo a lista de arquivos do torrent (nenhum jogo é baixado)…');
+    let r;try{r=await window.desktop.adminColecaoLer(magnet)}catch(e){aviso(msgErro(e));return}
+    if(!r||r.erro){aviso('Não deu para ler a lista: '+(r?.erro||'sem resposta'));return}
+    if(r.semResposta||!(r.arquivos||[]).length){aviso('Nenhum peer respondeu com a lista. Tente de novo mais tarde.');return}
+    const consoleDaPasta=pasta=>{try{const p=catalogPlatforms.findPlatforms(pasta.split('/'));return p.length===1?window.lumeConsolesLoja.consoleDoItem({},{platforms:p}):''}catch{return ''}};
+    const linhas=window.lumeColecao.linhasDaColecao(magnet,r.arquivos,{console:cons,consoleDaPasta});
+    const imp=A.importar({colunas:A.COLUNAS,linhas},{destino:'roms'});
+    const porId=new Map(rascunho.itens.map(it=>[it.id,it]));let novos=0;
+    for(const it of imp.itens)if(!porId.has(it.id)){porId.set(it.id,it);novos++}
+    rascunho.itens=[...porId.values()];marcar();
+    aviso((r.titulo?r.titulo+': ':'')+r.arquivos.length+' arquivos no torrent · '+novos+' jogos novos no rascunho ('+(imp.itens.length-novos)+' já estavam). Repetidos de outras fontes viram um card só na Loja.');pintar();
+  }
+
   // ---------------------------------------------------------------- varredura
   function aplicarVarredura(it,v){
     it.varredura={situacao:v.situacao,erro:v.erro||'',em:Date.now()};
@@ -595,7 +616,7 @@
       +menu('Planilha','<label class="adm-campo"><span>Importar para</span><select id="admDestino" class="focusable"><option value="">Tudo da planilha</option><option value="loja">Só Loja (PKG e Compactados)</option><option value="roms">Só ROMs</option></select></label>'
         +'<label class="adm-campo"><span>Se já houver links</span><select id="admModo" class="focusable"><option value="juntar">Juntar ao rascunho</option><option value="substituir">Trocar o rascunho inteiro</option></select></label>'
         +op('admImportar','Escolher planilha e importar…','pc-button')+'<hr>'
-        +op('admExportar','Exportar rascunho para Excel…')+op('admExportarLoja','Exportar Loja atual para Excel…')+op('admTrazerLoja','Trazer Loja atual para o rascunho'))
+        +op('admExportar','Exportar rascunho para Excel…')+op('admExportarLoja','Exportar Loja atual para Excel…')+op('admTrazerLoja','Trazer Loja atual para o rascunho')+'<hr>'+op('admColecao','Torrent de coleção (um card por jogo)…'))
       +menu('Varredura','<label class="adm-campo"><span>O que varrer</span><select id="admEscopo" class="focusable"><option value="tudo">Todo o rascunho</option><option value="lista">Só a lista filtrada</option><option value="selecionados">Só os selecionados</option></select></label>'
         +'<label class="settings-check"><input type="checkbox" id="admSoIncompletos" class="focusable" checked> só os incompletos (sem código, tamanho ou tipo certo)</label>'
         +op('admVarrer','Varrer links','pc-button'))
@@ -633,6 +654,7 @@
     $('#admExportar',dlg).onclick=exportarRascunho;
     $('#admExportarLoja',dlg).onclick=exportarLoja;
     $('#admTrazerLoja',dlg).onclick=trazerDaLoja;
+    $('#admColecao',dlg).onclick=importarColecao;
     $('#admVarrer',dlg).onclick=()=>varrerLista(paraVarrer());
     $('#admParar',dlg).onclick=()=>{if(varrendo){varrendo.parar=true;window.desktop.adminVarrerParar().catch(()=>{})}};
     $('#admCapasAuto',dlg).onclick=capasAutomaticas;

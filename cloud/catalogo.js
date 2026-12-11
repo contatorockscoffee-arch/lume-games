@@ -201,6 +201,9 @@ export function montarListas(itens, base = '') {
     const nomeItem = (it.grupo && it.grupoNome) || it.nome;
     const fora = m => { (motivos[m] ||= []).push(nomeItem); if (it.loja === 'roms') (motivosRoms[m] ||= []).push(nomeItem); else foraRoms.push(nomeItem); };
     if (it.motivo) { fora(it.motivo); continue; }
+    // Desktop 3.5.0: link de um arquivo só de um torrent de coleção (magnet com so=). O motor de torrent do PS4/Bartop ainda
+    // baixaria o torrent inteiro (dezenas de GB): por enquanto esse link fica só no PC.
+    if (/^magnet:\?/i.test(it.link || '') && /[?&]so=/i.test(it.link)) { fora('so no PC (torrent de coleção)'); continue; }
     const nome = Object.keys(FEEDS_PS4).find(n => FEEDS_PS4[n](it));
     if (!nome) { fora('compactado'); continue; }
     if (Object.hasOwn(listas[nome], it.link)) { fora('repetido'); continue; }       // fica o primeiro da lista, sempre o mesmo

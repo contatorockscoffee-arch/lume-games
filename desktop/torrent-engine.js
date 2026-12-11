@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs').promises;
 const { volumesParaExtrair } = require('./app/compactados.js');
+const { escolhidos } = require('./app/torrent-colecao.js');
 
 // 3.1.8: com muitos torrents na fila, o uTP (utp-native) abria um socket UDP por conexão e o Windows
 // esgotava os buffers: "no buffer space available" estourava dentro de um timer e derrubava o processo
@@ -43,7 +44,20 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
     }
     return client;
   }
-  const snapshot = job => ({ id: job.id, name: job.name, progress: job.torrent.progress || 0, downloaded: job.torrent.downloaded || 0, total: job.torrent.length || 0, speed: job.torrent.downloadSpeed || 0, peers: job.torrent.numPeers || 0, paused: job.paused, done: job.torrent.done, error: job.error || '', extract: Boolean(job.extract), extractState: job.extractState || '', extractPath: job.extractPath || '', extractError: job.extractError || '' });
+  // 3.5.0: torrent de coleção (magnet com so=): baixa só os arquivos escolhidos. Sem so=, nada muda.
+  const arquivosDoJob = job => { const files = job.torrent.files || []; return job.so && job.so.length ? job.so.map(i => files[i]).filter(Boolean) : files; };
+  const somaArquivos = (job, campo) => arquivosDoJob(job).reduce((s, f) => s + (Number(f[campo]) || 0), 0);
+  const parcial = job => Boolean(job.so && job.so.length && arquivosDoJob(job).length);
+  const concluido = job => parcial(job) ? somaArquivos(job, 'length') > 0 && somaArquivos(job, 'downloaded') >= somaArquivos(job, 'length') : Boolean(job.torrent.done);
+  function aplicaEscolha(job) {
+    const t = job.torrent, files = t.files || [];
+    if (!job.so || !job.so.length || !files.length) return;
+    try { if (typeof t.deselect === 'function' && t.pieces && t.pieces.length) t.deselect(0, t.pieces.length - 1, false); } catch {}
+    files.forEach((f, i) => { try { if (job.so.includes(i)) { if (f.select) f.select(); } else if (f.deselect) f.deselect(); } catch {} });
+    const um = arquivosDoJob(job)[0];
+    if (um) job.name = String(um.name || um.path || job.name).split('/').pop();
+  }
+  const snapshot = job => parcial(job) ? ({ id: job.id, name: job.name, progress: somaArquivos(job, 'length') ? Math.min(1, somaArquivos(job, 'downloaded') / somaArquivos(job, 'length')) : 0, downloaded: somaArquivos(job, 'downloaded'), total: somaArquivos(job, 'length'), speed: job.torrent.downloadSpeed || 0, peers: job.torrent.numPeers || 0, paused: job.paused, done: concluido(job), error: job.error || '', extract: Boolean(job.extract), extractState: job.extractState || '', extractPath: job.extractPath || '', extractError: job.extractError || '' }) : ({ id: job.id, name: job.name, progress: job.torrent.progress || 0, downloaded: job.torrent.downloaded || 0, total: job.torrent.length || 0, speed: job.torrent.downloadSpeed || 0, peers: job.torrent.numPeers || 0, paused: job.paused, done: job.torrent.done, error: job.error || '', extract: Boolean(job.extract), extractState: job.extractState || '', extractPath: job.extractPath || '', extractError: job.extractError || '' });
   const safeName = name => String(name || 'Torrent').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Torrent';
   async function freePath(base) {
     for (let i = 0; i < 1000; i++) {
@@ -55,12 +69,12 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
   // Roda uma vez por torrent, quando ele termina. Erro na extração não apaga o que foi baixado.
   async function extractJob(job, publish) {
     if (!job.extract || job.extractState) return;
-    const names = (job.torrent.files || []).map(file => file.path || file.name).filter(Boolean);
+    const names = arquivosDoJob(job).map(file => file.path || file.name).filter(Boolean);
     const volumes = volumesParaExtrair(names);
     if (!volumes.length) { job.extractState = 'nada'; publish(); return; }
     job.extractState = 'extraindo'; publish();
     try {
-      const destination = await freePath(path.join(job.target, safeName(String(job.torrent.name || '').replace(/[.](?:zip|7z|rar|tar)$/i, '')) + ' - Extraído'));
+      const destination = await freePath(path.join(job.target, safeName(String((parcial(job) ? job.name : job.torrent.name) || '').replace(/[.](?:zip|7z|rar|tar)$/i, '')) + ' - Extraído'));
       const staging = destination + ' (extraindo)';
       await fs.rm(staging, { recursive: true, force: true });
       await fs.mkdir(staging, { recursive: true });
@@ -78,13 +92,16 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
     await fs.mkdir(target,{recursive:true});
     // Falha cedo e informa a unidade correta, antes de o WebTorrent alocar peças.
     try { const s=await fs.statfs(target); const free=Number(s.bavail)*Number(s.bsize); if(free<1024*1024*1024) throw new Error(`Pouco espaço livre em ${path.parse(target).root}: ${Math.floor(free/1048576)} MB disponíveis.`); } catch(e) { if(e.code!=='ENOSYS') throw e; }
-    const torrent = (await getClient()).add(enrichMagnet(magnet), { path: target });
-    const job = { id: `torrent:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, name: 'Obtendo metadados…', torrent, paused: false, metadataTimer: null, target, extract: Boolean(extract) && typeof extractArchive === 'function' };
+    const so = escolhidos(magnet);
+    const torrent = (await getClient()).add(enrichMagnet(magnet), so.length ? { path: target, deselect: true } : { path: target });
+    const job = { id: `torrent:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, name: 'Obtendo metadados…', torrent, paused: false, metadataTimer: null, target, so, extract: Boolean(extract) && typeof extractArchive === 'function' };
     jobs.set(job.id, job);
     const publish = () => send(snapshot(job));
     const stopMetadataTimer=()=>{if(job.metadataTimer){clearTimeout(job.metadataTimer);job.metadataTimer=null}};
-    torrent.on('metadata', () => { stopMetadataTimer(); job.name = torrent.name || 'Torrent'; publish(); });
-    torrent.on('wire', publish); torrent.on('download', publish); torrent.on('done', ()=>{stopMetadataTimer();publish();extractJob(job, publish)});
+    torrent.on('metadata', () => { stopMetadataTimer(); job.name = torrent.name || 'Torrent'; aplicaEscolha(job); publish(); });
+    torrent.on('ready', () => { aplicaEscolha(job); publish(); });
+    const verificaFim = () => { if (parcial(job) && !job.fimParcial && concluido(job)) { job.fimParcial = true; extractJob(job, publish); } };
+    torrent.on('wire', publish); torrent.on('download', () => { publish(); verificaFim(); }); torrent.on('done', ()=>{stopMetadataTimer();publish();if(parcial(job)){verificaFim();return}extractJob(job, publish)});
     torrent.on('error', error => { stopMetadataTimer(); job.error = error.message; publish(); });
     // Evita a fila ficar eternamente em “Obtendo metadados” quando o swarm não existe.
     job.metadataTimer=setTimeout(()=>{if(!torrent.ready&&!(torrent.files||[]).length){job.error='Não foi possível obter os metadados: nenhum peer respondeu.';publish()}},90000);
