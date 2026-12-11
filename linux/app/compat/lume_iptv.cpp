@@ -266,8 +266,9 @@ static const double FOLGA_SOM = 0.8;   // segundos de som prontos antes de tocar
 struct Fila {   // pedaços (AVPacket) esperando a thread do som ou a do vídeo
     std::mutex m; std::condition_variable cv; std::deque<AVPacket*> q; AVRational tb = {1, 90000}; bool limpar = false;
     void poe(AVPacket* p) { std::lock_guard<std::mutex> g(m); q.push_back(p); cv.notify_all(); }
-    AVPacket* tira(std::atomic<int>& parar, bool& acabou, const std::atomic<int>& lido, int espera_ms) {
+    AVPacket* tira(std::atomic<int>& parar, bool& acabou, const std::atomic<int>& lido, int espera_ms, bool* limpou = nullptr) {
         std::unique_lock<std::mutex> u(m);
+        if (limpar && limpou) { limpar = false; *limpou = true; }
         if (q.empty() && espera_ms > 0) cv.wait_for(u, std::chrono::milliseconds(espera_ms), [&] { return !q.empty() || parar || lido; });
         if (q.empty()) { acabou = lido.load() != 0; return nullptr; }
         AVPacket* p = q.front(); q.pop_front(); cv.notify_all(); return p;
@@ -280,6 +281,7 @@ struct Fila {   // pedaços (AVPacket) esperando a thread do som ou a do vídeo
     }
     size_t tamanho() { std::lock_guard<std::mutex> g(m); return q.size(); }
     void esvazia() { std::lock_guard<std::mutex> g(m); for (AVPacket* p : q) av_packet_free(&p); q.clear(); cv.notify_all(); }
+    void recomeca() { std::lock_guard<std::mutex> g(m); for (AVPacket* p : q) av_packet_free(&p); q.clear(); limpar = true; cv.notify_all(); }   // e quem decodifica esquece o que tinha
 };
 struct Sessao {
     uint32_t id; LumeCanal c; std::atomic<int> parar{0};
@@ -287,11 +289,19 @@ struct Sessao {
     std::atomic<int> lido{0};       // a leitura acabou (fim ou erro): as filas só esvaziam
     std::atomic<int> somFim{0}, videoFim{0}, mostrou{0};
     Fila fSom, fVideo;
-    std::mutex mRel; double base = 0; bool temBase = false;   // relógio: agora - base = pts
-    double relogio() { std::lock_guard<std::mutex> g(mRel); return temBase ? agora() - base : -1; }
-    void acerta(double pts, double folga) { std::lock_guard<std::mutex> g(mRel); base = agora() - pts + folga; temBase = true; }
+    std::atomic<int> pausado{0};
+    std::mutex mRel; double base = 0; bool temBase = false, parado = false; double paradoEm = 0;   // relógio: agora - base = pts (pausado, para no paradoEm)
+    double inicioFilme = 0, duracao = 0, alvoPulo = -1;                                           // segundos (pts); alvoPulo: pulo pedido e ainda não feito
+    double ref() { return parado ? paradoEm : agora(); }
+    double relogio() { std::lock_guard<std::mutex> g(mRel); return temBase ? ref() - base : -1; }
+    void acerta(double pts, double folga) { std::lock_guard<std::mutex> g(mRel); base = ref() - pts + folga; temBase = true; }
+    void pausa(bool p) {
+        std::lock_guard<std::mutex> g(mRel); pausado = p ? 1 : 0;
+        if (p && !parado) { parado = true; paradoEm = agora(); } else if (!p && parado) { parado = false; base += agora() - paradoEm; }
+    }
+    void zera() { std::lock_guard<std::mutex> g(mRel); temBase = false; }
     void acertaSeLonge(double pts) {   // pelo som: só mexe se o relógio desviou (sem tremer o vídeo a cada bloco)
-        std::lock_guard<std::mutex> g(mRel); double b = agora() - pts;
+        std::lock_guard<std::mutex> g(mRel); double b = ref() - pts;
         if (!temBase || fabs(b - base) > 0.03) { base = b; temBase = true; }
     }
     ~Sessao() { fSom.esvazia(); fVideo.esvazia(); }
@@ -322,6 +332,7 @@ static void prioridadeDoSom() {
     if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != 0) setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10);
 }
 
+static std::atomic<int> volumeTv{100};   // 0 a 100: só o som da TV
 static void threadSom(std::shared_ptr<Sessao> s, AVCodecContext* ac, SwrContext* swr, bool semVideo) {
     prioridadeDoSom();
     int porta = -1; double tentou = 0; int16_t bloco[BLOCO * 2];
@@ -336,7 +347,9 @@ static void threadSom(std::shared_ptr<Sessao> s, AVCodecContext* ac, SwrContext*
         // decodifica até ter ~1,5 s de som pronto
         bool acabou = false;
         while (!s->parar && pcm.size() / 2 < (size_t)(TAXA * 3 / 2)) {
-            AVPacket* p = s->fSom.tira(s->parar, acabou, s->lido, pcm.size() / 2 < BLOCO ? 20 : 0); if (!p) break;
+            bool limpou = false; AVPacket* p = s->fSom.tira(s->parar, acabou, s->lido, pcm.size() / 2 < BLOCO ? 20 : 0, &limpou);
+            if (limpou) { avcodec_flush_buffers(ac); pcm.clear(); temPts = false; tocando = false; }   // pulou: começa de novo do novo ponto
+            if (!p) break;
             if (avcodec_send_packet(ac, p) < 0) { av_packet_free(&p); continue; }
             av_packet_free(&p);
             while (avcodec_receive_frame(ac, fr) == 0) {
@@ -361,14 +374,16 @@ static void threadSom(std::shared_ptr<Sessao> s, AVCodecContext* ac, SwrContext*
                 if (!avisou) { avisou = true; printf("[iptv] som com %.1f s de folga\n", (double)(pcm.size() / 2) / TAXA); }
             } else if (acabou && pcm.empty()) break;
         }
-        bool toca = tocando && pcm.size() / 2 >= BLOCO;
+        bool toca = tocando && !s->pausado && pcm.size() / 2 >= BLOCO;
         if (toca) {
-            for (int i = 0; i < BLOCO * 2; i++) bloco[i] = pcm[i];
+            int v = volumeTv;
+            if (v >= 100) for (int i = 0; i < BLOCO * 2; i++) bloco[i] = pcm[i];
+            else for (int i = 0; i < BLOCO * 2; i++) bloco[i] = (int16_t)(pcm[i] * v / 100);
             pcm.erase(pcm.begin(), pcm.begin() + BLOCO * 2); pcmPts += (double)BLOCO / TAXA;
             if (semVideo && !s->mostrou) { s->mostrou = 1; poeEstado(s.get(), LUME_IPTV_TOCANDO, "Só som"); }
         } else {
-            if (tocando && !(acabou && pcm.size() / 2 < BLOCO)) { tocando = false; printf("[iptv] o som secou: esperando folga de novo\n"); }
-            if (acabou && pcm.size() / 2 < BLOCO) { pcm.clear(); break; }
+            if (tocando && !s->pausado && !(acabou && pcm.size() / 2 < BLOCO)) { tocando = false; printf("[iptv] o som secou: esperando folga de novo\n"); }
+            if (acabou && !s->pausado && pcm.size() / 2 < BLOCO) { pcm.clear(); break; }
             memset(bloco, 0, sizeof bloco);
         }
         if (sceAudioOutOutput(porta, bloco) < 0) { usleep(20000); continue; }
@@ -389,12 +404,12 @@ static void entrega(Sessao* s, const uint32_t* px, int w, int h) {
 static void threadVideo(std::shared_ptr<Sessao> s, AVCodecContext* vc, bool temSom, double inicio) {
     SwsContext* sws = nullptr; AVFrame* fr = av_frame_alloc();
     std::vector<uint32_t> tela; int tw = 0, th = 0, rx = 0, ry = 0, rw = 0, rh = 0, fw = -1, fh = -1, ffmt = -1; AVRational fsar = {0, 1};
-    double ultimoQuadro = 0, esperaRelogio = -1; bool atrasado = false, drenou = false; int pulados = 0; double avisoPulo = agora();
+    double ultimoQuadro = 0, esperaRelogio = -1; bool atrasado = false, drenou = false, mostraJa = false; int pulados = 0; double avisoPulo = agora();
     while (!s->parar) {
-        bool acabou = false; AVPacket* p = s->fVideo.tira(s->parar, acabou, s->lido, 50);
+        bool acabou = false, limpou = false; AVPacket* p = s->fVideo.tira(s->parar, acabou, s->lido, 50, &limpou);
+        if (limpou) { avcodec_flush_buffers(vc); esperaRelogio = -1; mostraJa = true; atrasado = false; }   // pulou ou ficou muito para trás
         if (!p && !(acabou && !drenou)) { if (acabou) break; continue; }
         if (!p) { drenou = true; avcodec_send_packet(vc, nullptr); }   // fim: os quadros que o decodificador ainda segura
-        else { std::lock_guard<std::mutex> g(s->fVideo.m); if (s->fVideo.limpar) { s->fVideo.limpar = false; avcodec_flush_buffers(vc); } }
         // atrasado: deixa de decodificar os quadros que nenhum outro usa e o filtro de blocos (o que mais pesa no H.264)
         vc->skip_frame = atrasado ? AVDISCARD_NONREF : AVDISCARD_DEFAULT; vc->skip_loop_filter = atrasado ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
         if (p) { int r = avcodec_send_packet(vc, p); av_packet_free(&p); if (r < 0) continue; }
@@ -402,11 +417,11 @@ static void threadVideo(std::shared_ptr<Sessao> s, AVCodecContext* vc, bool temS
             double pts = fr->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : fr->best_effort_timestamp * av_q2d(s->fVideo.tb);
             double rel = s->relogio();
             if (pts >= 0) {
-                if (rel < 0 && s->mostrou && temSom) {   // o som ainda junta folga: espera o relógio dele (até 3 s; depois segue o sistema)
+                if (rel < 0 && s->mostrou && temSom && !mostraJa) {   // o som ainda junta folga: espera o relógio dele (até 3 s; depois segue o sistema)
                     if (esperaRelogio < 0) esperaRelogio = agora();
                     while (!s->parar && (rel = s->relogio()) < 0 && agora() - esperaRelogio < 3 && !s->somFim && (s->comSom || agora() - esperaRelogio < 0.5)) usleep(5000);
                 }
-                if (rel < 0 && s->mostrou) { s->acerta(pts, 0.3); rel = s->relogio(); }
+                if (rel < 0 && s->mostrou && !mostraJa) { s->acerta(pts, 0.3); rel = s->relogio(); }
                 bool doSom = temSom && s->comSom;
                 if (rel >= 0 && !doSom && (pts - rel > 3 || pts - rel < -3)) { s->acerta(pts, 0.3); rel = s->relogio(); }   // salto do horário sem som
                 if (rel >= 0 && pts - rel <= 3) {   // espera a hora dele (salto adiante com som: mostra já, o som alcança)
@@ -433,7 +448,7 @@ static void threadVideo(std::shared_ptr<Sessao> s, AVCodecContext* vc, bool temS
             uint8_t* dst[4] = {(uint8_t*)(tela.data() + (size_t)ry * tw + rx), nullptr, nullptr, nullptr}; int ls[4] = {tw * 4, 0, 0, 0};
             sws_scale(sws, fr->data, fr->linesize, 0, fh, dst, ls);
             for (int y = ry; y < ry + rh; y++) { uint32_t* q = tela.data() + (size_t)y * tw + rx; for (int x = 0; x < rw; x++) q[x] |= 0xFF000000u; }
-            entrega(s.get(), tela.data(), tw, th); ultimoQuadro = agora();
+            entrega(s.get(), tela.data(), tw, th); ultimoQuadro = agora(); mostraJa = false;
             if (!s->mostrou) { s->mostrou = 1; poeEstado(s.get(), LUME_IPTV_TOCANDO, ""); printf("[iptv] primeiro quadro em %.1f s\n", agora() - inicio); }
         }
     }
@@ -471,11 +486,20 @@ static void threadTocar(std::shared_ptr<Sessao> s) {
     }
     printf("[iptv] canal aberto: vídeo %s %dx%d%s, som %s %d canais %d Hz\n", vc ? avcodec_get_name(vc->codec_id) : "-", vc ? vc->width : 0, vc ? vc->height : 0,
            vc && fc->streams[vi]->codecpar->field_order > AV_FIELD_PROGRESSIVE ? " entrelaçado" : "", ac ? avcodec_get_name(ac->codec_id) : "-", ac ? ac->ch_layout.nb_channels : 0, ac ? ac->sample_rate : 0);
+    { std::lock_guard<std::mutex> g(s->mRel); s->inicioFilme = fc->start_time != AV_NOPTS_VALUE ? fc->start_time / (double)AV_TIME_BASE : 0; s->duracao = fc->duration > 0 ? fc->duration / (double)AV_TIME_BASE : 0; }
     if (vc) s->fVideo.tb = fc->streams[vi]->time_base;
     if (ac) { s->fSom.tb = fc->streams[ai]->time_base; som = std::thread(threadSom, s, ac, swr, vc == nullptr); }
     if (vc) video = std::thread(threadVideo, s, vc, ac != nullptr, inicio);
     while (!s->parar) {
         if (!s->mostrou && agora() - inicio > 25) { err = AVERROR(ETIMEDOUT); break; }
+        double alvo; { std::lock_guard<std::mutex> g(s->mRel); alvo = s->alvoPulo; s->alvoPulo = -1; }
+        if (alvo >= 0) {   // pulo (filme e episódio): o quadro inteiro antes do ponto pedido
+            int64_t ts = (int64_t)(alvo * AV_TIME_BASE);
+            if (avformat_seek_file(fc, -1, INT64_MIN, ts, ts, 0) >= 0 || avformat_seek_file(fc, -1, INT64_MIN, ts, INT64_MAX, 0) >= 0) {
+                s->fSom.recomeca(); s->fVideo.recomeca(); s->zera(); esperaChave = false;
+                int t = (int)(alvo - s->inicioFilme); printf("[iptv] pulou para %d:%02d:%02d\n", t / 3600, t / 60 % 60, t % 60);
+            } else printf("[iptv] este vídeo não deixa pular\n");
+        }
         // as duas filas com folga: espera (filme e episódio chegam mais rápido que o tempo real; o ao vivo, não)
         bool somCheio = !ac || s->somFim || s->fSom.segundos() > 3, videoCheio = !vc || s->videoFim || s->fVideo.segundos() > 3;
         if (somCheio && videoCheio) { usleep(10000); continue; }
@@ -486,7 +510,7 @@ static void threadTocar(std::shared_ptr<Sessao> s) {
         if (pkt->stream_index == ai && ac) { s->fSom.poe(av_packet_clone(pkt)); }
         else if (pkt->stream_index == vi && vc) {
             // vídeo muito para trás (máquina sem fôlego): joga a fila fora e recomeça no próximo quadro inteiro; o som não para
-            if (s->fVideo.tamanho() > 400) { s->fVideo.esvazia(); { std::lock_guard<std::mutex> g(s->fVideo.m); s->fVideo.limpar = true; } esperaChave = true; printf("[iptv] vídeo muito atrasado: recomeça no próximo quadro inteiro\n"); }
+            if (s->fVideo.tamanho() > 400) { s->fVideo.recomeca(); esperaChave = true; printf("[iptv] vídeo muito atrasado: recomeça no próximo quadro inteiro\n"); }
             if (esperaChave && !(pkt->flags & AV_PKT_FLAG_KEY)) { av_packet_unref(pkt); continue; }
             esperaChave = false; s->fVideo.poe(av_packet_clone(pkt));
         }
@@ -526,6 +550,25 @@ int lume_iptv_quadro(uint32_t* px, int w, int h, uint32_t* ver) {
     if (!saidaW || saidaVer == *ver || saidaW != w || saidaH != h) return 0;
     memcpy(px, saida.data(), (size_t)w * h * 4); *ver = saidaVer; return 1;
 }
+void lume_iptv_pausa(int p) { if (std::shared_ptr<Sessao> s = sessaoViva.lock()) s->pausa(p != 0); }
+int lume_iptv_pausado(void) { std::shared_ptr<Sessao> s = sessaoViva.lock(); return s && s->pausado ? 1 : 0; }
+void lume_iptv_pular(double d) {
+    std::shared_ptr<Sessao> s = sessaoViva.lock(); if (!s) return;
+    s->pausa(false);   // pular volta a tocar
+    std::lock_guard<std::mutex> g(s->mRel);
+    double de = s->alvoPulo >= 0 ? s->alvoPulo : s->temBase ? s->ref() - s->base : -1; if (de < 0) return;   // apertos seguidos somam
+    double alvo = de + d, fim = s->duracao > 0 ? s->inicioFilme + s->duracao - 3 : 1e18;
+    if (alvo > fim) alvo = fim; if (alvo < s->inicioFilme) alvo = s->inicioFilme;
+    s->alvoPulo = alvo;
+}
+int lume_iptv_tempo(double* pos, double* dur) {
+    std::shared_ptr<Sessao> s = sessaoViva.lock(); if (!s) return 0;
+    std::lock_guard<std::mutex> g(s->mRel);
+    double t = s->alvoPulo >= 0 ? s->alvoPulo : s->temBase ? s->ref() - s->base : -1; if (t < 0) return 0;
+    *pos = t - s->inicioFilme; if (*pos < 0) *pos = 0; *dur = s->duracao; return 1;
+}
+void lume_iptv_volume(int v) { volumeTv = v < 0 ? 0 : v > 100 ? 100 : v; }
+int lume_iptv_volume_atual(void) { return volumeTv; }
 int lume_iptv_estado(char* a, int n) { std::lock_guard<std::mutex> g(mTv); if (a && n > 0) snprintf(a, (size_t)n, "%s", aviso.c_str()); return estado; }
 
 void lume_iptv_passo(int abaVisivel) {
