@@ -36,6 +36,9 @@ jobs:
           g++ -O1 -g -std=gnu++17 -fsanitize=address,undefined -fno-sanitize-recover=all -I linux/app/compat -o "$RUNNER_TEMP/m3u" linux/tests/iptv/teste-m3u.cpp linux/app/compat/lume_m3u.cpp
           "$RUNNER_TEMP/m3u"
 
+      - name: TV ao vivo - listas da conta Lume (servidor falso, conta inventada)
+        run: sh linux/tests/iptv/teste-conta.sh
+
       - name: Fotos das telas da TV ao vivo (canais inventados)
         continue-on-error: true   # só para ver; quem confere as telas é o teste da interface
         run: |

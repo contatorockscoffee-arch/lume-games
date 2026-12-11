@@ -1,5 +1,7 @@
 // Ver lume_iptv.h. Nada aqui grava endereço de canal ou de lista no registro (/data/lume.log): só nomes de grupo e números.
 #include "lume_iptv.h"
+#include "lume_iptv_conta.h"
+#include "lume_cloud.h"
 #include "lume_som_menu.h"
 #include <orbis/AudioOut.h>
 #include <orbis/UserService.h>
@@ -33,6 +35,9 @@ extern "C" {
 
 // ---------------------------------------------------------------- pastas e utilidades
 static std::string pasta() { const char* d = getenv("LUME_IPTV_DIR"); return d && *d ? d : "/data/lume-tv/iptv"; }
+// Itens de todas as listas juntas. Uma lista de verdade passa de 300 mil (quase tudo episódio de série): cada item
+// fica em torno de 0,5 KB, então 600 mil cabem folgados nos 8 GB do Bartop.
+static const size_t LIMITE_ITENS = 600000;
 static void criaPastas() { std::string p = pasta(); mkdir("/data/lume-tv", 0755); mkdir(p.c_str(), 0755); mkdir((p + "/cache").c_str(), 0755); mkdir((p + "/logos").c_str(), 0755); }
 static std::string hashDe(const std::string& s) {
     uint64_t h = 1469598103934665603ull; for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
@@ -88,9 +93,10 @@ static std::vector<std::string> favs, vistos; static std::unordered_set<std::str
 static uint32_t versao = 1; static std::string motivo;
 static bool iniciado = false, abaAntes = false; static double ultimaVolta = 0;
 
-struct Resultado { std::vector<LumeIptvLista> listas; std::vector<LumeCanal> canais; };
-static std::mutex mLista; static std::unique_ptr<Resultado> pronto; static std::atomic<int> trabalhando{0}, pendente{0};
-static long limiteIdade = 24 * 3600;
+// semConta: o servidor respondeu 401 na última busca (aparelho sem conta ou desvinculado)
+struct Resultado { std::vector<LumeIptvLista> listas; std::vector<LumeCanal> canais; int semConta = 0; };
+static std::mutex mLista; static std::unique_ptr<Resultado> pronto; static std::atomic<int> trabalhando{0}, pendente{0}, pendenteConta{0};
+static long limiteIdade = 24 * 3600; static int semConta = 0;
 
 static void arquivosSoltos(std::vector<std::string>& v) {   // .m3u na pasta e nos pendrives
     const std::string ds[] = {pasta(), "/mnt/usb0", "/mnt/usb0/lume", "/mnt/usb1", "/mnt/usb1/lume"};
@@ -100,12 +106,24 @@ static void arquivosSoltos(std::vector<std::string>& v) {   // .m3u na pasta e n
         closedir(p);
     }
 }
-static void trabalhoListas(std::vector<std::string> ends, long limite) {
+static void trabalhoListas(std::vector<std::string> locais, long limite, int buscaConta) {
     std::unique_ptr<Resultado> r(new Resultado);
+    // listas da conta: do servidor (ao abrir a aba e uma vez por dia) ou a última cópia; a que saiu da conta perde o cache
+    std::string copia = pasta() + "/conta.txt", t; std::vector<LumeContaLista> antes, conta;
+    if (lerArquivo(copia, t, 1 << 20)) lume_iptv_conta_do_texto(t, antes);
+    if (buscaConta) { int rc = lume_iptv_conta_buscar(lume_cloud_api, copia, conta); r->semConta = rc < 0; }
+    else { conta = antes; r->semConta = -1; }   // -1: não perguntou (fica o que se sabia)
+    for (const LumeContaLista& a : antes) {
+        bool fica = false; for (const LumeContaLista& c : conta) if (c.url == a.url) { fica = true; break; }
+        for (const std::string& e : locais) if (e == a.url) fica = true;
+        if (!fica) unlink((pasta() + "/cache/" + hashDe(a.url) + ".m3u").c_str());
+    }
+    std::vector<LumeIptvFonte> fontes = lume_iptv_conta_juntar(locais, conta);
     std::vector<std::string> arqs; arquivosSoltos(arqs);
-    for (const std::string& a : arqs) ends.push_back(a);
-    for (size_t i = 0; i < ends.size(); i++) {
-        const std::string& e = ends[i]; LumeIptvLista L; L.endereco = e; L.nome = nomeCurto(e); L.arquivo = i >= ends.size() - arqs.size();
+    for (const std::string& a : arqs) { LumeIptvFonte F; F.endereco = a; fontes.push_back(F); }
+    for (size_t i = 0; i < fontes.size(); i++) {
+        const std::string& e = fontes[i].endereco; LumeIptvLista L; L.endereco = e; L.nome = fontes[i].nome.empty() ? nomeCurto(e) : fontes[i].nome;
+        L.contaId = fontes[i].contaId; L.arquivo = i >= fontes.size() - arqs.size();
         std::string texto; bool tem = false;
         if (ehEndereco(e)) {
             std::string cache = pasta() + "/cache/" + hashDe(e) + ".m3u"; long idade = idadeSeg(cache);
@@ -126,19 +144,20 @@ static void trabalhoListas(std::vector<std::string> ends, long limite) {
         }
         if (tem) {
             size_t antes = r->canais.size(); lume_m3u_ler(texto.data(), texto.size(), r->canais);
-            if (r->canais.size() > 200000) r->canais.resize(200000);
+            if (r->canais.size() > LIMITE_ITENS) r->canais.resize(LIMITE_ITENS);
             L.canais = (int)(r->canais.size() - antes);
         }
         r->listas.push_back(L);
     }
-    printf("[iptv] %d lista(s), %d canais\n", (int)r->listas.size(), (int)r->canais.size());
+    int nt[3] = {0, 0, 0}; for (const LumeCanal& c : r->canais) nt[c.tipo]++;   // só as contagens: nada de nome nem endereço no registro
+    printf("[iptv] %d lista(s), %d itens: %d ao vivo, %d filmes, %d episódios\n", (int)r->listas.size(), (int)r->canais.size(), nt[0], nt[1], nt[2]);
     { std::lock_guard<std::mutex> g(mLista); trabalhando = 0; pronto = std::move(r); }   // livre antes: quem pegar o resultado já pode pedir outra volta
 
 }
-static void comecaTrabalho(long limite) {
-    if (trabalhando.exchange(1)) { pendente = 1; limiteIdade = limite < limiteIdade ? limite : limiteIdade; return; }
+static void comecaTrabalho(long limite, int buscaConta = 0) {
+    if (trabalhando.exchange(1)) { pendente = 1; if (buscaConta) pendenteConta = 1; limiteIdade = limite < limiteIdade ? limite : limiteIdade; return; }
     for (LumeIptvLista& L : listas) if (!L.arquivo) L.baixando = 1;
-    versao++; std::thread(trabalhoListas, enderecos, limite).detach();
+    versao++; std::thread(trabalhoListas, enderecos, limite, buscaConta).detach();
 }
 static void gravaListas() { std::string d; for (const std::string& e : enderecos) d += e + "\n"; gravaArquivo(pasta() + "/listas.txt", d); }
 static void gravaFavs() { std::string d; for (const std::string& e : favs) d += e + "\n"; gravaArquivo(pasta() + "/favoritos.txt", d); }
@@ -150,8 +169,9 @@ void lume_iptv_iniciar(void) {
     if (lerArquivo(pasta() + "/favoritos.txt", d, 4 << 20)) { linhas(d, favs); favSet.insert(favs.begin(), favs.end()); }
     if (lerArquivo(pasta() + "/vistos.txt", d, 1 << 20)) linhas(d, vistos);
     for (const std::string& e : enderecos) { LumeIptvLista L; L.endereco = e; L.nome = nomeCurto(e); listas.push_back(L); }
-    comecaTrabalho(24 * 3600); ultimaVolta = agora();
+    comecaTrabalho(24 * 3600, 1); ultimaVolta = agora();
 }
+int lume_iptv_vinculado(void) { return lume_cloud_linked() && semConta != 1; }
 uint32_t lume_iptv_versao(void) { return versao; }
 const std::vector<LumeIptvLista>& lume_iptv_listas(void) { return listas; }
 const std::vector<LumeCanal>& lume_iptv_canais(void) { return canais; }
@@ -164,14 +184,16 @@ int lume_iptv_adicionar(const char* endereco) {
     if (e.empty()) { motivo = "Escreva o endereço da lista"; return 0; }
     if (!ehEndereco(e) && !(e[0] == '/' && stat(e.c_str(), &st) == 0)) { motivo = "O endereço começa com http:// ou https://"; return 0; }
     for (const std::string& x : enderecos) if (x == e) { motivo = "Essa lista já está no Bartop"; return 0; }
+    for (const LumeIptvLista& L : listas) if (L.endereco == e && !L.contaId.empty()) { motivo = "Essa lista já vem da sua conta Lume"; return 0; }
     enderecos.push_back(e); gravaListas(); LumeIptvLista L; L.endereco = e; L.nome = nomeCurto(e); listas.insert(listas.begin() + std::min(listas.size(), enderecos.size() - 1), L);
     comecaTrabalho(24 * 3600); return 1;
 }
-void lume_iptv_remover(int i) {
-    if (i < 0 || i >= (int)enderecos.size()) return;
+int lume_iptv_remover(int i) {
+    if (i >= 0 && i < (int)listas.size() && !listas[i].contaId.empty()) { motivo = "Esta lista está na sua conta Lume. Tire pelo Lume do PC."; return 0; }
+    if (i < 0 || i >= (int)enderecos.size()) { motivo = "Esta lista é um arquivo: tire o arquivo da pasta ou do pendrive."; return 0; }
     unlink((pasta() + "/cache/" + hashDe(enderecos[i]) + ".m3u").c_str());
     enderecos.erase(enderecos.begin() + i); gravaListas(); if (i < (int)listas.size()) listas.erase(listas.begin() + i);
-    comecaTrabalho(24 * 3600);
+    comecaTrabalho(24 * 3600); return 1;
 }
 int lume_iptv_favorito(const std::string& url) { return favSet.count(url) ? 1 : 0; }
 void lume_iptv_favorito_troca(const std::string& url) {
@@ -374,7 +396,7 @@ static void threadTocar(std::shared_ptr<Sessao> s) {
     }
 fim:
     if (!s->parar) {
-        if (err == 1) poeEstado(s.get(), LUME_IPTV_ERRO, mostrou ? "A transmissão terminou." : "O canal não mandou nada.");
+        if (err == 1) poeEstado(s.get(), mostrou ? LUME_IPTV_FIM : LUME_IPTV_ERRO, mostrou ? "A transmissão terminou." : "O canal não mandou nada.");   // filme e episódio: FIM (a tela passa ao próximo)
         else if (err < 0) { char e[AV_ERROR_MAX_STRING_SIZE]; av_strerror(err, e, sizeof e); printf("[iptv] canal não abriu ou caiu: %s\n", e); poeEstado(s.get(), LUME_IPTV_ERRO, mostrou ? "A transmissão caiu. Aperte X para tentar de novo." : explica(err)); }
     }
     s->parar = 1; if (som.joinable()) som.join();
@@ -405,10 +427,13 @@ int lume_iptv_estado(char* a, int n) { std::lock_guard<std::mutex> g(mTv); if (a
 void lume_iptv_passo(int abaVisivel) {
     if (!iniciado) lume_iptv_iniciar();
     std::unique_ptr<Resultado> r; { std::lock_guard<std::mutex> g(mLista); r = std::move(pronto); }
-    if (r) { listas.swap(r->listas); canais.swap(r->canais); versao++; if (pendente.exchange(0)) comecaTrabalho(limiteIdade); limiteIdade = 24 * 3600; }
-    if (abaVisivel && !abaAntes) comecaTrabalho(6 * 3600);   // ao abrir a aba: o que tiver mais de 6 horas
+    if (r) {
+        listas.swap(r->listas); canais.swap(r->canais); if (r->semConta >= 0) semConta = r->semConta; versao++;
+        if (pendente.exchange(0)) comecaTrabalho(limiteIdade, pendenteConta.exchange(0)); limiteIdade = 24 * 3600;
+    }
+    if (abaVisivel && !abaAntes) comecaTrabalho(6 * 3600, 1);   // ao abrir a aba: as listas da conta e o que tiver mais de 6 horas
     abaAntes = abaVisivel;
-    if (agora() - ultimaVolta > 24 * 3600) { ultimaVolta = agora(); comecaTrabalho(24 * 3600); }
+    if (agora() - ultimaVolta > 24 * 3600) { ultimaVolta = agora(); comecaTrabalho(24 * 3600, 1); }
     // som do menu de volta só fora da aba (trocar de canal não espera o menu soltar a saída de novo) e com a saída livre
     if (somDoMenuPausado && !abaVisivel && !sessaoViva.lock() && !somAbertos) { lume_som_retomar(); somDoMenuPausado = false; }
 }
