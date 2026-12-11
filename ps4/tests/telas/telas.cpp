@@ -292,7 +292,8 @@ static void entraTv() { vai(TAB_IPTV); if (!ivDentro) ap(LB_CROSS); }
 static void telasTvAoVivo() {
     iptvFalsoVazio(1); vai(TAB_IPTV); tela("tv-ao-vivo-vazia"); if (!escrito("Nenhuma lista de canais ainda")) falha("a TV ao vivo vazia não diz como começar");
     ap(LB_CROSS); if (!ivJanListas) falha("X na TV ao vivo vazia não abriu as listas"); ap(LB_CIRCLE);
-    iptvFalsoVazio(0); espera(200); ap(LB_CROSS); if (!ivDentro) falha("X na aba TV não entrou no modo TV"); ivGrupo = 0; ivZona = 1; ivCanal = 0; ivRemonta(false); tela("tv-ao-vivo");
+    iptvFalsoVazio(0); ivSecao = IVS_VIVO; ivZona = 1; ivRemonta(false); espera(1500);
+    if (!fTocando.empty()) falha("na aba TV, fora do modo TV, um canal começou a tocar escondido"); ap(LB_CROSS); if (!ivDentro) falha("X na aba TV não entrou no modo TV"); ivGrupo = 0; ivZona = 1; ivCanal = 0; ivRemonta(false); tela("tv-ao-vivo");
     if (ivGrupos.size() != 8) falha("a TV ao vivo tem %d grupos (devia ter Todos, Favoritos, Vistos e os 5 da lista)", (int)ivGrupos.size());
     ap(LB_DOWN, 3); int t0 = fTocou; espera(300); if (fTocou != t0) falha("a prévia começou antes de 1 s"); espera(1000);
     if (fTocou != t0 + 1 || ivEstado != LUME_IPTV_TOCANDO) falha("a prévia não começou depois de 1 s parado no canal"); tela("tv-ao-vivo-previa");
@@ -411,7 +412,6 @@ static void telasTvFilmeControles() {
 static void telasTvEntrar() {
     ivSecao = IVS_INICIO; ivInicioSel = 0; ivSerie = -1; ivJanListas = false; ivTeclado = false; ivBusca[0] = 0;
     iptvFalsoMisto(1); vai(TAB_JOGOS); vai(TAB_IPTV); espera(200);
-    espera(1500); if (!fTocando.empty()) falha("na aba TV, fora do modo TV, um canal começou a tocar escondido");
     tela("tv-entrada");
     if (!escrito(TAB_NAME[TAB_JOGOS]) || !escrito("Entrar na TV")) falha("chegar na aba TV com R1 já entrou no modo TV (devia mostrar as abas e o botão Entrar na TV)");
     ap(LB_R1); if (tab != navTabStep(TAB_IPTV, 1)) falha("R1 na aba TV não passou para a próxima aba");
