@@ -170,7 +170,7 @@
   }
   function montaInicio(){
     const r=st.resumo;if(!r)return;
-    const cartao=(sec,icone,detalhe,n)=>n?'<button type="button" class="tv-cartao focusable" data-secao="'+sec+'"><span class="tv-cartao-icone" aria-hidden="true">'+icone+'</span><strong>'+NOMES[sec]+'</strong><small>'+detalhe+'</small></button>':'';
+    const cartao=(sec,icone,detalhe,n)=>n?'<button type="button" class="tv-cartao focusable" data-secao="'+sec+'"><span class="tv-cartao-icone arte" aria-hidden="true">'+icone+'</span><strong>'+NOMES[sec]+'</strong><small>'+detalhe+'</small></button>':'';
     const pl=(n,um,varios)=>n.toLocaleString('pt-BR')+' '+(n===1?um:varios);
     el.inicio.innerHTML='<div class="tv-inicio-titulo"><h3>O que você quer assistir?</h3><p>'+esc(st.listas.find(l=>l.id===st.listaId)?.nome||'')+'</p></div><div class="tv-cartoes">'+
       cartao('aoVivo','<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M8 3l4 3 4-3"/></svg>',pl(r.aoVivo.total,'canal','canais'),r.aoVivo.total)+
@@ -212,7 +212,7 @@
     const especiais=[[TODOS,TODOS_NOME[sec],r.total,'tudo'],[FAVS,'Favoritos',st.contas[FAVS]??'·','fav'],[VISTOS,'Vistos por último',st.contas[VISTOS]??'·','vistos']];
     el.grupos.innerHTML=especiais.map(([id,nome,n,ic])=>botaoPasta(id,nome,n,ic,ativa)).join('')+'<hr>'+r.pastas.map(g=>botaoPasta(g.nome,g.nome,g.total,'',ativa)).join('');
   }
-  const botaoPasta=(id,nome,n,ic,ativa)=>'<button type="button" class="tv-grupo focusable'+(id===ativa?' ativo':'')+'" data-grupo="'+esc(id)+'"'+(ic?' data-ic="'+ic+'"':'')+'><span>'+esc(nome)+'</span><small>'+n+'</small></button>';
+  const botaoPasta=(id,nome,n,ic,ativa)=>'<button type="button" data-esquerda class="tv-grupo focusable'+(id===ativa?' ativo':'')+'" data-grupo="'+esc(id)+'"'+(ic?' data-ic="'+ic+'"':'')+'><span>'+esc(nome)+'</span><small>'+n+'</small></button>';
 
   // ---------------------------------------------------------------- itens da seção (carregados aos poucos)
   function pedidoAtual(){
@@ -269,7 +269,7 @@
         html.push('<button type="button" class="tv-canal focusable'+(fav?' fav':'')+(st.atual?.url===c.url?' tocando':'')+'" data-k="'+k+'" data-chave="'+esc(c.chave)+'" style="--tom:'+tom(c.nome)+'"><span class="tv-num">'+(k+1)+'</span><span class="tv-logo">'+imagem(c.logo,c.nome)+'</span><span class="tv-nome">'+esc(c.nome)+'</span><span class="tv-ao-vivo" aria-hidden="true"></span></button>');
       }else{
         const sub=sec==='series'?'<small>'+c.temporadas+(c.temporadas===1?' temporada':' temporadas')+' · '+c.eps+(c.eps===1?' ep.':' eps.')+'</small>':marcaFilme(c);
-        html.push('<button type="button" class="tv-capa focusable'+(fav?' fav':'')+'" data-k="'+k+'" data-chave="'+esc(c.chave)+'" style="--tom:'+tom(c.nome)+'" title="'+esc(c.nome)+'"><span class="tv-capa-img">'+imagem(c.logo,c.nome)+'</span><span class="tv-capa-nome">'+esc(c.nome)+'</span>'+sub+'</button>');
+        html.push('<button type="button" class="tv-capa focusable'+(fav?' fav':'')+'" data-k="'+k+'" data-chave="'+esc(c.chave)+'" style="--tom:'+tom(c.nome)+'" title="'+esc(c.nome)+'"><span class="tv-capa-img arte">'+imagem(c.logo,c.nome)+'</span><span class="tv-capa-nome">'+esc(c.nome)+'</span>'+sub+'</button>');
       }
     }
     el.canais.insertAdjacentHTML('beforeend',html.join(''));
@@ -539,6 +539,7 @@
   el.busca.addEventListener('input',()=>{clearTimeout(buscaTempo);buscaTempo=setTimeout(()=>{st.busca=el.busca.value;recarrega()},220)});
   el.lista.addEventListener('change',()=>abreLista(el.lista.value));
   el.listasBtn.addEventListener('click',()=>{renderDlg();el.dlg.showModal()});
+  $('#tvSairBtn').addEventListener('click',()=>{window.lumeSom?.toca('aba');window.lumeNav?.saiTv()});
   el.det.addEventListener('close',()=>{det=null});
   el.det.addEventListener('click',e=>{
     const temp=e.target.closest('.tv-temp');
@@ -595,6 +596,15 @@
       st.visivel=on;
       if(on&&!st.carregou){st.carregou=true;carregaListas()}
       if(!on){clearTimeout(previa);if(!el.tela.open){para();st.atual=null;marcaAtual();mostraInfo();estado('','')}}
+    },
+    // 3.4.0: L1/R1 no modo TV trocam entre TV ao vivo, Filmes e Séries (tv-modo.js). false = não tem para onde ir.
+    troca(passo){
+      const r=st.resumo;if(!r||st.vista==='carregando'||el.tela.open||el.filme.open)return false;
+      const tem=window.lumeTvModo.SECOES.filter(s=>r[s]?.total>0);
+      const atual=window.lumeTvModo.SECOES.includes(st.vista)?st.vista:'';
+      const sec=window.lumeTvModo.proximaSecao(atual,tem,passo);
+      if(!sec||sec===atual)return false;
+      abreSecao(sec);return true;
     },
     // Bola/Esc: em TV ao vivo, Filmes ou Séries volta para a tela inicial da lista.
     back(){return st.vista!=='inicio'&&st.vista!=='carregando'&&voltaInicio()},
