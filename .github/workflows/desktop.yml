@@ -103,6 +103,7 @@ jobs:
           node test/test-tv-controles-341.js
           node test/test-link-lista-314.js
           node test/test-renova-console-341.js
+          node test/test-abas-sem-pergunta-341.js
           node test/test-link-resolver-314.js
           node test/test-capas-pacote.js
           node test/test-acervo.js
