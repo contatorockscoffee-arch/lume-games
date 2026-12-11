@@ -18,6 +18,10 @@ sleep 1
 mkdir -p "$T/tv"; r=0
 LUME_IPTV_DIR="$T/tv" "$T/som" "http://127.0.0.1:$P/canal.ts" 25 > "$T/saida.txt" 2>&1 || r=$?
 cat "$T/saida.txt"; echo "(o teste saiu com $r)"
+# filme: pausa e pulos no arquivo do canal (como um filme da lista)
+r2=0; LUME_IPTV_DIR="$T/tv" TESTE_SOM_MAQUINA_REAL=1 "$T/som" "$T/canal.ts" 0 controles > "$T/filme.txt" 2>&1 || r2=$?
+cat "$T/filme.txt"; echo "(o teste do filme saiu com $r2)"; [ $r -eq 0 ] && r=$r2
+cat "$T/filme.txt" >> "$T/saida.txt"
 # o registro nunca mostra endereço de canal
 if grep -F "[iptv]" "$T/saida.txt" | grep -qE "https?://|127\.0\.0\.1"; then echo "FALHOU: endereço de canal no registro"; exit 1; fi
 exit $r
