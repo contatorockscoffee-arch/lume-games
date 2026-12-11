@@ -7,7 +7,7 @@ const ANDA=`(async()=>{
   const nome=e=>(e.id?'#'+e.id:e.tagName.toLowerCase()+'.'+String(e.className).split(' ').slice(0,2).join('.'))+' "'+(e.getAttribute('aria-label')||e.textContent||e.placeholder||'').trim().replace(/\\s+/g,' ').slice(0,26)+'"';
   const raiz=document.querySelector('#osk:not([hidden])')||[...document.querySelectorAll('dialog[open]')].pop()||document.body;
   // abas ficam com L1/R1, letras com L2/R2, estrela e seleção da capa com Triângulo; capas repetidas contam pela primeira e pela última da tela
-  const fora='.nav,.brand,#letterRail,.favorite-toggle,.queue-select,.bp-hints,[inert],[aria-hidden=true],.ftp-row,.ftp-table [data-sort],#toast';
+  const fora='[data-fundo],.nav,.brand,#letterRail,.favorite-toggle,.queue-select,.bp-hints,[inert],[aria-hidden=true],.ftp-row,.ftp-table [data-sort],#toast';
   const alvos=()=>{const t=[...raiz.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex="0"]')].filter(e=>!e.disabled&&e.type!=='hidden'&&e.checkVisibility({visibilityProperty:true})&&!e.closest(fora)&&(raiz!==document.body||!e.closest('dialog,#osk')));return t.filter(e=>!e.matches('.media-card')).concat(t.filter(e=>e.matches('.media-card')).slice(0,14))};
   const quadro=()=>new Promise(r=>requestAnimationFrame(r));
   if(raiz===document.body)scrollTo(0,0);await quadro();
@@ -40,8 +40,8 @@ const ANDA=`(async()=>{
         await p.js(FECHA);await p.js(abrir);await dorme(450);
         const r=await p.js(ANDA);telas++;total+=r.total;if(r.faltam.length){ruins++;console.log('RUIM ',nome,r.chegou+'/'+r.total,r.faltam.slice(0,14).join(' ; '))}
         // Bola: fecha a janela, ou volta um passo nas telas que têm de onde voltar
-        const antes=await p.js("[document.querySelectorAll('dialog[open]').length,lumePad.keyboardOpen,lumeNav.current,lumeAjustes.aberto,lumeRetroUi.emuConsole||'',Boolean(lumeCommunity.chatWith)].join()");await p.js("if(document.activeElement?.closest('.top-actions'))lumePad.firstIn(document.body)?.focus();lumePad._action('b')");await dorme(300);
-        const depois=await p.js("[document.querySelectorAll('dialog[open]').length,lumePad.keyboardOpen,lumeNav.current,lumeAjustes.aberto,lumeRetroUi.emuConsole||'',Boolean(lumeCommunity.chatWith)].join()");
+        const antes=await p.js("[document.querySelectorAll('dialog[open]').length,lumePad.keyboardOpen,lumeNav.current,lumeAjustes.aberto,lumeRetroUi.emuConsole||'',Boolean(lumeCommunity.chatWith),Boolean(document.querySelector('.tv-barra.controles'))].join()");await p.js("if(document.activeElement?.closest('.top-actions'))lumePad.firstIn(document.body)?.focus();lumePad._action('b')");await dorme(300);
+        const depois=await p.js("[document.querySelectorAll('dialog[open]').length,lumePad.keyboardOpen,lumeNav.current,lumeAjustes.aberto,lumeRetroUi.emuConsole||'',Boolean(lumeCommunity.chatWith),Boolean(document.querySelector('.tv-barra.controles'))].join()");
         const temVolta=/^(\d*[1-9]),|,true,/.test(antes)||/^(ftp|conectar|ajustes-|emuladores|comunidade-privado|favoritos)/.test(nome);if(temVolta&&antes===depois){ruins++;console.log('RUIM ',nome,'Bola não voltou:',antes)}
       }catch(e){ruins++;console.log('ERRO ',nome,e.message.split('\n')[0])}
     }

@@ -31,7 +31,7 @@
     det:$('#tvDetalhe'),detCorpo:$('#tvDetalheCorpo'),
     filme:$('#tvFilme'),filmeVid:$('#tvFilmeVid'),filmeCaixa:$('#tvFilmeCaixa'),filmeEstado:$('#tvFilmeEstado'),filmeAviso:$('#tvFilmeAviso'),
     filmeZap:$('#tvFilmeZap'),filmeBarra:$('#tvFilmeBarra'),filmeSub:$('#tvFilmeSub'),filmeTitulo:$('#tvFilmeTitulo'),
-    filmeAgora:$('#tvFilmeAgora'),filmeTotal:$('#tvFilmeTotal'),filmeProg:$('#tvFilmeProg'),filmeCheia:$('#tvFilmeCheia'),filmeDicaEp:$('#tvFilmeDicaEp')
+    filmeAgora:$('#tvFilmeAgora'),filmeTotal:$('#tvFilmeTotal'),filmeProg:$('#tvFilmeProg'),filmeCheia:$('#tvFilmeCheia')
   };
   const chaveFav=sec=>sec==='aoVivo'?'lume-tv-fav':'lume-tv-fav-'+sec,chaveVistos=sec=>sec==='aoVivo'?'lume-tv-vistos':'lume-tv-vistos-'+sec;
   const st={
@@ -392,7 +392,6 @@
     el.filmeTitulo.textContent=ep.nome;el.filmeSub.textContent=sub;
     for(const b of el.filme.querySelectorAll('[data-filme="ant"]'))b.hidden=!planos||idx<=0;
     for(const b of el.filme.querySelectorAll('[data-filme="prox"]'))b.hidden=!planos||idx>=planos.length-1;
-    el.filmeDicaEp.textContent=planos?'▲▼ Episódio anterior / próximo':'▲▼ Volume';
     const p=retomar?posicao(ep.url):null,inicio=podeContinuar(p)?p.t:0;
     lembraVisto(planos?'series':'filmes',planos?(det?.item?.chave||ep.chave):ep.url);
     vid.onloadedmetadata=()=>{if(inicio>0&&inicio<vid.duration-5)vid.currentTime=inicio;atualizaBarra()};
@@ -422,8 +421,16 @@
   }
   function mostraBarra(){
     el.filmeBarra.classList.add('on');clearTimeout(barraTempo);
+    if(ctl.aberto){ctl.mexeu();return}                                      // botões na tela: quem esconde é o controle
     if(!vid.paused)barraTempo=setTimeout(()=>el.filmeBarra.classList.remove('on'),4000);
   }
+  // 3.4.1: a Cruz mostra os botões; as setas não trocam de filme nem de episódio (tv-controles.js)
+  const ctl=window.lumeTvControles.criaControles({
+    mostra:on=>{clearTimeout(barraTempo);el.filmeBarra.classList.toggle('on',on);el.filmeBarra.classList.toggle('controles',on);if(!on)mostraBarra()},
+    focaBotao:nome=>{const b=el.filme.querySelector('[data-filme="'+nome+'"]');if(b)window.lumePad?.focusEl?.(b)||b.focus()},
+    focaZap:()=>{if(document.activeElement!==el.filmeZap)window.lumePad?.focusEl?.(el.filmeZap)||el.filmeZap.focus()},
+    pausado:()=>vid.paused
+  });
   function pula(segundos){
     if(!isFinite(vid.duration))return;
     vid.currentTime=Math.min(Math.max(0,vid.currentTime+segundos),Math.max(0,vid.duration-1));
@@ -446,7 +453,7 @@
   vid.addEventListener('waiting',()=>{if(!vid.paused)estadoFilme('carregando','Carregando…')});
   vid.addEventListener('canplay',()=>estadoFilme('',''));
   vid.addEventListener('pause',()=>{if(!vid.ended)guardaAgora(false);atualizaBarra();mostraBarra()});
-  vid.addEventListener('play',atualizaBarra);
+  vid.addEventListener('play',()=>{atualizaBarra();ctl.mexeu()});
   vid.addEventListener('error',()=>{if(rep)estadoFilme('erro','Este arquivo não abriu agora. Ele pode ter saído do ar ou estar num formato que o Lume não toca.')});
   vid.addEventListener('ended',()=>{
     guardaAgora(true);
@@ -454,7 +461,7 @@
   });
   el.filme.addEventListener('close',()=>{
     guardaAgora(false);vid.pause();vid.removeAttribute('src');try{vid.load()}catch{}
-    clearTimeout(barraTempo);rep=null;api.tvTelaCheia?.(false);
+    clearTimeout(barraTempo);ctl.fecha();rep=null;api.tvTelaCheia?.(false);
     if(det?.tipo==='filme'){desenhaFilme();foca('[data-tv="assistir"]')}
     else if(det?.serie){desenhaSerie();foca('[data-tv="assistir"]')}
     else if(st.vista==='filmes'){const b=el.canais.querySelector('.tv-capa:focus');if(b)atualizaCartao(b)}
@@ -466,16 +473,17 @@
     b.querySelector('small')?.remove();b.insertAdjacentHTML('beforeend',marcaFilme(c));
   }
   function atualizaCartoes(){if(st.sec==='filmes'&&st.vista==='filmes')for(const b of el.canais.querySelectorAll('.tv-capa'))atualizaCartao(b)}
-  el.filmeZap.addEventListener('lume-zapper',e=>{
-    if(rep?.planos){episodio(e.detail<0?-1:1)||mostraBarra()}
-    else volume(-e.detail,vid,el.filmeAviso);
-  });
-  el.filmeZap.addEventListener('lume-passo',e=>pula(e.detail<0?-10:30));
-  el.filmeZap.addEventListener('click',pausa);
-  el.filme.addEventListener('keydown',e=>{
-    if(e.key==='PageUp'){e.preventDefault();episodio(-1)}
-    else if(e.key==='PageDown'){e.preventDefault();episodio(1)}
-  });
+  const seta=dir=>{const a=window.lumeTvControles.acaoSeta(dir);if(a?.volume)volume(a.volume,vid,el.filmeAviso);else if(a?.pula)pula(a.pula)};
+  el.filmeZap.addEventListener('lume-zapper',e=>seta(e.detail<0?'up':'down'));
+  el.filmeZap.addEventListener('lume-passo',e=>seta(e.detail<0?'left':'right'));
+  el.filmeZap.addEventListener('click',()=>ctl.abre());                             // Cruz (ou clique) mostra os botões
+  el.filmeZap.addEventListener('focus',()=>{if(ctl.aberto)ctl.fecha()});           // o foco saiu dos botões
+  el.filmeBarra.addEventListener('focusin',()=>ctl.mexeu());
+  // Bola com os botões abertos: só esconde os botões (o controle aperta o × por código; o clique do mouse no × sai)
+  el.filme.addEventListener('click',e=>{
+    if(!e.isTrusted&&ctl.aberto&&e.target.closest?.('[data-close]')){e.preventDefault();e.stopImmediatePropagation();ctl.fecha()}
+  },true);
+  el.filme.addEventListener('keydown',e=>{if(ctl.aberto)ctl.mexeu()});
   el.filme.addEventListener('mousemove',mostraBarra);
   el.filmeProg.addEventListener('click',e=>{
     const r=el.filmeProg.getBoundingClientRect();if(!isFinite(vid.duration)||!r.width)return;
@@ -486,6 +494,7 @@
     const a=b.dataset.filme;
     if(a==='-10')pula(-10);else if(a==='+30')pula(30);else if(a==='pausa')pausa();
     else if(a==='ant')episodio(-1);else if(a==='prox')episodio(1);
+    ctl.mexeu();
   });
 
   // ---------------------------------------------------------------- janela das listas
