@@ -39,4 +39,12 @@ function guardado(){
     'lume-jogados-v1':{['rom:'+'1'.padStart(20,'0')]:1700000000000,['rom:'+'4'.padStart(20,'0')]:1690000000000}
   };
 }
-module.exports={catalogo,biblioteca,consoles,guardado,LONGO};
+// Lista de TV inventada (3.4.0): canais ao vivo, filmes e séries, só em example.com.
+function listaTv(){
+  const l=['#EXTM3U'],grupo=(g,n)=>'#EXTINF:-1 group-title="'+g+'",'+n;
+  ['Notícias Teste','Esportes Teste','Filmes Abertos Teste','Infantil Teste'].forEach((g,gi)=>{for(let i=1;i<=8;i++)l.push(grupo(g,'Canal Teste '+(gi*8+i)),'http://example.com/live/u/p/'+(gi*8+i)+'.ts')});
+  ['Lançamentos Teste','Ação Teste','Comédia Teste','Drama Teste','Terror Teste','Documentários Teste'].forEach((g,gi)=>{for(let i=1;i<=12;i++)l.push(grupo(g,'Filme Teste '+(gi*12+i)+(i===3?' com um nome bem comprido para ver a linha quebrar':'')+' - 2026'),'http://example.com/movie/u/p/'+(gi*12+i)+'.mp4')});
+  for(let s=1;s<=10;s++)for(let e=1;e<=3;e++)l.push(grupo(s%2?'Séries Teste':'Novelas Teste','Série Teste '+s+' S01 E0'+e),'http://example.com/series/u/p/'+s+'-'+e+'.mp4');
+  return l.join('\n')+'\n';
+}
+module.exports={listaTv,catalogo,biblioteca,consoles,guardado,LONGO};

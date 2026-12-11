@@ -277,7 +277,7 @@
     if(['ftp','remoteplay','bartop'].includes(view)){nav().show('aparelhos');return true}
     if(view==='aparelhos'){nav().voltaAba();return true}
     if(view==='comunidade'&&window.lumeCommunity?.back())return true;
-    if(view==='tv'&&window.lumeTv?.back())return true;                 // 3.3.0: TV ao vivo / Filmes / Séries voltam para o início da lista
+    if(view==='tv'){if(!window.lumeTv?.back())nav().saiTv();return true}   // 3.3.0: seção volta ao início da lista; 3.4.0: no início, sai do modo TV
     if(view!=='jogos'){nav().show('jogos');return true}
     return false;
   }

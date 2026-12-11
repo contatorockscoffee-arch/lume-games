@@ -99,6 +99,7 @@ jobs:
           node test/test-tv-listas-320.js
           node test/test-tv-conta-321.js
           node test/test-tv-secoes-330.js
+          node test/test-tv-modo-340.js
           node test/test-link-lista-314.js
           node test/test-link-resolver-314.js
           node test/test-capas-pacote.js
