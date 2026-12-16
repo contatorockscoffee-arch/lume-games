@@ -27,7 +27,7 @@ const tecla=codigos=>ps(`$t=Add-Type -Name K -Namespace L -PassThru -MemberDefin
       assert.ok(await p.js('innerWidth*devicePixelRatio>=screen.width*devicePixelRatio-4'),'a janela não ocupa a largura da tela');foto('1-inicio.png');
     });
     const abre=async()=>{await p.js("document.querySelector('[data-sala=netflix]').click();0");await ate(()=>edge()>0&&ajudante()===1,30000,'Edge e ajudante abertos')};
-    const fechou=async()=>{await ate(()=>edge()===0&&ajudante()===0,20000,'Edge e ajudante fechados');await dorme(2000);assert.strictEqual(naFrente(),'electron','o Lume não voltou para a frente')};
+    const fechou=async()=>{await ate(()=>edge()===0&&ajudante()===0,20000,'Edge e ajudante fechados');await dorme(2000);const quem=naFrente();assert.strictEqual(quem,'electron','na frente ficou '+quem)};
     await ok('Netflix abre no Edge, com o ajudante ligado',async()=>{await abre();await dorme(8000);foto('2-netflix.png')});
     await ok('Ctrl+Alt+H volta e fecha o Edge',async()=>{tecla('0x11,0x12,0x48');await fechou()});
     await p.js('window.desktop.salaVoltar()');await dorme(3000);

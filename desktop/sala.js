@@ -24,6 +24,14 @@ function registerSala({app,ipcMain,BrowserWindow,shell,screen,getWindow}){
     setTimeout(()=>{if(filho.exitCode===null)execFile('taskkill',['/PID',String(filho.pid),'/T','/F'],()=>{})},4000).unref?.();
   }
 
+  // Quem fecha o de fora é o ajudante ou o botão, e o Windows não passa a frente ao Lume sozinho.
+  function puxa(w){
+    const exe=ajudanteExe();
+    if(process.platform!=='win32'||!fs.existsSync(exe))return;
+    const h=w.getNativeWindowHandle();
+    execFile(exe,['--frente',String(h.length>=8?h.readBigUInt64LE(0):h.readUInt32LE(0))],{windowsHide:true},()=>{});
+  }
+
   function mostraLume(){
     const w=janela();if(!w)return;
     if(w.isMinimized())w.restore();
@@ -31,6 +39,7 @@ function registerSala({app,ipcMain,BrowserWindow,shell,screen,getWindow}){
     // o Windows nem sempre entrega a frente a quem pede: minimizar e restaurar entrega
     if(process.platform==='win32'&&!w.isFocused()){w.minimize();w.restore();w.focus()}
     if(ativo&&!w.isFullScreen())w.setFullScreen(true);
+    puxa(w);
     setTimeout(()=>{if(!w.isDestroyed())w.setAlwaysOnTop(false)},1500).unref?.();
   }
 

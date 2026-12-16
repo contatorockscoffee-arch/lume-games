@@ -2,7 +2,8 @@
 //  - botão Início do controle de TV (tecla "página inicial" do navegador) ou Ctrl+Alt+H: escreve "inicio";
 //  - Select + Start (Back + Start) por 0,8 s num controle de videogame XInput: escreve "inicio";
 //  - com --mouse, o controle de videogame vira mouse: analógico esquerdo move, direito rola, A clica,
-//    B volta, X pausa (espaço), direcional = setas.
+//    B volta, X pausa (espaço), direcional = setas;
+//  - com --frente <janela>, só traz a janela do Lume para a frente e sai.
 // Só usa RegisterHotKey para as duas teclas: não lê o teclado. Fecha quando o Lume fecha a entrada padrão.
 // Montado pelo workflow do desktop com o csc do Windows (C# 5).
 using System;
@@ -23,6 +24,12 @@ static class LumeSala
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mod, uint vk);
     [DllImport("user32.dll")] static extern bool PeekMessage(out MSG msg, IntPtr hWnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint de, uint para, bool liga);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint index, out STATE state);
 
     const uint WM_HOTKEY = 0x0312, MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
@@ -39,6 +46,18 @@ static class LumeSala
         var i = new INPUT[1]; i[0].type = 1;
         i[0].u.ki.vk = vk; i[0].u.ki.flags = (baixa ? 0u : 2u) | ((vk >= 0x25 && vk <= 0x28) || vk == 0xA6 ? 1u : 0u);
         SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+    }
+    // O Windows só deixa trocar a janela da frente quem acabou de receber um comando. Um toque em Alt e ligar-se por um
+    // instante à fila da janela da frente dão essa permissão.
+    static bool Frente(IntPtr janela)
+    {
+        uint pid, minha = GetCurrentThreadId(), dona = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+        bool ligado = dona != 0 && dona != minha && AttachThreadInput(minha, dona, true);
+        Tecla(0x12, true); Tecla(0x12, false);
+        BringWindowToTop(janela);
+        bool foi = SetForegroundWindow(janela);
+        if (ligado) AttachThreadInput(minha, dona, false);
+        return foi;
     }
     static void Inicio() { Console.WriteLine("inicio"); Console.Out.Flush(); }
 
@@ -61,6 +80,9 @@ static class LumeSala
             Console.WriteLine("lume-sala ok; xinput=" + xinput + "; input=" + Marshal.SizeOf(typeof(INPUT)));
             return 0;
         }
+        int f = Array.IndexOf(args, "--frente");
+        long alvo;
+        if (f >= 0 && f + 1 < args.Length && long.TryParse(args[f + 1], out alvo)) return Frente(new IntPtr(alvo)) ? 0 : 1;
         var pai = new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch { } Environment.Exit(0); });
         pai.IsBackground = true; pai.Start();
 
