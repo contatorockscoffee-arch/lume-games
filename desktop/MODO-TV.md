@@ -57,6 +57,10 @@ converte o som 5.1 para Dolby Digital, que é o que passa pelo cabo óptico.
 
 A Netflix e os outros streamings no PC tendem a sair em estéreo.
 
+## O que já foi testado
+Num Windows de teste do GitHub: o Modo TV abre em tela cheia, a Netflix abre no Edge em tela cheia e a volta funciona
+por Ctrl+Alt+H, pela tecla de página inicial (simulada) e pelo botão Início. Nada disso foi testado com os seus controles.
+
 ## O que só dá para testar no aparelho
 - Se o botão casinha do air mouse volta para o início (se não voltar, use o canto de cima).
 - Se Select + Start e o controle como mouse funcionam. Só controles do tipo Xbox (XInput) viram mouse.
