@@ -45,6 +45,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: funcoes, path: '${{ runner.temp }}/real', retention-days: 7, if-no-files-found: ignore }
+  sala:
+    name: Modo TV no Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Ajudante do Modo TV
+        run: |
+          mkdir -p vendor/sala
+          MSYS_NO_PATHCONV=1 /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /platform:x64 /out:vendor\\sala\\lume-sala.exe tools\\sala-controle\\LumeSala.cs
+      - name: Abrir o streaming e voltar
+        run: node test/real/sala.js "$RUNNER_TEMP/sala"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: sala, path: '${{ runner.temp }}/sala', retention-days: 7, if-no-files-found: ignore }
   telas:
     name: Telas ${{ matrix.tamanho }}
     runs-on: windows-latest
