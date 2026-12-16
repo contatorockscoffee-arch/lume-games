@@ -37,6 +37,7 @@ const {createContaCatalogo}=require('./conta-catalogo');
 const {createCapasFalhas}=require('./capas-falhas');
 const {createCapasExtras,createContasCapa,doAmbiente}=require('./capas-extras');
 const {registerTv}=require('./tv');
+const {registerSala}=require('./sala');
 let cloudRef=null,ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
 
 // Lume Retro: protocolo local para o emulador, as ROMs do usuário e as capas em cache.
@@ -93,7 +94,7 @@ function libraryDirectory(kind,consoleId){
   return path.join(root,'downloads');
 }
 
-let mainWindow;
+let mainWindow,sala=null;
 const aparencia=createAparencia({app,ipcMain,nativeTheme});aparencia.register(()=>mainWindow);
 const archiveSession=()=>session.fromPartition('persist:lume-archive');
 const send=(channel,data)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,data)};
@@ -101,14 +102,15 @@ const activeDownloadControllers=new Map();
 
 function createWindow({show=true}={}){
   mainWindow=new BrowserWindow({
-    width:1440,height:900,minWidth:960,minHeight:640,show,
+    width:1440,height:900,minWidth:960,minHeight:640,show,fullscreen:show&&sala?.ativo===true,
     backgroundColor:aparencia.corDeFundo(),title:'Lume',icon:path.join(__dirname,'app','lume.png'),
     webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:show}
   });
   mainWindow.setMenuBarVisibility(false);
+  sala?.cuida(mainWindow);
   mainWindow.loadFile(path.join(__dirname,'app','index.html'));
   // Saiu da tela cheia por fora do app (ex.: atalho do Windows): o Big Picture desliga junto.
-  mainWindow.on('leave-full-screen',()=>{mainWindow.webContents.setZoomFactor(1);send('big-picture',{on:false})});
+  mainWindow.on('leave-full-screen',()=>{if(sala?.ativo)return;mainWindow.webContents.setZoomFactor(1);send('big-picture',{on:false})});
   mainWindow.webContents.on('did-finish-load',()=>mainWindow.webContents.setZoomFactor(1));
   mainWindow.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
 }
@@ -215,6 +217,7 @@ app.whenReady().then(()=>{
   // Abre o app escondido, espera as fontes padrão sincronizarem, busca as capas que faltam (mesma busca do
   // modo dono) e exporta os dois pacotes em LUME_CAPAS_SAIDA (desktop/capas e ps4/capas.pak).
   if(process.argv.includes('--gerar-capas-ci')&&process.env.LUME_CAPAS_CI==='1'){runCapasCi(owner);return}
+  sala=registerSala({app,ipcMain,BrowserWindow,shell,screen:require('electron').screen,getWindow:()=>mainWindow});
   createWindow();
   mainWindow.webContents.once('did-finish-load',()=>{cloud.syncSoon(1500,'abertura');abriuJanela()});
   app.on('before-quit',()=>falhas.gravar());

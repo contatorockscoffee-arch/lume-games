@@ -84,6 +84,13 @@ contextBridge.exposeInMainWorld('desktop',{
   updateCheck:()=>ipcRenderer.invoke('app-update-check'),
   updateState:()=>ipcRenderer.invoke('app-update-state'),
   bigPicture:on=>ipcRenderer.invoke('big-picture',on),
+  salaEstado:()=>ipcRenderer.invoke('sala-estado'),
+  salaModo:on=>ipcRenderer.invoke('sala-modo',Boolean(on)),
+  salaAbrir:id=>ipcRenderer.invoke('sala-abrir',String(id||'')),
+  salaVoltar:()=>ipcRenderer.invoke('sala-voltar'),
+  salaComWindows:on=>ipcRenderer.invoke('sala-com-windows',Boolean(on)),
+  salaEnergia:acao=>ipcRenderer.invoke('sala-energia',String(acao||'')),
+  onSalaVoltou:callback=>ipcRenderer.on('sala-voltou',(_event,value)=>callback(value)),
   // 2.2.0: Remote Play dentro do Lume
   btProcurar:o=>ipcRenderer.invoke('bt-procurar',o),
   btAutorizar:o=>ipcRenderer.invoke('bt-autorizar',o),

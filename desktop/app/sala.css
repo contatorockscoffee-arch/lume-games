@@ -1,0 +1,24 @@
+/* Modo TV: tela inicial. Medidas pela tela (vw/vh), para caber igual em 16:9 e 16:10, com ou sem o zoom do Big Picture. */
+.sala{position:fixed;inset:0;z-index:150;display:flex;flex-direction:column;gap:3vh;padding:5vh 5vw;background:var(--carvao);color:var(--texto);overflow:auto}
+.sala[hidden]{display:none}
+.sala-topo{display:flex;justify-content:space-between;align-items:baseline;gap:24px}
+.sala-topo h1{margin:0;font-weight:300;font-size:min(3.4vw,6vh)}
+.sala-topo time{color:var(--apoio);font-size:min(2vw,3.6vh)}
+.sala-grade{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:2.6vmin}
+.sala-bloco{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vh;min-width:0;padding:1vmin;border:0;border-radius:18px;background:var(--chapa);color:var(--texto);font:inherit;cursor:pointer;transition:transform .16s cubic-bezier(.2,.7,.2,1)}
+.sala-bloco svg{width:min(5vw,9vh);height:min(5vw,9vh);fill:none;stroke:var(--brasa);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sala-bloco strong{font-weight:500;font-size:min(3vw,5.4vh);white-space:nowrap}
+.sala-bloco small{color:var(--apoio);font-size:max(15px,min(1.3vw,2.4vh));text-align:center}
+.sala-bloco:is(:hover,:focus){background:var(--chapa2);transform:scale(1.04);outline:3px solid var(--luz);outline-offset:3px}
+.sala-opcoes{display:flex;flex-wrap:wrap;justify-content:center;gap:1.6vmin}
+.sala-opcao{display:inline-flex;align-items:center;min-height:48px;padding:1px 24px 0;border:0;border-radius:999px;background:var(--botao);color:var(--texto);font:inherit;font-size:max(15px,min(1.3vw,2.4vh));cursor:pointer}
+.sala-opcao[hidden]{display:none}
+.sala-opcao:is(:hover,:focus){outline:3px solid var(--luz);outline-offset:3px}
+.sala-ajuda{margin:0;text-align:center;color:var(--apoio);font-size:max(14px,min(1.1vw,2vh))}
+/* no Modo TV o Big Picture é sempre ligado: o botão dele sai de cena e fica o "Início" */
+body.sala-modo :is(#bigPictureBtn,#bpSair,.fora-sala),body:not(.sala-modo) #bpInicio{display:none}
+body.sala-aberta{overflow:hidden}
+body.sala-aberta .bp-hints{display:none}
+@media (prefers-reduced-motion:reduce){.sala-bloco{transition:none}}
+/* sem conta, os streamings e os filmes continuam: a entrada só aparece ao abrir Jogos */
+body.gate-on>#salaPage{visibility:visible}

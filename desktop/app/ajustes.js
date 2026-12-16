@@ -11,6 +11,7 @@
   const LINHAS=[
     ['tema','Tema',()=>tema().nome,()=>mudaTema(1),d=>mudaTema(d)],
     ['bigpicture','Big Picture',()=>window.lumeShell.bigPicture?'Ligado':'Tela cheia para usar com controle'],
+    ['modotv','Modo TV',()=>window.lumeSala?.ativo?'Ligado':'Streamings, filmes e jogos numa tela só',()=>window.lumeSala.ativo?window.lumeSala.inicio():window.lumeSala.liga()],
     ['som','Som do menu',textoSom,null,d=>{const v=Math.max(0,Math.min(10,som().volume+d));mudaSom({volume:v,mudo:false})}],
     ['fundo','Fundo animado',()=>window.lumeFundo.ligado?'Ligado':'Desligado',()=>{window.lumeFundo.liga(!window.lumeFundo.ligado);pinta()},()=>{window.lumeFundo.liga(!window.lumeFundo.ligado);pinta()}],
     ['conta','Conta Lume',()=>window.lumeCloudUi?.status.email||'Perfil, saves e aparelhos conectados'],

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="tv.css">
   <link rel="stylesheet" href="conta-catalogo.css">
+  <link rel="stylesheet" href="sala.css">
   <!-- antes de pintar a tela: o tema escolhido -->
   <script src="tema.js"></script>
 </head>
@@ -40,6 +41,25 @@
     </div>
   </section>
 
+  <section id="salaPage" class="sala" aria-label="Modo TV" hidden>
+    <header class="sala-topo"><h1>O que vamos ver?</h1><time id="salaRelogio"></time></header>
+    <div class="sala-grade">
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="netflix"><strong>Netflix</strong><small>Streaming</small></button>
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="prime"><strong>Prime Video</strong><small>Streaming</small></button>
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="disney"><strong>Disney+</strong><small>Streaming</small></button>
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="max"><strong>HBO Max</strong><small>Streaming</small></button>
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="filmes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 9h16M4 15h16M8 5v14M16 5v14"/></svg><strong>Filmes</strong><small>Do servidor de casa</small></button>
+      <button type="button" class="sala-bloco focusable" data-sem-centro data-sala="jogos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a5 5 0 0 1 4.5 7c-1 2.5-3.5 2-5-.5h-9c-1.500 2.5-4 3-5 .5A5 5 0 0 1 7 8ZM8 10.5v3M6.500 12h3M16 11h.01M18 13h.01"/></svg><strong>Jogos</strong><small>Emuladores, loja e biblioteca</small></button>
+    </div>
+    <div class="sala-opcoes">
+      <button type="button" class="sala-opcao focusable" data-sala="comWindows">Abrir ao ligar o PC</button>
+      <button type="button" class="sala-opcao focusable" data-sala="sair">Sair do Modo TV</button>
+      <button type="button" class="sala-opcao focusable" data-sala="reiniciar">Reiniciar</button>
+      <button type="button" class="sala-opcao focusable" data-sala="desligar">Desligar</button>
+    </div>
+    <p class="sala-ajuda">Para voltar a esta tela: botão Início do controle, Select + Start no videogame, ou leve a seta até o canto de cima, à esquerda.</p>
+  </section>
+
   <header class="topbar">
     <a class="brand" tabindex="-1" href="#jogosPage" aria-label="Lume, início"><svg viewBox="16 6 75 83" aria-hidden="true"><path class="mL" d="M49 78H48A21 21 0 0 1 27 57V17" pathLength="1"/><circle class="mP" cx="80" cy="78" r="11"/></svg><span>Lume</span></a>
     <nav class="nav" aria-label="Telas">
@@ -59,6 +79,7 @@
       <button id="updatePill" class="update-pill" type="button" tabindex="-1" hidden></button>
       <button id="searchToggle" class="icon-button" type="button" tabindex="-1" aria-label="Buscar" title="Buscar (Quadrado no controle, Ctrl+F no teclado)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></button>
       <button id="openAparelhos" class="aparelhos-botao" type="button" tabindex="-1" title="FTP do PS4, Conectar PS4 e Conectar Bartop (Share no controle)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><em>Aparelhos</em></button>
+      <button id="salaBtn" class="bp-button" type="button" tabindex="-1" title="Modo TV: streamings, filmes e jogos numa tela só"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7M6 10v10h12V10"/></svg><em>Modo TV</em></button>
       <button id="bigPictureBtn" class="bp-button" type="button" tabindex="-1" title="Tela cheia para usar com controle (Options no controle, F11 no teclado)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><em>Big Picture</em></button>
       <span id="relogio" aria-hidden="true"></span>
       <button id="accountChip" class="account-chip" type="button" tabindex="-1" title="Seu perfil e sua conta" aria-label="Seu perfil e sua conta"><span id="accountAvatar" class="avatar-round"></span><span class="account-dot" aria-hidden="true"></span><em id="accountChipText" hidden></em></button>
@@ -660,7 +681,7 @@
   <div id="bpHints" class="bp-hints">
     <span><b class="pb cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 19 19M19 5 5 19"/></svg></b> Abrir</span><span><b class="pb circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 .01 0Z"/></svg></b> Voltar</span><span><b class="pb square"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5H19V19H5Z"/></svg></b> Buscar</span><span><b class="pb triangle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.500 21 19.500H3Z"/></svg></b> Opções</span>
     <span class="extra"><b class="pb">L1</b><b class="pb">R1</b> <span class="fora-tv">Abas</span><span class="so-tv">Ao vivo, Filmes e Séries</span></span><span class="extra fora-tv"><b class="pb">L2</b><b class="pb">R2</b> Letras</span>
-    <button type="button" id="bpAparelhos" tabindex="-1"><b class="pb">Share</b> Aparelhos</button><button type="button" id="bpSair" tabindex="-1"><b class="pb">Options</b> Sair do Big Picture</button>
+    <button type="button" id="bpAparelhos" tabindex="-1"><b class="pb fora-sala">Share</b> Aparelhos</button><button type="button" id="bpInicio" tabindex="-1"><b class="pb">Share</b> Início</button><button type="button" id="bpSair" tabindex="-1"><b class="pb">Options</b> Sair do Big Picture</button>
   </div>
 
   <dialog id="reportDialog" class="dialog report-dialog" aria-labelledby="reportHeading">
@@ -769,6 +790,7 @@
   <script src="shell.js"></script>
   <script src="opcoes.js"></script>
   <script src="ajustes.js"></script>
+  <script src="sala.js"></script>
   <script src="capas-chave.js"></script>
   <script src="loja-extra.js"></script>
   <script src="owner-capas.js"></script>

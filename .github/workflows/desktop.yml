@@ -28,7 +28,7 @@ jobs:
       VERSAO: ${{ inputs.versao }}
     steps:
       - name: Só a partir do main
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' && inputs.publicar
         working-directory: .
         run: |
           echo "Rode o workflow no branch main."
@@ -112,6 +112,16 @@ jobs:
           node test/test-defeitos-tela.js
           node test/test-jogo-controle.js
           node test/test-apagar-disco-314.js
+          node test/test-sala-destinos.js
+          node test/test-sala.js
+          node test/test-sala-tela.js
+
+      - name: Ajudante do Modo TV (lume-sala.exe)
+        run: |
+          mkdir -p vendor/sala
+          CSC="/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          MSYS_NO_PATHCONV=1 "$CSC" /nologo /optimize /platform:x64 /out:vendor\\sala\\lume-sala.exe tools\\sala-controle\\LumeSala.cs
+          vendor/sala/lume-sala.exe --selftest
 
       - name: Gerar instalador e portátil
         run: npm run dist
@@ -120,6 +130,8 @@ jobs:
         run: node tools/conferir-pacote.mjs
 
       - name: Assinar e publicar
+        # teste feito de um ramo não usa a chave de assinatura: só gera o instalador
+        if: github.ref == 'refs/heads/main'
         env:
           LUME_SIGNING_KEY: ${{ secrets.LUME_SIGNING_KEY }}
           NOTAS: ${{ inputs.notas }}

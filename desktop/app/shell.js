@@ -296,14 +296,14 @@
   // ================================================================ conta Lume: obrigatória na abertura
   const gate=q('#loginGate');
   let gateMode='login',connected=false;
-  function setInert(on){for(const node of document.body.children)if(node!==gate&&!['osk','toast','abertura'].includes(node.id)&&!['SCRIPT','DIALOG'].includes(node.tagName))node.inert=on}
+  function setInert(on){for(const node of document.body.children)if(node!==gate&&!['osk','toast','abertura','salaPage'].includes(node.id)&&!['SCRIPT','DIALOG'].includes(node.tagName))node.inert=on}
   function setGate(isConnected,email){
     connected=Boolean(isConnected);
     q('#gateLoading').hidden=true;q('#gateBody').hidden=false;
     document.body.classList.toggle('gate-on',!connected);
     gate.hidden=connected;setInert(!connected);
     renderChip(email);
-    if(!connected)setTimeout(()=>{const input=q('#gateEmail').value?q('#gatePassword'):q('#gateEmail');input.focus()},50);
+    if(!connected)setTimeout(()=>{if(window.lumeSala?.aberta)return;const input=q('#gateEmail').value?q('#gatePassword'):q('#gateEmail');input.focus()},50);
   }
   function renderChip(email){
     q('#accountChipText').textContent=connected?'Seu perfil':'Entrar';   // 2.5.0: o e-mail não aparece mais no cabeçalho
@@ -396,7 +396,7 @@
     setTimeout(scheduleRail,150);
     return bigPicture;
   }
-  const toggleBigPicture=()=>setBigPicture(!bigPicture);
+  const toggleBigPicture=()=>window.lumeSala?.ativo?window.lumeSala.inicio():setBigPicture(!bigPicture);   // no Modo TV o Big Picture fica sempre ligado
   q('#bigPictureBtn').addEventListener('click',toggleBigPicture);
   q('#bpToggle').addEventListener('click',toggleBigPicture);q('#bpSair').addEventListener('click',toggleBigPicture);
   const aparelhos=()=>nav().show('aparelhos');q('#bpAparelhos').addEventListener('click',aparelhos);q('#aparelhosConta').addEventListener('click',()=>window.lumeAjustes.abrir('conta','#cloudCode'));
