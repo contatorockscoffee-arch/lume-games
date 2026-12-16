@@ -17,7 +17,7 @@ const {registerSala}=require('../sala');
 const handlers={},avisos=[],botoes=[];let login={openAtLogin:false};
 class Janela extends EventEmitter{constructor(o){super();this.o=o;botoes.push(this)}setAlwaysOnTop(){}loadFile(){}isDestroyed(){return Boolean(this.fim)}isVisible(){return false}destroy(){this.fim=true}showInactive(){}moveTop(){}hide(){}}
 const principal=Object.assign(new EventEmitter(),{cheia:true,isDestroyed:()=>false,isMinimized:()=>false,isFullScreen(){return this.cheia},setFullScreen(v){this.cheia=v},
-  setAlwaysOnTop(){},show(){},focus(){},getBounds:()=>({x:0,y:0,width:1920,height:1080}),webContents:{send:(c,d)=>avisos.push([c,d])}});
+  setAlwaysOnTop(){},show(){},focus(){},isFocused:()=>true,getBounds:()=>({x:0,y:0,width:1920,height:1080}),webContents:{send:(c,d)=>avisos.push([c,d])}});
 const app=Object.assign(new EventEmitter(),{isPackaged:true,getPath:()=>'U',getLoginItemSettings:()=>login,setLoginItemSettings:o=>{login=o}});
 const sala=registerSala({app,ipcMain:{handle:(n,f)=>{handlers[n]=f}},BrowserWindow:Janela,shell:{openExternal(){}},
   screen:{getDisplayMatching:()=>({bounds:{x:0,y:0,width:1920,height:1080}}),getCursorScreenPoint:()=>({x:500,y:500})},getWindow:()=>principal});

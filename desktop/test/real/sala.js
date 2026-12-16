@@ -9,6 +9,8 @@ const conta=filtro=>Number(ps(`@(Get-CimInstance Win32_Process | Where-Object { 
 const edge=()=>conta("$_.Name -eq 'msedge.exe' -and $_.CommandLine -like '*sala-edge*'"),ajudante=()=>conta("$_.Name -eq 'lume-sala.exe'");
 const ate=async(f,ms,nome)=>{const fim=Date.now()+ms;for(;;){if(await f())return;if(Date.now()>fim)throw new Error('Tempo esgotado: '+nome);await dorme(500)}};
 const foto=nome=>ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $r=[System.Windows.Forms.SystemInformation]::VirtualScreen; $b=New-Object System.Drawing.Bitmap $r.Width,$r.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location,[System.Drawing.Point]::Empty,$r.Size); $b.Save('${path.join(saida,nome)}')`);
+// quem está na frente de tudo: o nome do programa dono da janela
+const naFrente=()=>ps(`$t=Add-Type -Name F -Namespace L -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'; $p=0; [void]$t::GetWindowThreadProcessId($t::GetForegroundWindow(),[ref]$p); (Get-Process -Id $p).ProcessName`);
 const tecla=codigos=>ps(`$t=Add-Type -Name K -Namespace L -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, System.UIntPtr e);'; foreach($k in ${codigos}){$t::keybd_event($k,0,0,[System.UIntPtr]::Zero)}; Start-Sleep -Milliseconds 80; foreach($k in ${codigos}){$t::keybd_event($k,0,2,[System.UIntPtr]::Zero)}`);
 (async()=>{
   fs.mkdirSync(saida,{recursive:true});
@@ -25,7 +27,7 @@ const tecla=codigos=>ps(`$t=Add-Type -Name K -Namespace L -PassThru -MemberDefin
       assert.ok(await p.js('innerWidth*devicePixelRatio>=screen.width*devicePixelRatio-4'),'a janela não ocupa a largura da tela');foto('1-inicio.png');
     });
     const abre=async()=>{await p.js("document.querySelector('[data-sala=netflix]').click();0");await ate(()=>edge()>0&&ajudante()===1,30000,'Edge e ajudante abertos')};
-    const fechou=()=>ate(()=>edge()===0&&ajudante()===0,20000,'Edge e ajudante fechados');
+    const fechou=async()=>{await ate(()=>edge()===0&&ajudante()===0,20000,'Edge e ajudante fechados');await dorme(2000);assert.strictEqual(naFrente(),'electron','o Lume não voltou para a frente')};
     await ok('Netflix abre no Edge, com o ajudante ligado',async()=>{await abre();await dorme(8000);foto('2-netflix.png')});
     await ok('Ctrl+Alt+H volta e fecha o Edge',async()=>{tecla('0x11,0x12,0x48');await fechou()});
     await p.js('window.desktop.salaVoltar()');await dorme(3000);

@@ -27,8 +27,11 @@ function registerSala({app,ipcMain,BrowserWindow,shell,screen,getWindow}){
   function mostraLume(){
     const w=janela();if(!w)return;
     if(w.isMinimized())w.restore();
-    w.setAlwaysOnTop(true);w.show();w.focus();w.setAlwaysOnTop(false);
+    w.setAlwaysOnTop(true,'screen-saver');w.show();w.focus();
+    // o Windows nem sempre entrega a frente a quem pede: minimizar e restaurar entrega
+    if(process.platform==='win32'&&!w.isFocused()){w.minimize();w.restore();w.focus()}
     if(ativo&&!w.isFullScreen())w.setFullScreen(true);
+    setTimeout(()=>{if(!w.isDestroyed())w.setAlwaysOnTop(false)},1500).unref?.();
   }
 
   function voltar(motivo='voltar'){
@@ -37,6 +40,8 @@ function registerSala({app,ipcMain,BrowserWindow,shell,screen,getWindow}){
     if(botao&&!botao.isDestroyed())botao.destroy();botao=null;
     if(!s)return;
     try{s.ajudante?.stdin.end();s.ajudante?.kill()}catch{}
+    // de novo quando o de fora terminar de fechar: é aí que o Windows escolhe quem fica na frente
+    if(s.filho.exitCode===null&&motivo!=='troca'&&motivo!=='fim')s.filho.once('exit',()=>{if(!atual)mostraLume()});
     encerra(s.filho);
     mostraLume();avisa(motivo);
   }
