@@ -5,7 +5,7 @@ const {cria}=require('./servidor'),{abre,dorme}=require('./navegador'),{TELAS,FE
 const quais=process.env.TELA?.split(','),[W,H]=(process.env.TAM||'1440x900').split('x').map(Number);
 const ANDA=`(async()=>{
   const nome=e=>(e.id?'#'+e.id:e.tagName.toLowerCase()+'.'+String(e.className).split(' ').slice(0,2).join('.'))+' "'+(e.getAttribute('aria-label')||e.textContent||e.placeholder||'').trim().replace(/\\s+/g,' ').slice(0,26)+'"';
-  const raiz=document.querySelector('#osk:not([hidden])')||[...document.querySelectorAll('dialog[open]')].pop()||document.body;
+  const raiz=document.querySelector('#osk:not([hidden])')||[...document.querySelectorAll('dialog[open]')].pop()||(window.lumeSala?.aberta?document.querySelector('#salaPage'):document.body);
   // abas ficam com L1/R1, letras com L2/R2, estrela e seleção da capa com Triângulo; capas repetidas contam pela primeira e pela última da tela
   const fora='[data-fundo],.nav,.brand,#letterRail,.favorite-toggle,.queue-select,.bp-hints,[inert],[aria-hidden=true],.ftp-row,.ftp-table [data-sort],#toast';
   const alvos=()=>{const t=[...raiz.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex="0"]')].filter(e=>!e.disabled&&e.type!=='hidden'&&e.checkVisibility({visibilityProperty:true})&&!e.closest(fora)&&(raiz!==document.body||!e.closest('dialog,#osk')));return t.filter(e=>!e.matches('.media-card')).concat(t.filter(e=>e.matches('.media-card')).slice(0,14))};

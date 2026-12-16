@@ -36,6 +36,10 @@ const {cria}=require('./tela/servidor'),{abre,dorme}=require('./tela/navegador')
       await pad('share');assert.ok(await inicio());
       await pad('a');await pad('start');assert.ok(await inicio());
     });
+    await ok('voltar ao início saindo da aba TV não deixa nada tocando atrás',async()=>{
+      await pad('a');await p.js("lumeNav.show('tv')");await dorme(600);
+      await pad('share');assert.ok(await inicio());assert.notStrictEqual(await p.js('lumeNav.current'),'tv');
+    });
     await ok('no controle de TV, Esc e a tecla de página inicial voltam',async()=>{
       await pad('a');await tecla('Escape');assert.ok(await inicio());
       await pad('a');await p.js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserHome',bubbles:true,cancelable:true}));0");assert.ok(await inicio());

@@ -23,6 +23,7 @@
     if(!ativo)return false;
     if(aberta&&pagina.contains(document.activeElement))return true;
     window.lumePad?.closeKeyboard?.();
+    if(window.lumeNav?.current==='tv')window.lumeNav.saiTv();      // nada fica tocando atrás da tela inicial
     aberta=true;pagina.hidden=false;document.body.classList.add('sala-aberta');relogio();
     foca(bloco(ultimo));
     d?.salaEstado?.().then(e=>{estado=e||{};pinta()}).catch(()=>{});
