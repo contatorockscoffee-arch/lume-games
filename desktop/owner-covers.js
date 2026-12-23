@@ -483,7 +483,7 @@ function createOwnerCovers({extras=null,falhas=null,converter=async()=>null,app,
   }));
   ipcMain.handle('owner-generate',guard((_e,key,item)=>setGenerated(String(key||''),item||{})));
   ipcMain.handle('owner-clear',guard((_e,key)=>clear(String(key||''))));
-  ipcMain.handle('owner-export',guard((_e,alvo,saida)=>exportar({alvo,saida})));
+  ipcMain.handle('owner-export',guard((_e,alvo,saida)=>exportar({alvo,saida:process.env.LUME_HOMEBREW_USER_DATA?saida:undefined})));   // caminho livre só nos testes
   ipcMain.handle('owner-open-folder',guard(async()=>{await fsp.mkdir(root(),{recursive:true});await shell.openPath(root());return true}));
   // para o app do dono usar o próprio banco nos cartões (capa guardada no banco)
   const lookupUrl=key=>{if(!enabled()||!db)return '';const e=db.itens[key];return e?.id&&fs.existsSync(imgFile(e.id))?urlOf(e.id):''};

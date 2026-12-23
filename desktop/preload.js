@@ -1,4 +1,11 @@
 const {contextBridge,ipcRenderer,webUtils,webFrame}=require('electron');
+// Uma vez só (main.js ignora depois): as pastas de download já salvas continuam valendo. Roda antes dos scripts
+// da tela, e a tela não alcança o ipcRenderer.
+try{
+  const ler=chave=>{try{return JSON.parse(window.localStorage.getItem(chave))}catch{return null}};
+  const fila=ler('lume-desktop-download-queue-v1');
+  ipcRenderer.sendSync('pastas-migrar',[ler('meu-acervo-settings')?.downloadDirectory?.trim?.(),...(Array.isArray(fila)?fila.map(j=>j?.directory):[])].filter(Boolean));
+}catch{}
 contextBridge.exposeInMainWorld('desktop',{
   platform:'windows',
   // 3.2.0: aba TV (tv.js)

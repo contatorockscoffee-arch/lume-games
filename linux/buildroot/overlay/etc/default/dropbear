@@ -1,2 +1,2 @@
-# Só entra com chave (a pública está em /root/.ssh/authorized_keys); senha desligada.
+# Só entra com chave (a pública em /root/.ssh/authorized_keys, ver S45lume-ssh); senha desligada.
 DROPBEAR_ARGS="-s"

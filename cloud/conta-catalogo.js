@@ -105,6 +105,7 @@ export function criarContaCatalogo({ pasta, catalogo }) {
     let doc;
     try { doc = await lerGz(path.join(dirDe(uid), 'atual.json.gz')); }
     catch (e) { if (e.code !== 'ENOENT') throw erro(503, 'A lista da conta não pôde ser lida agora. Nada foi apagado.'); doc = { versao: 0, atualizado: null, registros: {} }; }
+    if (memoria.has(uid)) return memoria.get(uid);            // gravaram enquanto o arquivo era lido: vale o novo
     const c = { doc, gz: null, listas: null };
     memoria.set(uid, c); while (memoria.size > 6) memoria.delete(memoria.keys().next().value);
     return c;
@@ -235,8 +236,14 @@ export function criarContaCatalogo({ pasta, catalogo }) {
   return { ler, alterar, voltar, copias, listas, resumir, recebido, aparelhos, salvarCapa, lerCapa, substituidas: uid => lerJson(path.join(dirDe(uid), 'substituidas.json'), []) };
 }
 
+// Envio da lista: cada conta manda até 8 ao mesmo tempo e 120 em 10 minutos (o Desktop manda 1 por vez e, no 429, tenta de novo sozinho).
+// Abrir um envio grande ocupa muita memória: um de cada vez no servidor inteiro; os outros esperam.
+const ENVIOS = { juntos: 8, em10min: 120 }, enviando = new Map();
+let vez = Promise.resolve();
+const umPorVez = fn => { const p = vez.then(fn, fn); vez = p.catch(() => {}); return p; };
+
 // Rotas /conta/…: devolve true se tratou o pedido. Sempre exige a sessão da própria conta.
-export async function rotasConta({ req, res, url, conta, ligacoes, usuario, limite, auth, json, rawBody, cors, base }) {
+export async function rotasConta({ req, res, url, conta, ligacoes, usuario, limite, porConta, auth, json, rawBody, cors, base }) {
   if (!/^\/conta(?:\/|$)/.test(url.pathname)) return false;
   const quem = auth(req);
   if (!quem) { json(res, 401, { error: 'Sessão inválida.' }); return true; }
@@ -252,7 +259,10 @@ export async function rotasConta({ req, res, url, conta, ligacoes, usuario, limi
     const corpo = Buffer.from(JSON.stringify(fazer())); res.writeHead(200, { ...head, 'content-length': corpo.length }); res.end(corpo); return true;
   };
   const entrada = async max => {
-    let corpo = await rawBody(req, max);
+    const recebido = await rawBody(req, max);
+    return max > MB ? umPorVez(() => abrir(recebido)) : abrir(recebido);
+  };
+  const abrir = async corpo => {
     if (/\bgzip\b/i.test(String(req.headers['content-encoding'] || ''))) {
       try { corpo = await gunzip(corpo, { maxOutputLength: LIMITES.documento }); }
       catch (e) { throw e.code === 'ERR_BUFFER_TOO_LARGE' ? erro(413, 'A lista é grande demais.') : erro(400, 'Envio comprimido inválido.'); }
@@ -284,7 +294,17 @@ export async function rotasConta({ req, res, url, conta, ligacoes, usuario, limi
       return await enviar(`"cc-${idLista(dono)}-${c.doc.versao}-${tudo ? 0 : desde}"`, () => ({ versao: c.doc.versao, lista: idLista(dono), atualizado: c.doc.atualizado, agora: Date.now(), completo: tudo,
         registros: Object.fromEntries(Object.entries(c.doc.registros).filter(x => passa(x) && (tudo || x[1].n > desde))) }));
     }
-    if (rota === 'POST /conta/catalogo') { json(res, 200, await conta.alterar(uid, await entrada(LIMITES.envioGzip), quem.dev || String(req.headers['x-lume-aparelho'] || '').slice(0, 80))); return true; }
+    if (rota === 'POST /conta/catalogo') {
+      const n = enviando.get(uid) || 0;
+      if (n >= ENVIOS.juntos || porConta('conta-catalogo', uid, ENVIOS.em10min)) throw erro(429, 'Muitos envios seguidos. Espere um pouco.');
+      enviando.set(uid, n + 1);
+      try {
+        const envio = await entrada(LIMITES.envioGzip);
+        if (!auth(req)) throw erro(401, 'Sessão inválida.');  // saiu da conta enquanto o envio chegava
+        json(res, 200, await conta.alterar(uid, envio, quem.dev || String(req.headers['x-lume-aparelho'] || '').slice(0, 80)));
+      } finally { const m = enviando.get(uid) - 1; if (m > 0) enviando.set(uid, m); else enviando.delete(uid); }
+      return true;
+    }
     if (rota === 'GET /conta/catalogo/copias') { json(res, 200, { copias: (await conta.copias(uid)).map(({ versao, em, total }) => ({ versao, em: new Date(em).toISOString(), total })) }); return true; }
     if (rota === 'POST /conta/catalogo/voltar') { json(res, 200, await conta.voltar(uid, (await entrada(4096)).versao)); return true; }
     if (rota === 'GET /conta/catalogo/substituidas') { json(res, 200, { substituidas: await conta.substituidas(uid) }); return true; }

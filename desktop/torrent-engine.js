@@ -16,7 +16,7 @@ function erroDeRedePassageiro(error) {
 // 2.9.7: extract = extrair ao terminar (7-Zip). Compactados: zip, 7z, rar, tar e volumes divididos.
 // A extração vai para "<nome> - Extraído" ao lado do download; os arquivos baixados ficam como estão.
 // createClient/extractArchive/openPath podem ser trocados no teste (test/test-compactados-297.js).
-function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractArchive, openPath, createClient, loadWebTorrent }) {
+function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractArchive, openPath, createClient, loadWebTorrent, confereDestino = () => {} }) {
   let client;
   const jobs = new Map();
   const defaultTrackers = [
@@ -74,6 +74,7 @@ function registerTorrentEngine({ ipcMain, app, getWindow, extractTool, extractAr
   }
   ipcMain.handle('torrent-add', async (_event, { magnet, directory, extract } = {}) => {
     if (typeof magnet !== 'string' || !/^magnet:\?/i.test(magnet)) throw new Error('Magnet inválido.');
+    if (directory) confereDestino(directory);
     const target = directory || path.join(app.getPath('downloads'), 'Lume');
     await fs.mkdir(target,{recursive:true});
     // Falha cedo e informa a unidade correta, antes de o WebTorrent alocar peças.

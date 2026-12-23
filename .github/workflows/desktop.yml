@@ -112,6 +112,8 @@ jobs:
           node test/test-defeitos-tela.js
           node test/test-jogo-controle.js
           node test/test-apagar-disco-314.js
+          node test/test-seguranca-tela.js
+          node test/test-seguranca-principal.js
 
       - name: Gerar instalador e portátil
         run: npm run dist

@@ -8,7 +8,8 @@ function setupCardDensity(){const input=$('#cardSize');if(!input)return;const sa
 // grava em arquivo, juntando gravações seguidas (acervo-tela.js)
 function saveItems(){lumeAcervo.mudou()}
 function escapeHtml(v=''){return String(v).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
-function stripHtml(v=''){const d=document.createElement('div');d.innerHTML=v;return d.textContent||''}
+// DOMParser: o documento fica parado, nada do texto de terceiros roda nem carrega (innerHTML rodaria <img onerror>).
+function stripHtml(v=''){return new DOMParser().parseFromString(String(v??''),'text/html').body.textContent||''}
 function asArray(v){return Array.isArray(v)?v:v?[v]:[]}
 function formatBytes(n){n=Number(n)||0;if(!n)return '—';const u=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),4);return `${(n/1024**i).toFixed(i>1?1:0).replace('.',',')} ${u[i]}`}
 function parseIdentifier(value){
@@ -160,7 +161,7 @@ async function downloadDesktop(item,file,options={}){
       const library=classification?.kind==='rom'?await window.desktop.libraryInfo():null;
       const consoleId=classification?.platforms?.[0]||'outros';
       // Jogos/PKG usam a pasta escolhida em Configurações; ROMs usam a biblioteca de ROMs.
-      const directory=library?.root?library.root.replace(/[\\/]$/,'')+'\\roms\\'+consoleId:(typeof preferredDownloadDirectory==='function'?preferredDownloadDirectory():undefined);
+      const directory=library?.root?library.root.replace(/[\\/]$/,'')+'/roms/'+consoleId:(typeof preferredDownloadDirectory==='function'?preferredDownloadDirectory():undefined);
       const r=await window.desktop.torrentAdd({magnet:file.url,directory,extract});
       if(r?.id&&typeof torrentItens!=='undefined')torrentItens.set(r.id,{item,directory,refaz:()=>downloadDesktop(item,file,options)});
       if(typeof renderDesktopQueue==='function')renderDesktopQueue();

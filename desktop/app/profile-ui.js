@@ -120,7 +120,7 @@
       renderRooms();
     }catch(error){poe(q('#roomsOfficial'),'<p class="item-count">'+esc(offline(clean(error)))+'</p>')}
   }
-  function roomItem(r){return '<button type="button" class="room-item focusable'+(r.id===room&&!chatWith?' on':'')+'" data-room="'+esc(r.id)+'" title="'+esc(r.topic||r.name)+'"><span class="room-hash">#</span><span class="room-name">'+esc(r.name)+'</span>'+(r.here?'<small class="room-here">'+r.here+'</small>':'')+'</button>'}
+  function roomItem(r){return '<button type="button" class="room-item focusable'+(r.id===room&&!chatWith?' on':'')+'" data-room="'+esc(r.id)+'" title="'+esc(r.topic||r.name)+'"><span class="room-hash">#</span><span class="room-name">'+esc(r.name)+'</span>'+(r.here?'<small class="room-here">'+esc(r.here)+'</small>':'')+'</button>'}
   function renderRooms(){
     const off=rooms.filter(r=>r.official),mine=rooms.filter(r=>!r.official);
     poe(q('#roomsOfficial'),off.map(roomItem).join(''));
@@ -128,7 +128,7 @@
   }
   function msgHtml(m,prev){
     const grouped=prev&&prev.author.id===m.author.id&&Date.parse(m.at)-Date.parse(prev.at)<5*60*1000;
-    const reacts=m.reactions.map(r=>'<button type="button" class="react-chip'+(r.mine?' mine':'')+'" data-react="'+esc(r.emoji)+'" data-msg="'+esc(m.id)+'">'+r.emoji+' <b>'+r.count+'</b></button>').join('');
+    const reacts=m.reactions.map(r=>'<button type="button" class="react-chip'+(r.mine?' mine':'')+'" data-react="'+esc(r.emoji)+'" data-msg="'+esc(m.id)+'">'+esc(r.emoji)+' <b>'+esc(r.count)+'</b></button>').join('');
     return '<div class="room-msg'+(grouped?' grouped':'')+(m.mine?' mine':'')+'" data-id="'+esc(m.id)+'">'+
       (grouped?'<span class="room-msg-gap"></span>':'<span class="avatar-round" data-user="'+esc(m.author.id)+'" title="Conversar no privado">'+avatar(m.author.avatar,36)+'</span>')+
       '<div class="room-msg-body">'+(grouped?'':'<div class="room-msg-head"><strong class="nome-cor" style="--cor:'+esc(m.author.color||'var(--luz)')+'" data-user="'+esc(m.author.id)+'">'+esc(m.author.nickname)+'</strong>'+(m.author.admin?'<span class="mod-tag" title="Moderação do Lume">MOD</span>':'')+'<small>'+when(m.at)+'</small></div>')+
@@ -181,7 +181,7 @@
   // ----- privado
   function renderConvs(){
     poe(q('#communityConvList'),convs.length?convs.map(c=>'<button type="button" class="conv-item focusable'+(chatWith?.id===c.user.id?' on':'')+'" data-bloco data-esquerda data-user="'+esc(c.user.id)+'"><span class="avatar-round">'+avatar(c.user.avatar,36)+(c.user.online?'<i class="online-dot"></i>':'')+'</span>'+
-      '<span class="conv-text"><strong>'+esc(c.user.nickname)+'</strong><small>'+(c.mine?'Você: ':'')+esc(c.lastText)+'</small></span><span class="conv-side"><small>'+when(c.lastAt)+'</small>'+(c.unread?'<b class="nav-badge">'+c.unread+'</b>':'')+'</span></button>').join('')
+      '<span class="conv-text"><strong>'+esc(c.user.nickname)+'</strong><small>'+(c.mine?'Você: ':'')+esc(c.lastText)+'</small></span><span class="conv-side"><small>'+when(c.lastAt)+'</small>'+(c.unread?'<b class="nav-badge">'+esc(c.unread)+'</b>':'')+'</span></button>').join('')
       :'<p class="item-count">Nenhuma conversa privada ainda.</p>');
   }
   function renderThread(){
@@ -228,7 +228,7 @@ const profileSelfId=()=>meId;
   function openPicker(anchor,mode){
     pickerFor=mode;
     const list=mode.react?reactions:EMOJIS;
-    picker.innerHTML=list.map(e=>'<button type="button" data-emoji="'+esc(e)+'">'+e+'</button>').join('');
+    picker.innerHTML=list.map(e=>'<button type="button" data-emoji="'+esc(e)+'">'+esc(e)+'</button>').join('');
     picker.hidden=false;picker.classList.toggle('react',Boolean(mode.react));
     const a=anchor.getBoundingClientRect(),p=picker.offsetParent?.getBoundingClientRect()||{left:0,top:0};
     picker.style.left=Math.max(8,a.left-p.left-8)+'px';picker.style.top=(a.top-p.top-picker.offsetHeight-8)+'px';

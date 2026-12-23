@@ -37,7 +37,7 @@ function abrirPagina(html){
     }
     return els.get(id);
   };
-  const botoes={go:'Entrar e conectar',toggle:'Criar conta agora',tl:'Ainda não tem conta?',ago:'Salvar sessão do Archive',skip:'Concluir sem configurar agora',titulo:'Conectar aparelho'};
+  const botoes={go:'Entrar',toggle:'Criar conta agora',tl:'Ainda não tem conta?',ago:'Salvar sessão do Archive',skip:'Concluir sem configurar agora',titulo:'Conectar aparelho'};
   for(const [id,t] of Object.entries(botoes))get(id).textContent=t;
   const pedidos=[];
   const ctx={document:{getElementById:get},fetch:(u,o)=>{pedidos.push({u,m:o&&o.method,h:o&&o.headers,b:o&&o.body});return fetch(base+u,o)},console};
@@ -91,7 +91,7 @@ try{
   step('Tipos e preenchimento automático dos campos iguais aos de antes',/id="email" type="email" autocomplete="username"/.test(h)&&/id="pass" type="password" autocomplete="current-password" minlength="8"/.test(h)&&/id="code" maxlength="7" autocomplete="off"/.test(h));
   step('Mensagens avisam leitor de tela',/id="msg" class="msg" role="status" aria-live="polite"/.test(h)&&/id="amsg" class="msg" role="status" aria-live="polite"/.test(h));
   step('Painel do Archive começa escondido',/<section id="archive"[^>]*\shidden>/.test(h));
-  step('Pedidos e rotas que o script usa continuam os mesmos',["'/auth/register'","'/auth/login'","'/device/approve'","'/archive/login'"].every(x=>h.includes(x)));
+  step('Pedidos e rotas que o script usa continuam os mesmos',["'/auth/register'","'/auth/login'","'/device/info'","'/device/approve'","'/archive/login'"].every(x=>h.includes(x)));
 
   // ---------- estados, com o script da página de verdade
   let c=await novoCodigo();
@@ -103,6 +103,10 @@ try{
   p.get('code').value='ZZZZZZ';escreve(p,{pass:'senha-de-teste-123'});await p.submit('f');
   step('Código que não existe: erro claro e o Archive não aparece',p.get('msg').className==='msg err'&&/Código não encontrado ou expirado/.test(p.get('msg').textContent)&&p.get('archive').hidden===true,p.get('msg').textContent);
   p.get('code').value=c.code;await p.submit('f');
+  step('Antes de conectar: mostra o aparelho e a conta e espera a confirmação',p.get('confirma').hidden===false&&p.get('qual').textContent==='Conectar "PS4 de Teste" à conta ana@teste.invalid?'&&p.get('f').style.display==='none'&&!p.pedidos.some(x=>x.u==='/device/approve')&&(await call('GET','/device/poll?id='+c.pollId)).status===202,p.get('qual').textContent);
+  p.click('nao');
+  step('Cancelar: nada é conectado e o formulário volta',p.get('confirma').hidden===true&&p.get('f').style.display===''&&/nada foi conectado/.test(p.get('msg').textContent)&&(await call('GET','/device/poll?id='+c.pollId)).status===202,p.get('msg').textContent);
+  p.get('code').value=c.code;escreve(p,{pass:'senha-de-teste-123'});await p.submit('f');await p.click('sim');
   step('Entrou e conectou: mensagem de sucesso com nome do aparelho e e-mail',p.get('msg').className==='msg ok'&&p.get('msg').textContent==='Aparelho "PS4 de Teste" conectado à conta ana@teste.invalid.',p.get('msg').textContent);
   step('Depois do sucesso: formulário e "criar conta" somem, Archive aparece',p.get('f').style.display==='none'&&p.get('toggle').style.display==='none'&&p.get('troca').hidden===true&&p.get('archive').hidden===false&&p.get('intro').hidden===true&&p.get('titulo').textContent==='Aparelho conectado');
   step('A aprovação enviou o código e o token da conta',p.pedidos.at(-1).u==='/device/approve'&&/^Bearer .+/.test(p.pedidos.at(-1).h.authorization)&&JSON.parse(p.pedidos.at(-1).b).code===c.code);
@@ -117,15 +121,15 @@ try{
   c=await novoCodigo();
   p=abrirPagina((await pagina('/vincular?c='+c.code)).html);
   p.click('toggle');
-  step('Criar conta troca botão, link, texto e preenchimento da senha',p.get('go').textContent==='Criar conta e conectar'&&p.get('toggle').textContent==='Entrar'&&p.get('tl').textContent==='Já tem conta?'&&p.get('pass').autocomplete==='new-password');
-  escreve(p,{email:'bia@teste.invalid',pass:'senha-de-teste-456'});await p.submit('f');
+  step('Criar conta troca botão, link, texto e preenchimento da senha',p.get('go').textContent==='Criar conta'&&p.get('toggle').textContent==='Entrar'&&p.get('tl').textContent==='Já tem conta?'&&p.get('pass').autocomplete==='new-password');
+  escreve(p,{email:'bia@teste.invalid',pass:'senha-de-teste-456'});await p.submit('f');await p.click('sim');
   step('Criar conta e conectar: usa /auth/register e conecta',p.pedidos[0].u==='/auth/register'&&p.get('msg').className==='msg ok'&&/conectado à conta bia@teste.invalid/.test(p.get('msg').textContent),[p.pedidos[0].u,p.get('msg').textContent]);
   c=await novoCodigo();
   p=abrirPagina((await pagina('/vincular?c='+c.code)).html);
   p.click('toggle');escreve(p,{email:'bia@teste.invalid',pass:'senha-de-teste-456'});await p.submit('f');
   step('Conta já existe: mensagem de erro do servidor',p.get('msg').className==='msg err'&&p.get('msg').textContent==='Conta já cadastrada.',p.get('msg').textContent);
   p.click('toggle');
-  step('Voltar para entrar restaura os textos',p.get('go').textContent==='Entrar e conectar'&&p.get('toggle').textContent==='Criar conta agora'&&p.get('tl').textContent==='Ainda não tem conta?'&&p.get('pass').autocomplete==='current-password');
+  step('Voltar para entrar restaura os textos',p.get('go').textContent==='Entrar'&&p.get('toggle').textContent==='Criar conta agora'&&p.get('tl').textContent==='Ainda não tem conta?'&&p.get('pass').autocomplete==='current-password');
 
   // muitas tentativas (limite de 30 por 10 minutos, por IP)
   for(let i=0;i<32;i++)await call('POST','/auth/login',{body:{email:'x@teste.invalid',password:'senha-errada-123'}});

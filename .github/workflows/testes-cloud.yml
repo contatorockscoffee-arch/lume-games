@@ -42,3 +42,5 @@ jobs:
         run: node test-tv-listas.mjs
       - name: Página de vincular aparelho (/vincular)
         run: node test-vincular.mjs
+      - name: Segurança (banco, limites, IP, segredo, sessões)
+        run: node test-seguranca.mjs

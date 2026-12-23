@@ -22,8 +22,11 @@ tr -d '\r' < "$HERE/../VERSAO" > "$TARGET_DIR/etc/lume-versao"
 # Dados do Lume, como no PS4 (/data); o app fica em /app0, instalado pelo pacote lume
 mkdir -p "$TARGET_DIR/data"
 # O dropbear recusa a chave se a pasta do usuário ou o authorized_keys estiverem abertos demais.
+mkdir -p "$TARGET_DIR/root/.ssh"
 chmod 0700 "$TARGET_DIR/root" "$TARGET_DIR/root/.ssh"
-chmod 0600 "$TARGET_DIR/root/.ssh/authorized_keys"
+# só a imagem de diagnóstico (LUME_DIAG_SSH=1) tem chave
+if [ -e "$TARGET_DIR/root/.ssh/authorized_keys" ]; then chmod 0600 "$TARGET_DIR/root/.ssh/authorized_keys"; fi
+chmod 0755 "$TARGET_DIR/etc/init.d/S45lume-ssh"
 
 # Modo TV: o navegador roda com um usuário próprio ("tv"), nunca como root, nos grupos do som, do vídeo e dos
 # controles. O perfil dele (sessões dos serviços) fica em /data/lume-tv, que as atualizações não apagam.

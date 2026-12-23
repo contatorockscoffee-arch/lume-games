@@ -1,4 +1,5 @@
 import http from 'node:http';
+import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -11,7 +12,10 @@ import {criarLigacoes} from './ligacoes.js';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dbFile=process.env.LUME_DB||path.join(root,'data.json');
-const secret=process.env.LUME_SESSION_SECRET||'change-this-secret-before-deploying';
+// Sem segredo próprio qualquer um assina uma sessão (até de moderador): o servidor não liga. Segredo curto só avisa, para não derrubar quem já usa.
+const secret=process.env.LUME_SESSION_SECRET||'';
+if(!secret.trim()||['change-this-secret-before-deploying','generate-a-long-random-secret'].includes(secret.trim())){console.error('LUME_SESSION_SECRET não foi configurada (ou é a do exemplo). Defina um segredo longo e aleatório; o servidor não vai iniciar sem ele.');process.exit(1)}
+if(secret.length<32)console.warn('Aviso: LUME_SESSION_SECRET tem menos de 32 caracteres; uma mais longa protege melhor (trocar desconecta todo mundo).');
 const donationUrl=process.env.LUME_DONATION_URL||'';
 // Saves na nuvem: arquivos no volume (Railway: /data), um índice por usuário.
 // Catálogo oficial (2.9.6): todo mundo lê, só LUME_ADMIN_IDS altera. Volume: /data/catalogo.
@@ -31,18 +35,58 @@ const maxFileBytes=(Number(process.env.LUME_SAVE_MAX_FILE_MB)||48)*1024*1024;
 const keepVersions=3; // versões anteriores guardadas de cada save (desfazer conflito)
 const publicUrl=()=>process.env.LUME_PUBLIC_URL||(process.env.RAILWAY_PUBLIC_DOMAIN?'https://'+process.env.RAILWAY_PUBLIC_DOMAIN:'http://localhost:'+(Number(process.env.PORT)||8080));
 
-function readDb(){try{return JSON.parse(fs.readFileSync(dbFile,'utf8'))}catch{return{users:[]}}}
-function writeDb(db){fs.mkdirSync(path.dirname(dbFile),{recursive:true});const tmp=dbFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(db,null,2));fs.renameSync(tmp,dbFile)}
+const falha=(status,message)=>Object.assign(new Error(message),{status});
+// Banco (um arquivo só). Regra: quem altera lê, muda e grava SEM await no meio; depois de esperar qualquer coisa (corpo, senha, arquivo), lê de novo.
+// Só "arquivo não existe" é banco vazio, e só se nunca houve cópia: ilegível responde 503 e nada é gravado por cima (401 faria os apps saírem da conta).
+const semBanco=motivo=>{console.error('[banco] não pôde ser lido:',motivo);return falha(503,'O servidor não conseguiu ler as contas agora. Nada foi apagado. Tente de novo daqui a pouco.')};
+function readDb(){
+  let texto,db;
+  try{texto=fs.readFileSync(dbFile,'utf8')}catch(e){if(e.code!=='ENOENT')throw semBanco(e.code);if(copiasDb().length)throw semBanco('sumiu, mas há cópias de segurança');return{users:[]}}
+  try{db=JSON.parse(texto)}catch{throw semBanco('conteúdo inválido')}
+  if(!Array.isArray(db?.users))throw semBanco('formato inválido');
+  return db;
+}
+function writeDb(db){
+  fs.mkdirSync(path.dirname(dbFile),{recursive:true});copiarDb();
+  const tmp=dbFile+'.tmp',h=fs.openSync(tmp,'w');try{fs.writeFileSync(h,JSON.stringify(db,null,2));fs.fsyncSync(h)}finally{fs.closeSync(h)}
+  fs.renameSync(tmp,dbFile);
+}
+// Cópias de segurança ao lado do banco (<banco>.copia-<ms>): no máximo uma por hora; ficam as 5 últimas e a última de cada um dos 7 dias mais recentes.
+// Para voltar: parar o servidor e copiar uma delas por cima do banco.
+const COPIA_MS=60*60*1000;let ultimaCopia=null;
+function copiasDb(){const base=path.basename(dbFile)+'.copia-';let nomes=[];try{nomes=fs.readdirSync(path.dirname(dbFile))}catch{}return nomes.filter(n=>n.startsWith(base)&&/^\d+$/.test(n.slice(base.length))).map(n=>Number(n.slice(base.length))).sort((a,b)=>b-a)}
+function copiarDb(){
+  if(ultimaCopia===null)ultimaCopia=copiasDb()[0]||0;
+  const agora=Date.now();if(agora-ultimaCopia<COPIA_MS||!fs.existsSync(dbFile))return;
+  const tmp=dbFile+'.copia.tmp';
+  try{
+    fs.copyFileSync(dbFile,tmp);fs.renameSync(tmp,dbFile+'.copia-'+agora);ultimaCopia=agora;
+    const todas=copiasDb(),dias=new Map();for(const c of todas){const d=new Date(c).toISOString().slice(0,10);if(!dias.has(d))dias.set(d,c)}
+    const ficam=new Set([...todas.slice(0,5),...[...dias.values()].slice(0,7)]);
+    for(const c of todas)if(!ficam.has(c))fs.rmSync(dbFile+'.copia-'+c,{force:true});
+  }catch(e){console.error('[banco] cópia de segurança falhou:',e.code||e.name);fs.rmSync(tmp,{force:true})}      // sem cópia, mas a gravação segue
+}
+// JSON guardado em arquivo: não existe = vazio; ilegível = 503, para nada ser gravado por cima.
+async function lerJson(arquivo,vazio){try{return JSON.parse(await fsp.readFile(arquivo,'utf8'))}catch(e){if(e.code==='ENOENT')return vazio;console.error('[arquivo] ilegível:',path.basename(arquivo),e.code||e.name);throw falha(503,'Um arquivo do servidor não pôde ser lido agora. Nada foi apagado.')}}
 const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'content-type, authorization, x-lume-base','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','access-control-expose-headers':'x-lume-mtime, x-lume-sha256'};
 function json(res,status,data){res.writeHead(status,{'content-type':'application/json; charset=utf-8',...CORS});res.end(JSON.stringify(data))}
 function text(res,status,data,type='text/plain; charset=utf-8'){res.writeHead(status,{'content-type':type,...CORS});res.end(data)}
 // Sessão: e-mail/senha = 30 dias; aparelho vinculado por código (PS4) = 1 ano, revogável.
-function token(id,extra={},days=30){const body=Buffer.from(JSON.stringify({sub:id,...extra,exp:Date.now()+1000*60*60*24*days})).toString('base64url');return body+'.'+crypto.createHmac('sha256',secret).update(body).digest('base64url')}
+// tv = versão das sessões da conta ("sair de todos" sobe). Sessão antiga não tem tv e conta antiga não tem tokenVersion: os dois valem 0.
+function token(user,extra={},days=30){const body=Buffer.from(JSON.stringify({sub:user.id,...extra,...(user.tokenVersion?{tv:user.tokenVersion}:{}),exp:Date.now()+1000*60*60*24*days})).toString('base64url');return body+'.'+crypto.createHmac('sha256',secret).update(body).digest('base64url')}
 function secureEqual(a,b){const left=Buffer.from(a),right=Buffer.from(b);return left.length===right.length&&crypto.timingSafeEqual(left,right)}
-function auth(req,db){const raw=req.headers.authorization||'';if(!raw.startsWith('Bearer '))return null;const [body,sig]=raw.slice(7).split('.');const expected=body?crypto.createHmac('sha256',secret).update(body).digest('base64url'):'';if(!body||!sig||!secureEqual(sig,expected))return null;let value;try{value=JSON.parse(Buffer.from(body,'base64url'))}catch{return null}if(!(value.exp>Date.now()))return null;const user=db.users.find(u=>u.id===value.sub);if(!user)return null;let touched=false;if(value.dev){const dev=(user.devices||[]).find(d=>d.id===value.dev);if(!dev)return null;if(!dev.lastSeen||Date.now()-Date.parse(dev.lastSeen)>3600e3){dev.lastSeen=new Date().toISOString();touched=true}}return{...value,user,touched}}
+function auth(req,db){const raw=req.headers.authorization||'';if(!raw.startsWith('Bearer '))return null;const [body,sig]=raw.slice(7).split('.');const expected=body?crypto.createHmac('sha256',secret).update(body).digest('base64url'):'';if(!body||!sig||!secureEqual(sig,expected))return null;let value;try{value=JSON.parse(Buffer.from(body,'base64url'))}catch{return null}if(!(value.exp>Date.now()))return null;const user=db.users.find(u=>u.id===value.sub);if(!user||(value.tv||0)!==(user.tokenVersion||0))return null;let touched=false;if(value.dev){const dev=(user.devices||[]).find(d=>d.id===value.dev);if(!dev)return null;if(!dev.lastSeen||Date.now()-Date.parse(dev.lastSeen)>3600e3){dev.lastSeen=new Date().toISOString();touched=true}}return{...value,user,touched}}
 function hash(password,salt=crypto.randomBytes(16).toString('hex')){return new Promise((resolve,reject)=>crypto.scrypt(password,salt,64,(e,key)=>e?reject(e):resolve({salt,hash:key.toString('hex')})))}
-function body(req){return new Promise((resolve,reject)=>{let data='';req.on('data',chunk=>{data+=chunk;if(data.length>1e6)req.destroy()});req.on('end',()=>{try{resolve(data?JSON.parse(data):{})}catch{reject(new Error('JSON inválido'))}});req.on('error',reject)})}
-function rawBody(req,limit){return new Promise((resolve,reject)=>{const parts=[];let size=0;req.on('data',chunk=>{size+=chunk.length;if(size>limit){reject(Object.assign(new Error('Arquivo grande demais.'),{status:413}));req.destroy();return}parts.push(chunk)});req.on('end',()=>resolve(Buffer.concat(parts)));req.on('error',reject)})}
+// Sessão conferida no banco de agora: usar para gravar, sempre depois do último await.
+function sessaoAtual(req){const db=readDb(),value=auth(req,db);if(!value)throw falha(401,'Sessão inválida.');return{db,value,user:value.user}}
+function sessaoVista(req){const db=readDb(),value=auth(req,db);if(value?.touched)writeDb(db);return value}   // grava o lastSeen do aparelho (no máximo 1 vez por hora)
+// Passou do limite: responde 413 e joga fora o resto (se insistir em mandar muito mais, corta a conexão).
+function rawBody(req,limit){return new Promise((resolve,reject)=>{let parts=[],size=0;const demais=()=>{parts=null;reject(falha(413,'Arquivo grande demais.'))};if(Number(req.headers['content-length'])>limit)demais();req.on('data',chunk=>{size+=chunk.length;if(size>limit){if(parts)demais();if(size>limit+4*1024*1024)req.destroy();return}parts?.push(chunk)});req.on('end',()=>{if(parts)resolve(Buffer.concat(parts))});req.on('error',reject)})}
+const BODY_MAX=1e6,BODY_PEQUENO=16*1024;   // pequeno: entrar, criar conta e aparelhos
+async function body(req,max=BODY_MAX){const data=(await rawBody(req,max)).toString('utf8');let v;try{v=data?JSON.parse(data):{}}catch{}if(!v||typeof v!=='object')throw falha(400,'JSON inválido');return v}
+// Mesma regra de antes (algo@algo.algo, sem espaço), sem regex que trava com texto enorme. 254 é o maior e-mail que existe.
+const EMAIL_MAX=254,SENHA_MAX=1024;
+function emailOk(e){if(e.length>EMAIL_MAX||/\s/.test(e))return false;const a=e.indexOf('@',1);return a>0&&e.lastIndexOf('.',e.length-2)>=a+2}
 
 function archiveFile(id){return path.join(archiveRoot,id.replace(/[^a-zA-Z0-9-]/g,'' )+'.bin')}
 function archiveEncrypt(cookies){
@@ -58,7 +102,8 @@ function archiveDecrypt(text){
   return JSON.parse(Buffer.concat([dec.update(Buffer.from(box.data,'base64url')),dec.final()]).toString('utf8'));
 }
 async function archiveRead(id){try{return archiveDecrypt(await fsp.readFile(archiveFile(id),'utf8'))}catch(error){if(error.code==='ENOENT')return null;throw error}}
-async function archiveWrite(id,cookies){await fsp.mkdir(archiveRoot,{recursive:true});const file=archiveFile(id),tmp=file+'.tmp';await fsp.writeFile(tmp,archiveEncrypt(cookies),{mode:0o600});await fsp.rename(tmp,file)}
+const archiveWrite=(id,cookies)=>withLock('archive:'+id,()=>archiveWriteFile(id,cookies));
+async function archiveWriteFile(id,cookies){await fsp.mkdir(archiveRoot,{recursive:true});const file=archiveFile(id),tmp=file+'.tmp';await fsp.writeFile(tmp,archiveEncrypt(cookies),{mode:0o600});await fsp.rename(tmp,file)}
 function normalizeArchiveCookies(input){
   const source=Array.isArray(input)?input:input?.cookies;
   if(!Array.isArray(source)||source.length>100)throw Object.assign(new Error('Lista de cookies inválida.'),{status:400});
@@ -116,15 +161,42 @@ async function archiveCookie(req,res,db){
   res.setHeader('cache-control','no-store');return json(res,200,{cookie});
 }
 
+// IP de quem pede. Cabeçalho de IP qualquer visitante inventa: só vale o que o proxy da frente escreve por cima, e é preciso dizer qual é ele (LUME_PROXY).
+//   railway    X-Real-IP (o servidor de borda do Railway sobrescreve); é o padrão quando roda no Railway
+//   cloudflare CF-Connecting-IP (túnel cloudflared)            caddy  último X-Forwarded-For (o que o Caddy acrescentou)
+//   nenhum     o IP da conexão; é o padrão fora do Railway. Atrás de um proxy todo mundo fica com o mesmo IP: seguro, mas os limites viram de todos.
+// cloudflare e caddy só valem se a conexão vier da própria máquina ou de rede interna: a porta do servidor não pode ficar aberta na internet.
+const PROXIES=['railway','cloudflare','caddy','nenhum'];
+const proxy=(process.env.LUME_PROXY||(process.env.RAILWAY_ENVIRONMENT_ID||process.env.RAILWAY_ENVIRONMENT_NAME||process.env.RAILWAY_PUBLIC_DOMAIN?'railway':'nenhum')).trim().toLowerCase();
+if(!PROXIES.includes(proxy)){console.error('LUME_PROXY inválida. Use: '+PROXIES.join(', ')+'.');process.exit(1)}
+const semMapa=ip=>String(ip||'').trim().replace(/^::ffff:(?=\d+\.)/i,'');
+const interno=ip=>/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+function ipDe(req){
+  const direto=semMapa(req.socket.remoteAddress),h=req.headers;let ip='';
+  if(proxy==='railway')ip=h['x-real-ip'];
+  else if(proxy!=='nenhum'&&interno(direto))ip=proxy==='cloudflare'?h['cf-connecting-ip']:String(h['x-forwarded-for']||'').split(',').pop();
+  ip=semMapa(ip);if(!net.isIP(ip))ip=direto;
+  if(net.isIPv6(ip)){const [a,b]=ip.split('%')[0].split('::'),x=a?a.split(':'):[],y=b?b.split(':'):[];if(b!==undefined)while(x.length+y.length<8)x.push('0');ip=[...x,...y].slice(0,4).map(p=>parseInt(p,16).toString(16)).join(':')+'::/64'}   // cada casa tem um /64 inteiro
+  return ip;
+}
 // Limite simples por IP (protege login e pareamento de tentativa e erro).
 const hits=new Map();
-function limited(req,bucket,max,windowMs=10*60*1000){const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();const key=bucket+'|'+ip,now=Date.now();let h=hits.get(key);if(!h||h.reset<now){h={count:0,reset:now+windowMs};hits.set(key,h)}h.count++;if(hits.size>50000)for(const [k,v] of hits)if(v.reset<now)hits.delete(k);return h.count>max}
+function contar(key,windowMs=10*60*1000){const now=Date.now();let h=hits.get(key);if(!h||h.reset<now){h={count:0,reset:now+windowMs};hits.set(key,h)}h.count++;if(hits.size>50000)for(const [k,v] of hits)if(v.reset<now)hits.delete(k);return h.count}
+const limited=(req,bucket,max,windowMs)=>contar(bucket+'|'+ipDe(req),windowMs)>max;
+// Login por e-mail: a conta nunca é trancada, senão bastaria errar a senha de alguém para deixar a pessoa de fora. Conta-se o par e-mail + IP:
+// 10 erros em 10 minutos. Se a conta já levou 30 erros somando todos os IPs (ataque espalhado), cada IP passa a ter só 3; o dono, no IP dele, ainda entra.
+function tentativaLogin(req,email){
+  const conta='login|'+crypto.createHash('sha256').update(email).digest('base64url'),par=conta+'|'+ipDe(req);
+  const naConta=contar(conta),noPar=contar(par);          // conta antes de conferir a senha: pedidos ao mesmo tempo não passam do limite
+  return {demais:noPar>(naConta>30?3:10),acertou(){hits.delete(par);const h=hits.get(conta);if(h&&h.count>0)h.count--}};
+}
 
 // ---------- Vincular aparelho por código (o PS4 mostra o código; a pessoa confirma no celular ou no desktop)
 const pairings=new Map(); // pollId -> {code,name,expires,token,email}
 const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(){let c='';for(let i=0;i<6;i++)c+=CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];return c}
 function cleanCode(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}
+const pendente=c=>{const code=cleanCode(c);return[...pairings.values()].find(x=>x.code===code&&x.expires>Date.now()&&!x.token)};
 function sweepPairings(){const now=Date.now();for(const [k,v] of pairings)if(v.expires<now-60000)pairings.delete(k)}
 
 // ---------- Saves
@@ -133,10 +205,19 @@ const SEG=/^[^/\\\u0000-\u001f<>:"|?*]{1,200}$/;
 function savePathOk(p){if(typeof p!=='string'||p.length>400)return false;const s=p.split('/');if(!s.every(x=>SEG.test(x)&&x!=='.'&&x!=='..'&&x.trim()===x))return false;return(s[0]==='saves'&&s.length===3)||(s[0]==='states'&&s.length===4)}
 const userDir=id=>path.join(savesRoot,id.replace(/[^a-zA-Z0-9-]/g,''));
 const blobName=p=>crypto.createHash('sha256').update(p).digest('hex');
-async function readIndex(id){try{return JSON.parse(await fsp.readFile(path.join(userDir(id),'index.json'),'utf8'))}catch{return{files:{}}}}
+const readIndex=id=>lerJson(path.join(userDir(id),'index.json'),{files:{}});
 async function writeIndex(id,index){const dir=userDir(id);await fsp.mkdir(dir,{recursive:true});const tmp=path.join(dir,'index.json.tmp');await fsp.writeFile(tmp,JSON.stringify(index));await fsp.rename(tmp,path.join(dir,'index.json'))}
 const used=index=>Object.values(index.files).reduce((a,f)=>a+f.size,0);
 async function keepOldVersion(id,name){const dir=path.join(userDir(id),'blobs'),cur=path.join(dir,name+'.bin');try{await fsp.rename(cur,path.join(dir,name+'.'+Date.now()+'.old'))}catch{return}const olds=(await fsp.readdir(dir)).filter(f=>f.startsWith(name+'.')&&f.endsWith('.old')).sort();for(const f of olds.slice(0,Math.max(0,olds.length-keepVersions)))await fsp.rm(path.join(dir,f),{force:true})}
+// Versões anteriores (.old, também de saves apagados) ocupam o que sobra da cota, e pelo menos 1/4 dela: o disco de uma conta nunca passa de 1,25 x a cota.
+// Passou, saem as mais velhas; o save atual nunca é recusado por causa do histórico. Arquivo minúsculo conta 4 KB (é o que ocupa no disco).
+const maxSaves=20000;
+async function pruneOld(id,index){
+  const dir=path.join(userDir(id),'blobs');let nomes=[];try{nomes=await fsp.readdir(dir)}catch{return}
+  const olds=(await Promise.all(nomes.filter(n=>n.endsWith('.old')).map(async n=>({n,em:Number(n.split('.')[1])||0,size:Math.max(4096,(await fsp.stat(path.join(dir,n)).catch(()=>null))?.size||0)})))).sort((a,b)=>b.em-a.em);
+  let livre=Math.max(quotaBytes-used(index),quotaBytes/4);
+  for(const o of olds){livre-=o.size;if(livre<0)await fsp.rm(path.join(dir,o.n),{force:true})}
+}
 // Uma escrita por usuário por vez (o índice é um arquivo só)
 const locks=new Map();
 function withLock(id,fn){const prev=locks.get(id)||Promise.resolve();const run=prev.then(fn,fn);locks.set(id,run.catch(()=>{}));return run}
@@ -169,6 +250,10 @@ function publicProfile(user){
   return {id:user.id,nickname:p.nickname||'Jogador Lume',avatar:p.avatar||'',bio:p.bio||'',favorite:p.favorite||'',city:p.city||'',color:p.color||'',
     online:Boolean(user.activeAt&&Date.now()-Date.parse(user.activeAt)<ONLINE_MS),activeAt:user.activeAt||null,admin:isAdmin(user)};
 }
+// Quem saiu da lista (ou a moderação tirou) só mostra o perfil a quem já recebeu mensagem dessa pessoa; para os outros vai o perfil em branco.
+// Não é 404: os apps publicados abrem a conversa por aqui.
+const oculto=u=>u.profile?.listed===false||Boolean(u.modHidden);
+const perfilPara=(other,conv)=>oculto(other)&&!conv.messages.some(m=>m.from===other.id)?{...publicProfile({id:other.id}),admin:false}:publicProfile(other);
 // "Visto por último": grava no máximo 1 vez por minuto por usuário (o db é um arquivo só).
 function touchActive(userId){
   const db=readDb(),u=db.users.find(x=>x.id===userId);if(!u)return;
@@ -178,7 +263,7 @@ function touchActive(userId){
 const blocked=(a,b)=>(a.blocked||[]).includes(b.id)||(b.blocked||[]).includes(a.id);
 const pairKey=(a,b)=>crypto.createHash('sha256').update([a,b].sort().join('|')).digest('hex').slice(0,40);
 const convFile=(a,b)=>path.join(messagesRoot,pairKey(a,b)+'.json');
-async function readConv(a,b){try{return JSON.parse(await fsp.readFile(convFile(a,b),'utf8'))}catch{return{users:[a,b].sort(),messages:[]}}}
+const readConv=(a,b)=>lerJson(convFile(a,b),{users:[a,b].sort(),messages:[]});
 async function writeConv(a,b,conv){await fsp.mkdir(messagesRoot,{recursive:true});const f=convFile(a,b),tmp=f+'.tmp';await fsp.writeFile(tmp,JSON.stringify(conv));await fsp.rename(tmp,f)}
 // Resumo das conversas de cada usuário fica no db (lista "Conversas" rápida, com não lidas).
 function noteConversation(db,ownerId,otherId,msg,unreadDelta){
@@ -268,7 +353,7 @@ function findRoom(db,id){return allRooms(db).find(r=>r.id===String(id||''))}
 function hereList(roomId){const m=roomHere.get(roomId);if(!m)return [];const now=Date.now();for(const [k,v] of m)if(now-v>HERE_MS)m.delete(k);return [...m.keys()]}
 function markHere(roomId,userId){if(!roomHere.has(roomId))roomHere.set(roomId,new Map());roomHere.get(roomId).set(userId,Date.now())}
 const roomFile=id=>path.join(messagesRoot,'sala-'+String(id).replace(/[^a-z0-9-]/g,'')+'.json');
-async function readRoom(id){try{return JSON.parse(await fsp.readFile(roomFile(id),'utf8'))}catch{return{messages:[]}}}
+const readRoom=id=>lerJson(roomFile(id),{messages:[]});
 async function writeRoom(id,data){await fsp.mkdir(messagesRoot,{recursive:true});const f=roomFile(id),tmp=f+'.tmp';await fsp.writeFile(tmp,JSON.stringify(data));await fsp.rename(tmp,f)}
 function roomMessageOut(db,me,m){
   const author=db.users.find(u=>u.id===m.from);const pub=author?publicProfile(author):{id:m.from,nickname:'Jogador Lume',avatar:'',color:''};
@@ -354,21 +439,31 @@ a{color:var(--texto);font-weight:500;text-decoration:underline;text-decoration-c
 <form id="f"><label for="code">Código do aparelho</label><input id="code" maxlength="7" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="dica" value="${c}" required><span class="dica" id="dica">São 6 letras e números.</span>
 <label for="email">E-mail da conta Lume</label><input id="email" type="email" autocomplete="username" required>
 <label for="pass">Senha da conta Lume</label><input id="pass" type="password" autocomplete="current-password" minlength="8" required>
-<button id="go" class="botao">Entrar e conectar</button></form>
+<button id="go" class="botao">Entrar</button></form>
 <p class="troca" id="troca"><span id="tl">Ainda não tem conta?</span> <a href="#" id="toggle">Criar conta agora</a></p><div id="msg" class="msg" role="status" aria-live="polite"></div>
+<section id="confirma" class="painel" hidden><h2 id="qual"></h2><p>Confirme só se este aparelho é seu e está mostrando este código agora. Ele passa a usar sua conta: saves, listas e downloads. Se alguém mandou este link ou código para você, cancele.</p><button id="sim" class="botao" type="button">Conectar este aparelho</button><button id="nao" class="botao sec" type="button">Cancelar</button></section>
 <section id="archive" class="painel" hidden><h2>Internet Archive</h2><p>Opcional. Entre com sua conta do Internet Archive para liberar itens que pedem login. A senha é usada só agora e não fica salva no Lume.</p>
 <form id="af"><label for="aemail">E-mail do Archive</label><input id="aemail" type="email" autocomplete="username" required><label for="apass">Senha do Archive</label><input id="apass" type="password" autocomplete="current-password" required><button id="ago" class="botao">Salvar sessão do Archive</button></form><div id="amsg" class="msg" role="status" aria-live="polite"></div><button id="skip" class="botao sec" type="button">Concluir sem configurar agora</button></section></main>
-<script>let register=false,lumeToken='';const $=id=>document.getElementById(id);
-$('toggle').onclick=e=>{e.preventDefault();register=!register;$('go').textContent=register?'Criar conta e conectar':'Entrar e conectar';$('toggle').textContent=register?'Entrar':'Criar conta agora';$('tl').textContent=register?'Já tem conta?':'Ainda não tem conta?';$('pass').autocomplete=register?'new-password':'current-password'};
-$('f').onsubmit=async e=>{e.preventDefault();const msg=$('msg');msg.className='msg';msg.textContent='Conectando…';$('go').disabled=true;
+<script>let register=false,lumeToken='',conta='',codigo='';const $=id=>document.getElementById(id);
+$('toggle').onclick=e=>{e.preventDefault();register=!register;$('go').textContent=register?'Criar conta':'Entrar';$('toggle').textContent=register?'Entrar':'Criar conta agora';$('tl').textContent=register?'Já tem conta?':'Ainda não tem conta?';$('pass').autocomplete=register?'new-password':'current-password'};
+$('f').onsubmit=async e=>{e.preventDefault();const msg=$('msg');msg.className='msg';msg.textContent='Entrando…';$('go').disabled=true;
 try{const r=await fetch(register?'/auth/register':'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:$('email').value,password:$('pass').value})});const a=await r.json();if(!r.ok)throw new Error(a.error||'Não deu para entrar.');lumeToken=a.token;
-const p=await fetch('/device/approve',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({code:$('code').value})});const b=await p.json();if(!p.ok)throw new Error(b.error||'Código inválido.');
-msg.className='msg ok';msg.textContent='Aparelho "'+b.device+'" conectado à conta '+a.user.email+'.';$('f').style.display='none';$('toggle').style.display='none';$('troca').hidden=true;$('intro').hidden=true;$('titulo').textContent='Aparelho conectado';$('archive').hidden=false}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('go').disabled=false}};
+conta=a.user.email;codigo=$('code').value;
+const b=await comCodigo('/device/info');$('pass').value='';msg.textContent='';$('qual').textContent='Conectar "'+b.device+'" à conta '+conta+'?';ver('f',false);$('troca').hidden=true;$('confirma').hidden=false}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('go').disabled=false}};
+const ver=(id,sim)=>{$(id).style.display=sim?'':'none'};
+const comCodigo=async rota=>{const p=await fetch(rota,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({code:codigo})});const b=await p.json();if(!p.ok)throw new Error(b.error||'Código inválido.');return b};
+const voltar=()=>{$('confirma').hidden=true;ver('f',true);$('troca').hidden=false};
+$('nao').onclick=()=>{voltar();$('code').value='';$('msg').className='msg';$('msg').textContent='Cancelado: nada foi conectado.'};
+$('sim').onclick=async()=>{const msg=$('msg');msg.className='msg';msg.textContent='Conectando…';$('sim').disabled=true;try{const b=await comCodigo('/device/approve');
+msg.className='msg ok';msg.textContent='Aparelho "'+b.device+'" conectado à conta '+conta+'.';$('confirma').hidden=true;ver('toggle',false);$('intro').hidden=true;$('titulo').textContent='Aparelho conectado';$('archive').hidden=false}catch(err){voltar();msg.className='msg err';msg.textContent=err.message}finally{$('sim').disabled=false}};
 $('af').onsubmit=async e=>{e.preventDefault();const msg=$('amsg');msg.className='msg';msg.textContent='Autenticando no Archive…';$('ago').disabled=true;try{const r=await fetch('/archive/login',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+lumeToken},body:JSON.stringify({email:$('aemail').value,password:$('apass').value})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Não foi possível entrar no Archive.');$('apass').value='';msg.className='msg ok';msg.textContent='Sessão do Archive salva. Você pode voltar ao aparelho.';$('af').style.display='none'}catch(err){msg.className='msg err';msg.textContent=err.message}finally{$('ago').disabled=false}};
 $('skip').onclick=()=>{$('archive').hidden=true;$('msg').textContent+=' Pode voltar ao aparelho.'};</script></body></html>`}
 
+// Em toda resposta: o navegador não adivinha tipo, ninguém põe as páginas dentro de outra (clique roubado) e o código do aparelho não vai no Referer.
+const PROTECAO={'x-content-type-options':'nosniff','x-frame-options':'DENY','content-security-policy':"frame-ancestors 'none'; base-uri 'none'; object-src 'none'",'referrer-policy':'no-referrer'};
 const server=http.createServer(async(req,res)=>{try{
-  const url=new URL(req.url,'http://localhost'),db=readDb();
+  for(const [k,v] of Object.entries(PROTECAO))res.setHeader(k,v);
+  let url;try{url=new URL(req.url,'http://localhost')}catch{throw falha(400,'Endereço inválido.')}
   if(req.method==='OPTIONS'){res.writeHead(204,CORS);return res.end()}
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true,service:'lume-games-api'});
   if(req.method==='GET'&&url.pathname==='/release/latest'){
@@ -377,12 +472,36 @@ const server=http.createServer(async(req,res)=>{try{
     return json(res,200,await latestRelease('ps4'));
   }
   if(req.method==='GET'&&url.pathname==='/release/bartop')return json(res,200,await latestRelease('bartop'));
-  if(await rotasCatalogo({req,res,url,catalogo,auth:r=>auth(r,db),isAdmin,json,rawBody,cors:CORS,base:publicUrl}))return;
-  if(await rotasConta({req,res,url,conta:contaCatalogo,ligacoes,usuario:id=>id?db.users.find(u=>u.id===id):undefined,limite:b=>limited(req,b,60),auth:r=>{const v=auth(r,db);if(v?.touched)writeDb(db);return v},json,rawBody,cors:CORS,base:publicUrl}))return;
-  if(await rotasTv({req,res,url,db,auth:r=>{const v=auth(r,db);if(v?.touched)writeDb(db);return v},writeDb,json,text,body,limite:b=>limited(req,b,60)}))return;   // listas da TV na conta (tv-listas.js)
+  if(await rotasCatalogo({req,res,url,catalogo,auth:r=>auth(r,readDb()),isAdmin,json,rawBody,cors:CORS,base:publicUrl}))return;
+  if(await rotasConta({req,res,url,conta:contaCatalogo,ligacoes,usuario:id=>id?readDb().users.find(u=>u.id===id):undefined,limite:b=>limited(req,b,60),porConta:(b,id,max)=>contar(b+':'+id)>max,auth:sessaoVista,json,rawBody,cors:CORS,base:publicUrl}))return;
+  if(await rotasTv({req,res,url,auth:sessaoVista,atual:()=>sessaoAtual(req),writeDb,json,text,body,limite:b=>limited(req,b,60)}))return;   // listas da TV na conta (tv-listas.js)
   if(req.method==='GET'&&url.pathname==='/donations/config')return json(res,200,{url:donationUrl,message:'Apoie o projeto se desejar. A doação é opcional.'});
-  if(req.method==='POST'&&url.pathname==='/auth/register'){if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const input=await body(req),email=String(input.email||'').trim().toLowerCase(),password=String(input.password||'');if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8)return json(res,400,{error:'E-mail ou senha inválidos (a senha precisa de 8 caracteres ou mais).'});if(db.users.some(u=>u.email===email))return json(res,409,{error:'Conta já cadastrada.'});const credentials=await hash(password);const user={id:crypto.randomUUID(),email,createdAt:new Date().toISOString(),...credentials};db.users.push(user);writeDb(db);return json(res,201,{token:token(user.id),user:{id:user.id,email}})}
-  if(req.method==='POST'&&url.pathname==='/auth/login'){if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const input=await body(req),user=db.users.find(u=>u.email===String(input.email||'').trim().toLowerCase());if(!user)return json(res,401,{error:'Credenciais inválidas.'});const credentials=await hash(String(input.password||''),user.salt);if(!crypto.timingSafeEqual(Buffer.from(credentials.hash,'hex'),Buffer.from(user.hash,'hex')))return json(res,401,{error:'Credenciais inválidas.'});return json(res,200,{token:token(user.id),user:{id:user.id,email:user.email}})}
+  if(req.method==='POST'&&url.pathname==='/auth/register'){
+    if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});
+    const input=await body(req,BODY_PEQUENO),email=String(input.email||'').trim().toLowerCase(),password=String(input.password||'');
+    if(!emailOk(email)||password.length<8)return json(res,400,{error:'E-mail ou senha inválidos (a senha precisa de 8 caracteres ou mais).'});
+    if(password.length>SENHA_MAX)return json(res,400,{error:'A senha pode ter no máximo '+SENHA_MAX+' caracteres.'});
+    if(readDb().users.some(u=>u.email===email))return json(res,409,{error:'Conta já cadastrada.'});
+    const credentials=await hash(password),fresh=readDb();          // o banco pode ter mudado enquanto a senha era calculada
+    if(fresh.users.some(u=>u.email===email))return json(res,409,{error:'Conta já cadastrada.'});
+    const user={id:crypto.randomUUID(),email,createdAt:new Date().toISOString(),...credentials};fresh.users.push(user);writeDb(fresh);
+    return json(res,201,{token:token(user),user:{id:user.id,email}});
+  }
+  if(req.method==='POST'&&url.pathname==='/auth/login'){
+    if(limited(req,'auth',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});
+    const input=await body(req,BODY_PEQUENO),email=String(input.email||'').trim().toLowerCase(),tentativa=tentativaLogin(req,email);
+    if(tentativa.demais)return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});
+    const antes=readDb().users.find(u=>u.email===email);if(!antes)return json(res,401,{error:'Credenciais inválidas.'});
+    const credentials=await hash(String(input.password||''),antes.salt),user=readDb().users.find(u=>u.id===antes.id);
+    if(!user||!secureEqual(credentials.hash,user.hash))return json(res,401,{error:'Credenciais inválidas.'});
+    tentativa.acertou();return json(res,200,{token:token(user),user:{id:user.id,email:user.email}});
+  }
+  // Sair de todos: derruba todas as sessões e desconecta todos os aparelhos da conta. Quem pediu recebe uma sessão nova.
+  if(req.method==='POST'&&url.pathname==='/auth/sair-de-todos'){
+    const {db:fresh,value,user}=sessaoAtual(req);if(value.dev)return json(res,403,{error:'Entre com e-mail e senha para sair de todos os aparelhos.'});
+    user.tokenVersion=(user.tokenVersion||0)+1;user.devices=[];writeDb(fresh);return json(res,200,{ok:true,token:token(user)});
+  }
+  const db=readDb();   // só para ler; quem grava usa readDb()/sessaoAtual() de novo, depois do último await
   if(req.method==='GET'&&url.pathname==='/me'){const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});return json(res,200,{user:{id:value.user.id,email:value.user.email},device:value.dev||null})}
 
   // ----- Sessão do Internet Archive (cookies cifrados; a senha nunca é armazenada)
@@ -392,7 +511,7 @@ const server=http.createServer(async(req,res)=>{try{
       const saved=await archiveRead(value.user.id);return json(res,200,{enabled:Boolean(archiveKey),authenticated:Boolean(saved),savedAt:saved?.savedAt||null});
     }
     if(req.method==='PUT'||req.method==='POST'){
-      const cookies=normalizeArchiveCookies(await body(req));await archiveWrite(value.user.id,cookies);return json(res,200,{ok:true,authenticated:true,savedAt:new Date().toISOString(),cookies:cookies.length});
+      const cookies=normalizeArchiveCookies(await body(req));sessaoAtual(req);await archiveWrite(value.user.id,cookies);return json(res,200,{ok:true,authenticated:true,savedAt:new Date().toISOString(),cookies:cookies.length});
     }
     if(req.method==='DELETE'){await fsp.rm(archiveFile(value.user.id),{force:true});return json(res,200,{ok:true,authenticated:false});}
   }
@@ -402,8 +521,8 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==='POST'&&url.pathname==='/archive/login'){
     if(limited(req,'archive-login',8,15*60*1000))return json(res,429,{error:'Muitas tentativas de login no Archive. Espere alguns minutos.'});
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão Lume inválida.'});
-    const input=await body(req);const email=String(input.email||'').trim(),password=String(input.password||'');
-    if(!/^\S+@\S+\.\S+$/.test(email)||!password)return json(res,400,{error:'Informe o e-mail e a senha do Internet Archive.'});
+    const input=await body(req,BODY_PEQUENO);const email=String(input.email||'').trim(),password=String(input.password||'');
+    if(!emailOk(email)||!password||password.length>SENHA_MAX)return json(res,400,{error:'Informe o e-mail e a senha do Internet Archive.'});
     try{const result=await archiveLogin(email,password);await archiveWrite(value.user.id,result.cookies);return json(res,200,{ok:true,authenticated:true,screenname:result.screenname||'',savedAt:new Date().toISOString()});}
     catch(error){return json(res,error.status||502,{error:error.message||'Não foi possível autenticar no Internet Archive.'});}
   }
@@ -413,11 +532,13 @@ const server=http.createServer(async(req,res)=>{try{
 
   // ----- aparelhos
   if(req.method==='GET'&&(url.pathname==='/vincular'||url.pathname==='/link'))return text(res,200,linkPage(url.searchParams.get('c')),'text/html; charset=utf-8');
-  if(req.method==='POST'&&url.pathname==='/device/start'){if(limited(req,'pair',20))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});sweepPairings();const input=await body(req).catch(()=>({}));const name=String(input.name||'PS4').slice(0,40);let code;do code=newCode();while([...pairings.values()].some(p=>p.code===code));const pollId=crypto.randomBytes(24).toString('base64url');pairings.set(pollId,{code,name,expires:Date.now()+10*60*1000});const link=publicUrl()+'/vincular?c='+code;return json(res,200,{code,pollId,expiresIn:600,url:publicUrl()+'/vincular',link})}
+  if(req.method==='POST'&&url.pathname==='/device/start'){if(limited(req,'pair',20))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});sweepPairings();const input=await body(req,BODY_PEQUENO).catch(()=>({}));const name=clip(input.name,40)||'PS4';let code;do code=newCode();while([...pairings.values()].some(p=>p.code===code));const pollId=crypto.randomBytes(24).toString('base64url');pairings.set(pollId,{code,name,at:Date.now(),expires:Date.now()+10*60*1000});const link=publicUrl()+'/vincular?c='+code;return json(res,200,{code,pollId,expiresIn:600,url:publicUrl()+'/vincular',link})}
   if(req.method==='GET'&&url.pathname==='/device/poll'){const p=pairings.get(String(url.searchParams.get('id')||''));if(!p||p.expires<Date.now())return json(res,410,{error:'Código expirado.'});if(!p.token)return json(res,202,{status:'pending'});pairings.delete(String(url.searchParams.get('id')));return json(res,200,{status:'ok',token:p.token,email:p.email})}
-  if(req.method==='POST'&&url.pathname==='/device/approve'){if(limited(req,'approve',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});const code=cleanCode((await body(req)).code);const p=[...pairings.values()].find(x=>x.code===code&&x.expires>Date.now()&&!x.token);if(!p)return json(res,404,{error:'Código não encontrado ou expirado. Gere outro no aparelho.'});const dev={id:crypto.randomUUID(),name:p.name,createdAt:new Date().toISOString()};value.user.devices=[...(value.user.devices||[]),dev];writeDb(db);p.token=token(value.user.id,{dev:dev.id},365);p.email=value.user.email;return json(res,200,{ok:true,device:dev.name})}
+  // Só mostra qual aparelho pediu o código (a página /vincular pergunta antes de conectar). Os apps publicados aprovam direto, como sempre.
+  if(req.method==='POST'&&url.pathname==='/device/info'){if(limited(req,'device-info',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});if(!auth(req,db))return json(res,401,{error:'Sessão inválida.'});const p=pendente((await body(req,BODY_PEQUENO)).code);if(!p)return json(res,404,{error:'Código não encontrado ou expirado. Gere outro no aparelho.'});return json(res,200,{device:p.name,minutos:Math.floor((Date.now()-p.at)/60000)})}
+  if(req.method==='POST'&&url.pathname==='/device/approve'){if(limited(req,'approve',30))return json(res,429,{error:'Muitas tentativas. Espere alguns minutos.'});if(!auth(req,db))return json(res,401,{error:'Sessão inválida.'});const p=pendente((await body(req,BODY_PEQUENO)).code),{db:fresh,user}=sessaoAtual(req);if(!p)return json(res,404,{error:'Código não encontrado ou expirado. Gere outro no aparelho.'});const dev={id:crypto.randomUUID(),name:p.name,createdAt:new Date().toISOString()};user.devices=[...(user.devices||[]),dev];writeDb(fresh);p.token=token(user,{dev:dev.id},365);p.email=user.email;return json(res,200,{ok:true,device:dev.name})}
   if(req.method==='GET'&&url.pathname==='/devices'){const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});return json(res,200,{devices:(value.user.devices||[]).map(({id,name,createdAt,lastSeen})=>({id,name,createdAt,lastSeen}))})}
-  if(req.method==='POST'&&url.pathname==='/devices/revoke'){const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});const id=String((await body(req)).id||value.dev||'');value.user.devices=(value.user.devices||[]).filter(d=>d.id!==id);writeDb(db);return json(res,200,{ok:true})}
+  if(req.method==='POST'&&url.pathname==='/devices/revoke'){if(!auth(req,db))return json(res,401,{error:'Sessão inválida.'});const input=await body(req,BODY_PEQUENO),{db:fresh,value,user}=sessaoAtual(req),id=String(input.id||value.dev||'');user.devices=(user.devices||[]).filter(d=>d.id!==id);writeDb(fresh);return json(res,200,{ok:true})}
 
   // ----- perfil, comunidade e mensagens
   if(url.pathname==='/profile'){
@@ -427,7 +548,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(req.method==='PUT'){
       if(limited(req,'profile',60))return json(res,429,{error:'Muitas alterações seguidas. Espere um pouco.'});
       const input=await body(req);
-      const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);if(!u)return json(res,401,{error:'Sessão inválida.'});
+      const {db:fresh,user:u}=sessaoAtual(req);
       u.profile=cleanProfile(input,u.profile||{});writeDb(fresh);
       return json(res,200,{ok:true,profile:{...u.profile,listed:u.profile.listed!==false}});
     }
@@ -447,7 +568,7 @@ const server=http.createServer(async(req,res)=>{try{
     {const g=communityGuard(value.user,false);if(g)return json(res,g.status,g)}
     touchActive(value.user.id);
     const me=value.user,convs=Object.entries(me.conversations||{});
-    const out=convs.map(([id,c])=>{const other=db.users.find(u=>u.id===id);return other?{user:publicProfile(other),lastAt:c.lastAt,lastText:c.lastText,mine:c.lastFrom===me.id,unread:c.unread||0,blocked:(me.blocked||[]).includes(id)}:null})
+    const out=(await Promise.all(convs.map(async([id,c])=>{const other=db.users.find(u=>u.id===id);return other?{user:oculto(other)&&c.lastFrom!==id?perfilPara(other,await readConv(me.id,id).catch(()=>({messages:[]}))):publicProfile(other),lastAt:c.lastAt,lastText:c.lastText,mine:c.lastFrom===me.id,unread:c.unread||0,blocked:(me.blocked||[]).includes(id)}:null})))
       .filter(Boolean).sort((a,b)=>String(b.lastAt).localeCompare(String(a.lastAt)));
     return json(res,200,{conversations:out,unread:out.reduce((t,c)=>t+c.unread,0)});
   }
@@ -458,19 +579,20 @@ const server=http.createServer(async(req,res)=>{try{
     const conv=await readConv(value.user.id,other.id);
     if(value.user.conversations?.[other.id]?.unread){const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);if(u?.conversations?.[other.id]){u.conversations[other.id].unread=0;writeDb(fresh)}}
     const after=String(url.searchParams.get('after')||'');
-    return json(res,200,{user:publicProfile(other),blocked:(value.user.blocked||[]).includes(other.id),blockedMe:(other.blocked||[]).includes(value.user.id),
+    return json(res,200,{user:perfilPara(other,conv),blocked:(value.user.blocked||[]).includes(other.id),blockedMe:(other.blocked||[]).includes(value.user.id),
       messages:conv.messages.filter(m=>!after||m.at>after).slice(-100).map(m=>({id:m.id,mine:m.from===value.user.id,text:m.text,at:m.at}))});
   }
   if(req.method==='POST'&&url.pathname==='/messages/send'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
     if(limited(req,'msg:'+value.user.id,40,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
     {const g=communityGuard(value.user,true);if(g)return json(res,g.status,g)}
-    const input=await body(req);let text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,1000);
+    const input=await body(req),{db:fresh,user:me}=sessaoAtual(req);let text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,1000);
     if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
-    {const c=checkText(value.user,text);if(c.error)return json(res,c.status,c);text=c.text}
-    const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id),other=fresh.users.find(u=>u.id===String(input.to||''));
+    {const g=communityGuard(me,true);if(g)return json(res,g.status,g)}
+    {const c=checkText(me,text);if(c.error)return json(res,c.status,c);text=c.text}
+    const other=fresh.users.find(u=>u.id===String(input.to||''));
     if(other?.banned)return json(res,403,{error:'Essa pessoa não está mais na Comunidade.'});
-    if(!me||!other||other.id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
+    if(!other||other.id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
     if((me.blocked||[]).includes(other.id))return json(res,403,{error:'Você bloqueou essa pessoa. Desbloqueie para conversar.'});
     if((other.blocked||[]).includes(me.id))return json(res,403,{error:'Essa pessoa não está recebendo mensagens suas.'});
     const msg={id:crypto.randomBytes(8).toString('hex'),from:me.id,text,at:new Date().toISOString()};
@@ -485,7 +607,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.method==='POST'&&url.pathname==='/block'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
     const input=await body(req);const id=String(input.id||'');
-    const fresh=readDb(),me=fresh.users.find(u=>u.id===value.user.id);if(!me||!fresh.users.some(u=>u.id===id)||id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
+    const {db:fresh,user:me}=sessaoAtual(req);if(!fresh.users.some(u=>u.id===id)||id===me.id)return json(res,404,{error:'Usuário não encontrado.'});
     const set=new Set(me.blocked||[]);if(input.blocked===false)set.delete(id);else set.add(id);me.blocked=[...set];writeDb(fresh);
     return json(res,200,{ok:true,blocked:set.has(id)});
   }
@@ -494,7 +616,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(url.pathname==='/community/rules'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
     if(req.method==='GET')return json(res,200,{version:RULES_VERSION,rules:RULES,accepted:rulesOk(value.user)});
-    if(req.method==='POST'){const fresh=readDb(),u=fresh.users.find(x=>x.id===value.user.id);u.rulesAccepted=RULES_VERSION;u.rulesAcceptedAt=new Date().toISOString();writeDb(fresh);return json(res,200,{ok:true,accepted:true})}
+    if(req.method==='POST'){const {db:fresh,user:u}=sessaoAtual(req);u.rulesAccepted=RULES_VERSION;u.rulesAcceptedAt=new Date().toISOString();writeDb(fresh);return json(res,200,{ok:true,accepted:true})}
   }
   // ----- denúncias (qualquer pessoa da Comunidade)
   if(req.method==='POST'&&url.pathname==='/reports'){
@@ -516,7 +638,7 @@ const server=http.createServer(async(req,res)=>{try{
       snapshot=[target.profile?.nickname,target.profile?.bio].filter(Boolean).join(' — ');
     }else return json(res,400,{error:'Tipo de denúncia inválido.'});
     if(!target||target.id===me.id)return json(res,400,{error:'Não dá para denunciar isso.'});
-    const fresh=readDb();fresh.reports=fresh.reports||[];
+    const {db:fresh}=sessaoAtual(req);fresh.reports=fresh.reports||[];
     if(fresh.reports.some(x=>x.status==='aberta'&&x.by===me.id&&x.target===target.id&&x.messageId===messageId&&x.kind===kind))return json(res,200,{ok:true,duplicate:true});
     fresh.reports.push({id:crypto.randomBytes(6).toString('hex'),kind,by:me.id,target:target.id,room,messageId,text:String(snapshot).slice(0,1000),reason,note:clip(input.note,300),at:new Date().toISOString(),status:'aberta'});
     if(fresh.reports.length>3000)fresh.reports=fresh.reports.slice(-3000);
@@ -540,7 +662,7 @@ const server=http.createServer(async(req,res)=>{try{
       return json(res,200,{users:list});
     }
     if(req.method==='POST'){
-      const input=await body(req);const fresh=readDb();
+      const input=await body(req);let {db:fresh}=sessaoAtual(req);
       const target=fresh.users.find(u=>u.id===String(input.user||''));
       const audit=(action,extra={})=>{fresh.modLog=fresh.modLog||[];fresh.modLog.push({at:new Date().toISOString(),by:value.user.id,action,user:target?.id||'',...extra});if(fresh.modLog.length>3000)fresh.modLog=fresh.modLog.slice(-3000)};
       if(url.pathname==='/mod/report'){const r=(fresh.reports||[]).find(x=>x.id===String(input.id||''));if(!r)return json(res,404,{error:'Denúncia não encontrada.'});r.status=input.status==='aberta'?'aberta':'resolvida';r.resolvedAt=new Date().toISOString();audit('denuncia-'+r.status,{report:r.id});writeDb(fresh);return json(res,200,{ok:true,status:r.status})}
@@ -548,7 +670,7 @@ const server=http.createServer(async(req,res)=>{try{
         const r=(fresh.reports||[]).find(x=>x.id===String(input.report||''));if(!r||!r.messageId)return json(res,404,{error:'Denúncia sem mensagem.'});
         if(r.kind==='sala'){await withLock('room:'+r.room,async()=>{const data=await readRoom(r.room);data.messages=data.messages.filter(m=>m.id!==r.messageId);await writeRoom(r.room,data)})}
         else{await withLock('conv:'+pairKey(r.by,r.target),async()=>{const conv=await readConv(r.by,r.target);conv.messages=conv.messages.filter(m=>m.id!==r.messageId);await writeConv(r.by,r.target,conv)})}
-        r.messageDeleted=true;audit('apagar-mensagem',{report:r.id});writeDb(fresh);return json(res,200,{ok:true});
+        fresh=readDb();const atual=(fresh.reports||[]).find(x=>x.id===r.id);if(atual)atual.messageDeleted=true;audit('apagar-mensagem',{report:r.id});writeDb(fresh);return json(res,200,{ok:true});
       }
       if(!target)return json(res,404,{error:'Usuário não encontrado.'});
       if(isAdmin(target)&&target.id!==value.user.id&&url.pathname!=='/mod/unlist')return json(res,400,{error:'Não dá para moderar outra conta de moderação.'});
@@ -562,10 +684,12 @@ const server=http.createServer(async(req,res)=>{try{
   // ----- salas de bate-papo
   if(url.pathname==='/rooms'||url.pathname.startsWith('/rooms/')){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
-    const me=value.user;touchActive(me.id);
+    let me=value.user;touchActive(me.id);
+    // depois de receber o corpo: a sessão e as regras valem com o banco de agora
+    const conferir=write=>{const s=sessaoAtual(req);me=s.user;const g=communityGuard(me,write);if(g)throw Object.assign(falha(g.status,g.error),{extra:g});return s.db};
     {const g=communityGuard(me,req.method==='POST'&&url.pathname!=='/rooms/delete-message'&&url.pathname!=='/rooms/delete');if(g)return json(res,g.status,g)}
     if(req.method==='GET'&&url.pathname==='/rooms'){
-      const rooms=await Promise.all(allRooms(db).map(async r=>{const data=await readRoom(r.id);const last=data.messages.at(-1);
+      const rooms=await Promise.all(allRooms(db).map(async r=>{const data=await readRoom(r.id).catch(()=>({messages:[]}));const last=data.messages.at(-1);
         return {id:r.id,name:r.name,topic:r.topic||'',official:r.official,mine:r.createdBy===me.id,here:hereList(r.id).length,lastAt:last?.at||null,count:data.messages.length}}));
       return json(res,200,{rooms,reactions:REACTIONS});
     }
@@ -575,7 +699,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(name.length<3)return json(res,400,{error:'O nome da sala precisa ter pelo menos 3 letras.'});
       if(hasBad(name))return json(res,400,{error:'Esse nome de sala não é permitido.'});
       if(!isAdmin(me)&&LINK_RE.test(name+' '+topic))return json(res,400,{error:'Nome e tema da sala não podem ter links.'});
-      const fresh=readDb();fresh.rooms=fresh.rooms||[];
+      const fresh=conferir(true);fresh.rooms=fresh.rooms||[];
       if(allRooms(fresh).some(r=>r.name.toLowerCase()===name.toLowerCase()))return json(res,409,{error:'Já existe uma sala com esse nome.'});
       if(fresh.rooms.filter(r=>r.createdBy===me.id).length>=3)return json(res,400,{error:'Cada pessoa pode criar até 3 salas.'});
       if(fresh.rooms.length>=200)return json(res,400,{error:'O limite de salas foi atingido.'});
@@ -594,12 +718,13 @@ const server=http.createServer(async(req,res)=>{try{
     }
     if(req.method==='POST'&&url.pathname==='/rooms/send'){
       if(limited(req,'room-msg:'+me.id,20,60*1000))return json(res,429,{error:'Muitas mensagens seguidas. Espere um pouco.'});
-      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      const input=await body(req);const room=findRoom(conferir(true),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
       let text=String(input.text||'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim().slice(0,500);
       if(!text)return json(res,400,{error:'Escreva uma mensagem.'});
       {const c=checkText(me,text);if(c.error)return json(res,c.status,c);text=c.text}
       const msg={id:crypto.randomBytes(8).toString('hex'),from:me.id,text,at:new Date().toISOString(),reactions:{}};
       return await withLock('room:'+room.id,async()=>{
+        if(!findRoom(readDb(),room.id))return json(res,404,{error:'Sala não encontrada.'});       // apagada enquanto esperava a vez
         const data=await readRoom(room.id);data.messages.push(msg);if(data.messages.length>500)data.messages=data.messages.slice(-500);
         await writeRoom(room.id,data);markHere(room.id,me.id);
         return json(res,200,{ok:true,message:roomMessageOut(readDb(),me,msg)});
@@ -607,7 +732,7 @@ const server=http.createServer(async(req,res)=>{try{
     }
     if(req.method==='POST'&&url.pathname==='/rooms/react'){
       if(limited(req,'room-react:'+me.id,60,60*1000))return json(res,429,{error:'Muitas reações seguidas. Espere um pouco.'});
-      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      const input=await body(req);const room=findRoom(conferir(true),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
       const emoji=String(input.emoji||'');if(!REACTIONS.includes(emoji))return json(res,400,{error:'Reação inválida.'});
       return await withLock('room:'+room.id,async()=>{
         const data=await readRoom(room.id);const m=data.messages.find(x=>x.id===String(input.id||''));if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
@@ -618,7 +743,7 @@ const server=http.createServer(async(req,res)=>{try{
       });
     }
     if(req.method==='POST'&&url.pathname==='/rooms/delete-message'){
-      const input=await body(req);const room=findRoom(readDb(),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
+      const input=await body(req);const room=findRoom(conferir(false),input.room);if(!room)return json(res,404,{error:'Sala não encontrada.'});
       return await withLock('room:'+room.id,async()=>{
         const data=await readRoom(room.id);const m=data.messages.find(x=>x.id===String(input.id||''));
         if(!m)return json(res,404,{error:'Mensagem não encontrada.'});
@@ -627,10 +752,10 @@ const server=http.createServer(async(req,res)=>{try{
       });
     }
     if(req.method==='POST'&&url.pathname==='/rooms/delete'){
-      const input=await body(req);const fresh=readDb();const room=(fresh.rooms||[]).find(r=>r.id===String(input.room||''));
+      const input=await body(req);const fresh=conferir(false);const room=(fresh.rooms||[]).find(r=>r.id===String(input.room||''));
       if(!room)return json(res,404,{error:'Sala não encontrada (as salas oficiais não podem ser apagadas).'});
       if(room.createdBy!==me.id&&!isAdmin(me))return json(res,403,{error:'Só quem criou a sala pode apagar.'});
-      fresh.rooms=fresh.rooms.filter(r=>r!==room);writeDb(fresh);await fsp.rm(roomFile(room.id),{force:true});roomHere.delete(room.id);
+      fresh.rooms=fresh.rooms.filter(r=>r!==room);writeDb(fresh);await withLock('room:'+room.id,()=>fsp.rm(roomFile(room.id),{force:true}));roomHere.delete(room.id);
       return json(res,200,{ok:true});
     }
   }
@@ -638,7 +763,7 @@ const server=http.createServer(async(req,res)=>{try{
   // ----- saves
   if(url.pathname==='/saves'||url.pathname==='/saves/file'){
     const value=auth(req,db);if(!value)return json(res,401,{error:'Sessão inválida.'});
-    if(value.touched)writeDb(db); // lastSeen do aparelho (no máximo 1 vez por hora)
+    if(value.touched)sessaoVista(req); // lastSeen do aparelho (no máximo 1 vez por hora)
     const uid=value.user.id;
     if(req.method==='GET'&&url.pathname==='/saves'){const index=await readIndex(uid);const files=Object.entries(index.files).map(([p,f])=>({path:p,size:f.size,mtime:f.mtime,sha256:f.sha256,updatedAt:f.updatedAt,device:f.device||''}));
       if(url.searchParams.get('format')==='tsv')return text(res,200,files.map(f=>[f.path,f.size,f.mtime,f.sha256].join('\t')).join('\n')+(files.length?'\n':''));
@@ -646,18 +771,23 @@ const server=http.createServer(async(req,res)=>{try{
     const p=url.searchParams.get('p')||'';if(!savePathOk(p))return json(res,400,{error:'Caminho de save inválido.'});
     const name=blobName(p),blob=path.join(userDir(uid),'blobs',name+'.bin');
     if(req.method==='GET'){const index=await readIndex(uid),f=index.files[p];if(!f)return json(res,404,{error:'Save não encontrado.'});const data=await fsp.readFile(blob);res.writeHead(200,{'content-type':'application/octet-stream','content-length':data.length,'x-lume-mtime':String(f.mtime),'x-lume-sha256':f.sha256,...CORS});return res.end(data)}
-    if(req.method==='PUT'){const data=await rawBody(req,maxFileBytes);const sha=crypto.createHash('sha256').update(data).digest('hex');const mtime=Math.floor(Number(url.searchParams.get('mtime'))||Date.now()/1000);const base=String(req.headers['x-lume-base']||'');const force=url.searchParams.get('force')==='1';
+    if(req.method==='PUT'){const data=await rawBody(req,maxFileBytes);sessaoAtual(req);const sha=crypto.createHash('sha256').update(data).digest('hex');const mtime=Math.floor(Number(url.searchParams.get('mtime'))||Date.now()/1000);const base=String(req.headers['x-lume-base']||'');const force=url.searchParams.get('force')==='1';
       return await withLock(uid,async()=>{const index=await readIndex(uid),cur=index.files[p];
         if(cur&&cur.sha256===sha){cur.mtime=Math.max(cur.mtime,mtime);await writeIndex(uid,index);return json(res,200,{ok:true,sha256:sha,unchanged:true})}
         if(!force&&base&&(cur?cur.sha256:'none')!==base)return json(res,409,{error:'O save mudou na nuvem desde a última sincronização.',current:cur?{size:cur.size,mtime:cur.mtime,sha256:cur.sha256}:null});
-        if(used(index)-(cur?cur.size:0)+data.length>quotaBytes)return json(res,413,{error:'Espaço da nuvem cheio para esta conta.'});
+        if(used(index)-(cur?cur.size:0)+data.length>quotaBytes||(!cur&&Object.keys(index.files).length>=maxSaves))return json(res,413,{error:'Espaço da nuvem cheio para esta conta.'});
         await fsp.mkdir(path.dirname(blob),{recursive:true});if(cur)await keepOldVersion(uid,name);
         const tmp=blob+'.tmp';await fsp.writeFile(tmp,data);await fsp.rename(tmp,blob);
         index.files[p]={size:data.length,mtime,sha256:sha,updatedAt:new Date().toISOString(),device:value.dev?((value.user.devices||[]).find(d=>d.id===value.dev)||{}).name||'':'desktop'};
-        await writeIndex(uid,index);return json(res,200,{ok:true,sha256:sha})})}
-    if(req.method==='DELETE')return await withLock(uid,async()=>{const index=await readIndex(uid);if(!index.files[p])return json(res,404,{error:'Save não encontrado.'});await keepOldVersion(uid,name);delete index.files[p];await writeIndex(uid,index);return json(res,200,{ok:true})});
+        await writeIndex(uid,index);await pruneOld(uid,index);return json(res,200,{ok:true,sha256:sha})})}
+    if(req.method==='DELETE')return await withLock(uid,async()=>{const index=await readIndex(uid);if(!index.files[p])return json(res,404,{error:'Save não encontrado.'});await keepOldVersion(uid,name);delete index.files[p];await writeIndex(uid,index);await pruneOld(uid,index);return json(res,200,{ok:true})});
   }
   return json(res,404,{error:'Rota não encontrada.'});
-}catch(error){return json(res,error.status||400,{error:error.message||'Erro interno.'})}});
+}catch(error){
+  // Só os erros escritos aqui (com status) vão para a pessoa; o resto pode trazer caminho de arquivo ou dado de alguém.
+  if(!error.status)console.error('[erro]',req.method,String(req.url).split('?')[0].slice(0,120),error.code||error.name,String(error.stack||'').split('\n').find(l=>/^\s+at /.test(l))?.trim()||'');
+  if(res.headersSent)return res.destroy();
+  return json(res,error.status||500,error.extra||{error:error.status?error.message:'Erro interno.'});
+}});
 server.listen(Number(process.env.PORT)||8080,()=>console.log('Lume Games API pronta'));
 

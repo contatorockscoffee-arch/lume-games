@@ -28,6 +28,9 @@ jobs:
       - name: Testes do Linux (configuração, loja, monitor; dados inventados)
         run: LUME_TESTE_GL=1 sh linux/tests/test-linux-config.sh   # LUME_TESTE_GL: o teste da placa de vídeo é obrigatório aqui
 
+      - name: HTTPS confere o certificado e não vaza senha, token nem cookie (certificados inventados, só local)
+        run: sh ps4/tests/test_tls.sh
+
       - name: Interface do Bartop em 16:9 e 4:3 - telas, letras, navegação e tempo dos quadros (dados inventados)
         run: LUME_SO="bartop-16x9:1920:-DLUME_LINUX bartop-4x3:1440:-DLUME_LINUX" sh ps4/tests/test_interface.sh
 

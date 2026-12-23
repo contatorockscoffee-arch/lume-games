@@ -2,6 +2,10 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <!-- Só roda arquivo .js do próprio app (nada de script escrito na página, on...="" ou eval). Estilo inline é usado pelas telas.
+       Capas e logos vêm de https/http; a TV passa pelo lume-tv: e toca por blob: (hls.js/mpegts.js);
+       lume-retro: traz as capas das ROMs e os sons do menu (retro.js). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: https: http: lume-capa: lume-retro:; media-src 'self' data: blob: lume-tv:; connect-src 'self' data: blob: https: lume-tv: lume-retro:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Jogos, emuladores e aparelhos num lugar só.">
   <title>Lume</title>

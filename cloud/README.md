@@ -15,14 +15,21 @@ Variáveis de ambiente:
 
 | Variável | Para que serve |
 |---|---|
-| `LUME_SESSION_SECRET` | Obrigatória. |
+| `LUME_SESSION_SECRET` | Obrigatória: longa e aleatória. Sem ela, ou com a do exemplo, o servidor não liga. Trocar desconecta todo mundo. |
+| `LUME_PROXY` | Quem está na frente do servidor e informa o IP do visitante: `railway` (X-Real-IP), `cloudflare` (túnel, CF-Connecting-IP), `caddy` (último X-Forwarded-For) ou `nenhum`. Padrão: `railway` no Railway, `nenhum` fora dele (aí, atrás de um proxy, os limites por IP são divididos por todo mundo). |
 | `LUME_DB` | Caminho do JSON de contas. |
-| `LUME_SAVE_QUOTA_MB` | Cota por conta. Padrão: 256. |
+| `LUME_SAVE_QUOTA_MB` | Cota por conta. Padrão: 256. Versões anteriores e apagadas ocupam o que sobra dela (no mínimo 1/4); passou, saem as mais velhas. |
 | `LUME_SAVE_MAX_FILE_MB` | Tamanho máximo de um arquivo. Padrão: 48. |
 | `LUME_PUBLIC_URL` | Opcional. Padrão: `https://$RAILWAY_PUBLIC_DOMAIN`. |
 | `LUME_DONATION_URL` | Link de doação. |
 | `LUME_ARCHIVE_SESSION_KEY` | Chave secreta obrigatória para habilitar o relay autenticado do Archive. Gere uma chave aleatória forte e configure-a como segredo no Railway. |
 | `LUME_ARCHIVE_DIR` | Pasta do volume para as sessões criptografadas. Padrão: ao lado do `LUME_DB`. |
+
+Cópias de segurança: ao lado do banco ficam `<banco>.copia-<ms>` (no máximo uma por hora; as 5 últimas e a última de cada um de 7 dias). Se o banco
+ficar ilegível, ou sumir havendo cópias, o servidor responde 503 e não grava nada. Para voltar: pare o servidor e copie uma delas por cima do banco.
+
+Limites de login: 30 pedidos em 10 minutos por IP; por e-mail, 10 erros por IP, ou 3 quando a conta já levou 30 erros somando todos os IPs. A conta
+nunca é trancada: quem erra a senha dos outros só gasta as tentativas do próprio IP.
 
 O armazenamento em JSON serve para poucos usuários. Para crescer, troque por PostgreSQL ou outro banco gerenciado.
 
@@ -33,6 +40,7 @@ O armazenamento em JSON serve para poucos usuários. Para crescer, troque por Po
 | `POST /auth/register` `{email, password}` | Cria a conta. Devolve `201 {token, user}`. O token de sessão vale 30 dias. |
 | `POST /auth/login` `{email, password}` | Devolve `200 {token, user}`. |
 | `GET /me` | Devolve `{user, device}`. |
+| `POST /auth/sair-de-todos` | Derruba todas as sessões e desconecta todos os aparelhos da conta. Devolve `{token}` novo para quem pediu. Sessão de aparelho não pode (403). |
 
 Todas as rotas protegidas usam `Authorization: Bearer <token>`.
 
@@ -55,7 +63,7 @@ Sem `LUME_ARCHIVE_SESSION_KEY`, as rotas retornam que o recurso está desabilita
    - `code` tem 6 caracteres (sem 0/O/1/I).
    - `link` já leva o código; o PS4 mostra esse link como QR code.
 2. A pessoa confirma o código de duas formas:
-   - na página `GET /vincular?c=CODE` (celular ou PC: entra ou cria conta e confirma);
+   - na página `GET /vincular?c=CODE` (celular ou PC: entra ou cria conta, vê o nome do aparelho por `POST /device/info {code}` e confirma);
    - ou em qualquer app já logado, com `POST /device/approve {code}` (Bearer da conta). O código pode vir com hífen ou espaço.
 3. O aparelho consulta `GET /device/poll?id=<pollId>` a cada 3 s. As respostas são:
    - `202`: ainda pendente;
@@ -149,7 +157,7 @@ Arquivos `.bak` e `.tmp` não sobem.
 ## Teste local
 
 ```
-node cloud/server.js
+LUME_SESSION_SECRET=um-segredo-so-para-teste-local node cloud/server.js
 ```
 
 Os dados ficam em `cloud/data.json` e `cloud/saves`. O teste ponta a ponta usado no desenvolvimento cobre:

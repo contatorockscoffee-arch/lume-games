@@ -117,7 +117,11 @@ export function criarCatalogo({ pasta }) {
   async function ler() {
     if (cache) return cache;
     let dados;
-    try { dados = JSON.parse(await fsp.readFile(atualArq, 'utf8')); } catch { dados = { versao: 0, atualizado: null, itens: [] }; }
+    try { dados = JSON.parse(await fsp.readFile(atualArq, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') throw erro(503, 'O catálogo não pôde ser lido agora. Nada foi apagado.'); dados = { versao: 0, atualizado: null, itens: [] }; }
+    return cache || montar(dados);                            // publicaram enquanto o arquivo era lido: vale o novo
+  }
+  function montar(dados) {
     dados.itens = dados.itens.map(corrigirPs4);   // o que foi publicado antes desta regra
     // Público: sem o id da conta que publicou.
     const corpo = Buffer.from(JSON.stringify({ versao: dados.versao, atualizado: dados.atualizado, itens: dados.itens }));
@@ -142,7 +146,7 @@ export function criarCatalogo({ pasta }) {
       if (atual.versao > 0) await gravar(path.join(antDir, atual.versao + '.json'), atual);
       const novo = { versao: atual.versao + 1, atualizado: new Date().toISOString(), por: String(por || ''), itens: limpos };
       await gravar(atualArq, novo);
-      cache = null;
+      montar(novo);
       const velhas = (await historico()).slice(MANTER);
       for (const v of velhas) await fsp.rm(path.join(antDir, v.versao + '.json'), { force: true });
       return { versao: novo.versao, total: limpos.length };
@@ -222,6 +226,7 @@ export function feedPs4(dados, nome, base = '') {
   return { versao: (dados && dados.versao) || 0, DATA: montarListas((dados && dados.itens) || [], base).listas[nome] || {} };
 }
 
+const lerEntrada = corpo => { let d; try { d = JSON.parse(corpo.toString('utf8') || '{}'); } catch {} if (!d || typeof d !== 'object') throw erro(400, 'Envio em formato inválido.'); return d; };
 // Rotas: devolve true se tratou o pedido. auth/isAdmin/json/rawBody vêm do server.js.
 export async function rotasCatalogo({ req, res, url, catalogo, auth, isAdmin, json, rawBody, cors, base = '' }) {
   // PS4: /catalog/ps4/estado.json ({"versao":N}) e /catalog/ps4/<lista>.json
@@ -258,13 +263,13 @@ export async function rotasCatalogo({ req, res, url, catalogo, auth, isAdmin, js
       try { corpo = zlib.gunzipSync(corpo, { maxOutputLength: 1024 * 1024 * 1024 }); }
       catch { json(res, 400, { error: 'Catálogo comprimido inválido.' }); return true; }
     }
-    const entrada = JSON.parse(corpo.toString('utf8') || '{}');
+    const entrada = lerEntrada(corpo);
     try { json(res, 200, await catalogo.publicar({ base: entrada.base, itens: entrada.itens, por })); }
-    catch (e) { json(res, e.status || 400, { error: e.message, versao: e.versao }); }
+    catch (e) { if (!e.status) throw e; json(res, e.status, { error: e.message, versao: e.versao }); }
     return true;
   }
   if (req.method === 'POST' && url.pathname === '/admin/catalog/desfazer') {
-    const entrada = JSON.parse((await rawBody(req, 4096)).toString('utf8') || '{}');
+    const entrada = lerEntrada(await rawBody(req, 4096));
     json(res, 200, await catalogo.desfazer({ versao: entrada.versao, por })); return true;
   }
   if (req.method === 'PUT' && url.pathname === '/admin/catalog/capa') {
