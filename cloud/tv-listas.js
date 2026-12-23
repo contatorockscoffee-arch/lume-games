@@ -12,18 +12,18 @@ export const LIMITES_TV = { listas: 20, url: 4096, nome: 60 };
 const ehHttp = u => /^https?:\/\/[^\s]+$/i.test(u);
 const publica = l => ({ id: l.id, nome: l.nome, url: l.url, criada: l.criada });
 
-export async function rotasTv({ req, res, url, db, auth, writeDb, json, text, body, limite }) {
+export async function rotasTv({ req, res, url, auth, atual, writeDb, json, text, body, limite }) {
   if (req.method === 'GET' && (url.pathname === '/tv' || url.pathname === '/tv/')) { text(res, 200, paginaTv(), 'text/html; charset=utf-8'); return true; }
   if (url.pathname !== '/tv/listas' && url.pathname !== '/tv/listas/remover') return false;
   const sessao = auth(req);
   if (!sessao) { json(res, 401, { error: 'Sessão inválida.' }); return true; }
-  const user = sessao.user;
-  const listas = Array.isArray(user.tvListas) ? user.tvListas : (user.tvListas = []);
-  if (req.method === 'GET' && url.pathname === '/tv/listas') { json(res, 200, { listas: listas.map(publica) }); return true; }
+  if (req.method === 'GET' && url.pathname === '/tv/listas') { json(res, 200, { listas: (Array.isArray(sessao.user.tvListas) ? sessao.user.tvListas : []).map(publica) }); return true; }
   if (req.method !== 'POST') { json(res, 405, { error: 'Use POST.' }); return true; }
   if (limite('tv')) { json(res, 429, { error: 'Muitas tentativas. Espere alguns minutos.' }); return true; }
   let input;
-  try { input = await body(req); } catch { json(res, 400, { error: 'Pedido inválido.' }); return true; }
+  try { input = await body(req); } catch (e) { json(res, e.status || 400, { error: 'Pedido inválido.' }); return true; }
+  const { db, user } = atual();                              // o banco de agora: pode ter mudado enquanto o corpo chegava
+  const listas = Array.isArray(user.tvListas) ? user.tvListas : (user.tvListas = []);
   if (url.pathname === '/tv/listas/remover') {
     const antes = listas.length;
     user.tvListas = listas.filter(l => l.id !== String(input.id || ''));
