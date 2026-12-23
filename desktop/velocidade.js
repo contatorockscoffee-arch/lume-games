@@ -11,15 +11,21 @@
 //    a espera até a próxima reconexão dobra (1 → 2 → 4 … até 15 min); ajudou, volta a 1 min;
 //  - conexão em que o servidor ignorou o Range (200) não reconecta por lentidão:
 //    cada reconexão baixaria de novo o trecho já salvo.
+// 3.4.2: o Archive começa num pico (ex.: 120 MB/s) e cada conexão nova volta bem abaixo dele (ex.: 20 MB/s)
+// e vai caindo. Antes isso contava como "não ajudou" (abaixo da metade do pico) e a espera subia até 15 min,
+// com o download parado a 300 KB/s. Agora a conexão nova que ficou 4x mais rápida que a lenta AJUDOU: a espera
+// volta a 1 min e a marca passa a ser a velocidade dessa conexão (o pico antigo não volta).
 const JANELA_MS=10000,MIN_JANELA_MS=5000;
 function createSlowWatch({ratio=0.30,lowForMs=30000,warmupMs=20000,minBest=1024*1024,
   cooldownMs=60000,maxCooldownMs=15*60000,evalMs=60000}={}){
-  let best=0,cooldown=cooldownMs,lastReconnect=-Infinity,pendingEval=false;
+  let best=0,cooldown=cooldownMs,lastReconnect=-Infinity,pendingEval=false,lowSpeed=0;
   let connStart=0,connBest=0,lowSince=0,samples=[],enabled=true,evaluated=true;
   function evaluate(){
     if(evaluated)return;evaluated=true;
     if(!pendingEval)return;pendingEval=false;
-    cooldown=connBest>=best*0.5?cooldownMs:Math.min(maxCooldownMs,cooldown*2);
+    if(connBest>=best*0.5)cooldown=cooldownMs;
+    else if(lowSpeed>0&&connBest>=lowSpeed*4){cooldown=cooldownMs;best=connBest}   // ajudou, mas o pico antigo não volta: nova marca
+    else cooldown=Math.min(maxCooldownMs,cooldown*2);
   }
   return {
     // Início de cada conexão. canReconnect=false quando o servidor ignorou o Range.
@@ -43,7 +49,7 @@ function createSlowWatch({ratio=0.30,lowForMs=30000,warmupMs=20000,minBest=1024*
       if(!lowSince)lowSince=now;
       if(now-lowSince<lowForMs||now-lastReconnect<cooldown)return false;
       evaluate();
-      lastReconnect=now;pendingEval=true;lowSince=0;
+      lastReconnect=now;pendingEval=true;lowSince=0;lowSpeed=speed;
       return true;
     },
     get best(){return best},

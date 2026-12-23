@@ -8,6 +8,8 @@
 //  - reconectar não ajudou (conexão nova abaixo da metade da marca em 60 s): a espera até a
 //    próxima reconexão dobra (1 → 2 → 4 … até 15 min); ajudou, volta a 1 min;
 //  - conexão em que o servidor ignorou o Range (200) não reconecta por lentidão.
+// Desktop 3.4.2: conexão nova 4x mais rápida que a lenta também AJUDOU (espera volta a 1 min) e vira a nova
+// marca. Antes o Archive (pico de 120 MB/s, conexões novas a 20 MB/s) subia a espera até 15 min a 300 KB/s.
 // Funções puras em C para o teste rodar no PC: ps4/tests/test_velocidade.c.
 #ifndef LUME_VELOCIDADE_H
 #define LUME_VELOCIDADE_H
@@ -26,7 +28,7 @@
 
 typedef struct {
     int ready;                       // 0 = zerado (memset): lume_sw_start inicializa
-    double best, connBest;
+    double best, connBest, lowSpeed;
     long long cooldown, lastReconnect, connStart, lowSince;
     int pendingEval, evaluated, enabled;
     int n; long long t[LSW_MAXS]; long long b[LSW_MAXS];
@@ -38,6 +40,7 @@ static inline void lume_sw_evaluate(LumeSlowWatch* w) {
     if (!w->pendingEval) return;
     w->pendingEval = 0;
     if (w->connBest >= w->best * 0.5) w->cooldown = LSW_COOLDOWN_MS;
+    else if (w->lowSpeed > 0 && w->connBest >= w->lowSpeed * 4) { w->cooldown = LSW_COOLDOWN_MS; w->best = w->connBest; }   // ajudou: nova marca
     else { w->cooldown *= 2; if (w->cooldown > LSW_MAX_COOLDOWN_MS) w->cooldown = LSW_MAX_COOLDOWN_MS; }
 }
 // Início de cada conexão. canReconnect = 0 quando o servidor ignorou o Range (200).
@@ -64,7 +67,7 @@ static inline int lume_sw_sample(LumeSlowWatch* w, long long nowMs, long long by
     if (!w->lowSince) w->lowSince = nowMs;
     if (nowMs - w->lowSince < LSW_LOW_FOR_MS || nowMs - w->lastReconnect < w->cooldown) return 0;
     lume_sw_evaluate(w);
-    w->lastReconnect = nowMs; w->pendingEval = 1; w->lowSince = 0;
+    w->lastReconnect = nowMs; w->pendingEval = 1; w->lowSince = 0; w->lowSpeed = speed;
     return 1;
 }
 #endif

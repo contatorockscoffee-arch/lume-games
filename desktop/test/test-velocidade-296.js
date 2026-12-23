@@ -57,6 +57,15 @@ function simula({perfil,duracao,canReconnect=()=>true}){
   const {reconexoes}=simula({duracao:7200,perfil:(s)=>s<25?20:0.5});
   for(let i=1;i<reconexoes.length;i++)assert.ok(reconexoes[i]-reconexoes[i-1]>=50,'mínimo de 50 s entre reconexões');
 }
+// 9) 3.4.2, Archive: começa a 120 MB/s; cada conexão nova volta a 20 MB/s por 2 min e cai para 0,3 MB/s.
+//    Antes a espera subia até 15 min e o download passava a maior parte do tempo a 300 KB/s.
+{
+  const perfil=(s,con)=>con===0?(s<60?120:0.3):(s<120?20:0.3);
+  const {reconexoes,w}=simula({duracao:2*3600,perfil});
+  let lento=0,con=0,ini=0;for(let t=1;t<=2*3600;t++){if(reconexoes.includes(t)){con++;ini=t}if(perfil(t-ini,con)<1)lento++}
+  assert.ok(lento<2*3600*0.3,'no máximo 30% do tempo abaixo de 1 MB/s (foi '+Math.round(lento/72)+'%)');
+  assert.ok(w.cooldown<=2*60000,'a espera não sobe quando reconectar ajuda (está em '+w.cooldown/60000+' min)');
+}
 // 8) O downloader usa o vigia em todas as fontes (inclusive o Archive) e não cria um vigia novo a cada tentativa.
 {
   const src=require('fs').readFileSync(require('path').join(__dirname,'..','downloader.js'),'utf8');

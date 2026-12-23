@@ -24,6 +24,8 @@ static double curta(int s, int con) { (void)con; return s > 60 && s % 120 < 20 ?
 static double naoAjuda(int s, int con) { return con == 0 && s < 300 ? 15 : 0.8; }
 static double lento(int s, int con) { (void)s; (void)con; return 0.8; }
 static double cedo(int s, int con) { (void)con; return s < 25 ? 20 : 0.5; }
+// Archive: pico de 120 MB/s; cada conexão nova volta a 20 MB/s por 2 min e cai para 0,3 MB/s
+static double pico(int s, int con) { return con == 0 ? (s < 60 ? 120 : 0.3) : (s < 120 ? 20 : 0.3); }
 
 int main(void) {
     int r[64]; LumeSlowWatch w;
@@ -40,6 +42,12 @@ int main(void) {
     CONFERE(simula(queda, 1800, 0, r, 64, 0) == 0, "resposta 200 a um Range não reconecta por lentidão");
     n = simula(cedo, 7200, 1, r, 64, 0);
     for (int i = 1; i < n && i < 64; i++) CONFERE(r[i] - r[i - 1] >= 50, "mínimo de 50 s entre reconexões");
+    {   // reconectar que ajuda (0,3 → 20 MB/s) não faz a espera subir: pouco tempo lento
+        int rr[512]; LumeSlowWatch q; int m = simula(pico, 7200, 1, rr, 512, &q), lentos = 0, c = 0, ini = 0, k = 0;
+        for (int t = 1; t <= 7200; t++) { if (k < m && k < 512 && rr[k] == t) { c++; ini = t; k++; } if (pico(t - ini, c) < 1) lentos++; }
+        CONFERE(lentos < 7200 * 3 / 10, "Archive com pico: no máximo 30% do tempo abaixo de 1 MB/s");
+        CONFERE(q.cooldown <= 2 * 60000, "Archive com pico: a espera não sobe quando reconectar ajuda");
+    }
     LumeSlowWatch z; memset(&z, 0, sizeof z);
     CONFERE(lume_sw_sample(&z, 1000, 1 << 30) == 0, "vigia zerado (sem start) nunca reconecta");
     if (falhas) { printf("test_velocidade: %d falha(s)\n", falhas); return 1; }
