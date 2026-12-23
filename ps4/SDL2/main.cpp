@@ -165,7 +165,8 @@ static uint8_t* loadImageFile(const char* path, int* w, int* h) {
 static int netMemId = 0, sslCtxId = 0, httpCtxId = 0;
 static bool httpReady = false;
 
-static int acceptCert(int, unsigned int, void* const[], int, void*) { return 1; }
+// 2026-12-23: sem callback de SSL, o sceHttp confere o certificado com as autoridades do sistema (antes aceitava
+// qualquer um). O que ele não reconhece vai pela BearSSL do Lume, que confere com as autoridades de lume_cas.gen.h.
 
 static bool httpInitOnce();
 static bool httpInit() { // pode ser chamado por várias threads (capas, downloads, jogos na rede)
@@ -190,24 +191,26 @@ static bool httpInitOnce() {
     return true;
 }
 
+#ifndef LUME_LINUX
+static uint8_t* httpGetTls(const char* url, int* outLen, int maxLen, int* codigo);   // definida depois do cliente BearSSL
+#endif
 // Baixa uma URL inteira para a memória. Devolve o buffer (malloc) ou nullptr.
 static uint8_t* httpGet(const char* url, int* outLen, int maxLen, int* codigo = nullptr, int* retryAfter = nullptr) {
     *outLen = 0; if (codigo) *codigo = 0; if (retryAfter) *retryAfter = 0;
     int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0) { printf("[lume] template: 0x%08X\n", tpl); return nullptr; }
-    sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
 #ifdef LUME_LINUX
     sceHttpSetAutoRedirect(tpl, 1);   // capas e pacote de capas em endereço que encaminha para outro (no PS4 já é o padrão)
 #endif
     sceHttpSetConnectTimeOut(tpl, 15 * 1000 * 1000);
     sceHttpSetResolveTimeOut(tpl, 15 * 1000 * 1000);
     int conn = -1, req = -1; uint8_t* buf = nullptr; int len = 0, cap = 0; bool ok = false;
-    int32_t status = 0; int32_t lenType = 0; size_t contentLen = 0;
+    int32_t status = 0; int32_t lenType = 0; size_t contentLen = 0; bool semEnvio = false;
     conn = sceHttpCreateConnectionWithURL(tpl, url, true);
     if (conn < 0) { printf("[lume] conexao 0x%08X %s\n", conn, url); goto done; }
     req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_GET, url, 0);
     if (req < 0) { printf("[lume] request 0x%08X %s\n", req, url); goto done; }
-    if (sceHttpSendRequest(req, nullptr, 0) < 0) { printf("[lume] falha ao enviar %s\n", url); goto done; }
+    if (sceHttpSendRequest(req, nullptr, 0) < 0) { printf("[lume] falha ao enviar %s\n", url); semEnvio = true; goto done; }
     if (sceHttpGetStatusCode(req, &status) < 0 || status != 200) {
         printf("[lume] HTTP %d %s\n", (int)status, url);
         if (retryAfter) {
@@ -235,6 +238,12 @@ done:
     if (conn > 0) sceHttpDeleteConnection(conn);
     sceHttpDeleteTemplate(tpl);
     if (codigo) *codigo = (int)status;
+#ifndef LUME_LINUX
+    // o SSL do PS4 é antigo (autoridades novas, certificado ECDSA): tenta pela BearSSL, que também confere
+    if (semEnvio && !strncasecmp(url, "https://", 8)) { free(buf); return httpGetTls(url, outLen, maxLen, codigo); }
+#else
+    (void)semEnvio;
+#endif
     if (!ok || len == 0) { free(buf); return nullptr; }
     *outLen = len; return buf;
 }
@@ -422,7 +431,6 @@ static int downloadPkg(const char* startUrl, const char* path, Dl* d, char* why,
         hostOf(url, host, sizeof host);
         int tpl = sceHttpCreateTemplate(httpCtxId, "Mozilla/5.0 (PlayStation 4) LumeHomebrew/" VERSION, ORBIS_HTTP_VERSION_1_1, 1);
         if (tpl < 0) { snprintf(why, whyLen, "%s: erro ao preparar HTTP 0x%08X", host, tpl); return 3; }
-        sceHttpsSetSslCallback(tpl, acceptCert, nullptr);
         sceHttpSetConnectTimeOut(tpl, 20 * 1000 * 1000); sceHttpSetResolveTimeOut(tpl, 20 * 1000 * 1000);
         ((int (*)(int, int))sceHttpSetAutoRedirect)(tpl, 1); // segue redirecionamentos sozinho quando puder
         int conn = sceHttpCreateConnectionWithURL(tpl, url, true);
@@ -622,7 +630,8 @@ static void ps4Now(void*, uint32_t* days, uint32_t* secs) {
     if (sceKernelGettimeofday(&tv) == 0) t = (long long)tv.tv_sec;
     if (t < 1700000000) { time_t c = time(nullptr); if ((long long)c > t) t = (long long)c; }
     static bool logged = false;
-    if (t < 1700000000) { t = buildEpoch() + 86400; if (!logged) printf("[lume] relogio do console indisponivel; usando a data de compilacao\n"); }
+    // relógio zerado ou atrasado (pilha fraca): a data nunca é anterior à montagem do app, senão nenhum certificado vale
+    if (t < 1700000000 || t < buildEpoch() - 86400) { t = buildEpoch() + 86400; if (!logged) printf("[lume] relogio do aparelho atrasado; usando a data de compilacao\n"); }
     else if (!logged) printf("[lume] relogio do console: %lld\n", t);
     logged = true;
     *days = (uint32_t)(t / 86400 + 719528); *secs = (uint32_t)(t % 86400);
@@ -2402,6 +2411,20 @@ static char* fetchText(const char* url, int* outLen, char* why, int whyLen) {
     if (r < 200 || r >= 300 || m.tooBig || !m.n) { if (!why[0]) snprintf(why, whyLen, m.tooBig ? "lista grande demais" : "HTTP %d", r); free(m.b); return nullptr; }
     *outLen = m.n; return m.b;
 }
+#ifndef LUME_LINUX
+// Reserva do httpGet: mesma coisa pela BearSSL (certificado conferido).
+static uint8_t* httpGetTls(const char* url, int* outLen, int maxLen, int* codigo) {
+    MemBuf m; memset(&m, 0, sizeof m); m.max = maxLen;
+    LumeNet net; memset(&net, 0, sizeof net);
+    net.user = &m; net.connect = ps4Connect; net.read = ps4Read; net.write = ps4Write; net.close = ps4Close;
+    net.entropy = ps4Entropy; net.now = ps4Now; net.onData = memData;
+    char why[200] = ""; *outLen = 0;
+    int r = lume_https_get(url, &net, why, sizeof why);
+    if (codigo && r > 0) *codigo = r;
+    if (r != 200 || m.tooBig || !m.n) { if (why[0]) printf("[lume] %s\n", why); free(m.b); return nullptr; }
+    *outLen = m.n; return (uint8_t*)m.b;
+}
+#endif
 // 2.6.5: baixa UMA página (HTML/JSON) para o resolvedor de links, com pouca memória: lê no máximo `max` bytes e para
 // (o resto é jogado fora); se a resposta não começa como texto (<, { ou [), é o próprio arquivo: para na hora e avisa
 // por *notText. Devolve o texto (malloc, liberar) só com resposta 2xx; *status = código HTTP (0 = falha de rede).

@@ -19,30 +19,94 @@ static bool endsCI(const char* s, const char* suffix) {
 }
 static void hmemcpy(void* d, const void* s, size_t n) { unsigned char* a = (unsigned char*)d; const unsigned char* b = (const unsigned char*)s; while (n--) *a++ = *b++; }
 
-// ---------------------------------------------------------------- X.509 sem âncoras
-// Igual ao x509_noanchor das ferramentas da BearSSL (MIT): aceita a cadeia mesmo sem autoridade
-// conhecida, mas ainda decodifica a chave do servidor. Mesmo nível de verificação do exemplo
-// net_http do OpenOrbis (que também não verifica o certificado).
-struct NoAnchor { const br_x509_class* vtable; const br_x509_class** inner; bool allowNameMismatch; };
-static void na_start_chain(const br_x509_class** c, const char* name) { NoAnchor* x = (NoAnchor*)c; (*x->inner)->start_chain(x->inner, name); }
-static void na_start_cert(const br_x509_class** c, uint32_t len) { NoAnchor* x = (NoAnchor*)c; (*x->inner)->start_cert(x->inner, len); }
-static void na_append(const br_x509_class** c, const unsigned char* b, size_t len) { NoAnchor* x = (NoAnchor*)c; (*x->inner)->append(x->inner, b, len); }
-static void na_end_cert(const br_x509_class** c) { NoAnchor* x = (NoAnchor*)c; (*x->inner)->end_cert(x->inner); }
-static unsigned na_end_chain(const br_x509_class** c) {
-    NoAnchor* x = (NoAnchor*)c;
-    unsigned r = (*x->inner)->end_chain(x->inner);
-    // A lista rápida usa os CDNs oficiais da PlayStation. Alguns desses
-    // hosts são aliases válidos do CDN, mas a cadeia entregue pelo servidor
-    // não contém o alias literal no SAN. O cliente já opera sem âncoras
-    // (NoAnchor); para esses hosts específicos, não transformar o mismatch de
-    // nome em uma falha TLS 56. Assinatura, formato e demais erros continuam
-    // sendo verificados pelo BearSSL.
-    if (r == BR_ERR_X509_NOT_TRUSTED) return 0;
-    if (r == BR_ERR_X509_BAD_SERVER_NAME && x->allowNameMismatch) return 0;
+// ---------------------------------------------------------------- verificação do certificado
+// 2026-12-23: o servidor só é aceito se a cadeia chegar a uma autoridade raiz conhecida (lume_cas.gen.h), dentro da
+// validade e com o nome certo. Antes qualquer certificado passava (quem estivesse na rede lia a senha e o token).
+// O envelope em volta do x509_minimal da BearSSL só faz duas coisas:
+// - anyName: CDN oficial da PlayStation, cujo certificado não traz o nome gs2.*. A cadeia continua obrigatória
+//   (o x509_minimal recebe nome vazio; ignorar o erro de nome não serve, porque ele para antes de ver a cadeia).
+// - certificado repetido em seguida (servidor mal configurado, ex.: sendspace) é pulado: a BearSSL recusaria a cadeia.
+// - pin: certificado autoassinado do servidor da própria pessoa, confiado à mão pela impressão digital SHA-256.
+#ifndef LUME_CA_HEADER   // os testes usam uma autoridade inventada
+#define LUME_CA_HEADER "lume_cas.gen.h"
+#endif
+#include LUME_CA_HEADER
+
+struct Check { const br_x509_class* vtable; br_x509_minimal_context* inner; bool anyName; const char* pin; int certs; unsigned char* buf; size_t len, cap; unsigned char last[32]; char fp[65]; };
+static void ck_start_chain(const br_x509_class** c, const char* name) {
+    Check* x = (Check*)c; x->certs = 0; x->fp[0] = 0;
+    x->inner->vtable->start_chain(&x->inner->vtable, (x->anyName || x->pin) ? 0 : name);
+}
+// cada certificado é juntado inteiro antes de ir para o x509_minimal (sem memória = não vai, e a cadeia é recusada)
+static void ck_drop(Check* x) { if (x->buf) lume_free(x->buf); x->buf = 0; x->len = x->cap = 0; }
+static void ck_start_cert(const br_x509_class** c, uint32_t len) {
+    Check* x = (Check*)c; ck_drop(x);
+    if (len && len <= 65536) { x->buf = (unsigned char*)lume_alloc(len); if (x->buf) x->cap = len; }
+}
+static void ck_append(const br_x509_class** c, const unsigned char* b, size_t len) {
+    Check* x = (Check*)c; if (x->len + len <= x->cap) { hmemcpy(x->buf + x->len, b, len); x->len += len; }
+}
+static void ck_end_cert(const br_x509_class** c) {
+    Check* x = (Check*)c; if (!x->buf) return;
+    br_sha256_context sha; br_sha256_init(&sha); br_sha256_update(&sha, x->buf, x->len);
+    unsigned char h[32]; br_sha256_out(&sha, h);
+    bool repetido = x->certs > 0; for (int i = 0; i < 32; i++) if (h[i] != x->last[i]) repetido = false;
+    if (!repetido) {
+        for (int i = 0; i < 32; i++) x->last[i] = h[i];
+        if (!x->certs++) { static const char* hx = "0123456789ABCDEF"; for (int i = 0; i < 32; i++) { x->fp[i * 2] = hx[h[i] >> 4]; x->fp[i * 2 + 1] = hx[h[i] & 15]; } x->fp[64] = 0; }
+        x->inner->vtable->start_cert(&x->inner->vtable, (uint32_t)x->len);
+        x->inner->vtable->append(&x->inner->vtable, x->buf, x->len);
+        x->inner->vtable->end_cert(&x->inner->vtable);
+    }
+    ck_drop(x);
+}
+// pin = uma ou mais impressões (64 dígitos hexadecimais; ':' é ignorado; separadas por espaço ou vírgula)
+static bool pinMatches(const char* pin, const char* fp) {
+    if (!pin || !fp[0]) return false;
+    while (*pin) {
+        while (*pin == ' ' || *pin == ',') pin++;
+        int k = 0; bool igual = true;
+        for (; *pin && *pin != ' ' && *pin != ','; pin++) { if (*pin == ':') continue; if (k >= 64 || lower(*pin) != lower(fp[k])) igual = false; k++; }
+        if (igual && k == 64) return true;
+    }
+    return false;
+}
+static unsigned ck_end_chain(const br_x509_class** c) {
+    Check* x = (Check*)c;
+    unsigned r = x->inner->vtable->end_chain(&x->inner->vtable);
+    if (x->pin) return (r == 0 || r == BR_ERR_X509_NOT_TRUSTED) && pinMatches(x->pin, x->fp) ? 0 : (r ? r : BR_ERR_X509_NOT_TRUSTED);
     return r;
 }
-static const br_x509_pkey* na_get_pkey(const br_x509_class* const* c, unsigned* usages) { NoAnchor* x = (NoAnchor*)c; return (*x->inner)->get_pkey(x->inner, usages); }
-static const br_x509_class NA_VTABLE = { sizeof(NoAnchor), na_start_chain, na_start_cert, na_append, na_end_cert, na_end_chain, na_get_pkey };
+static const br_x509_pkey* ck_get_pkey(const br_x509_class* const* c, unsigned* usages) {
+    const Check* x = (const Check*)c; return x->inner->vtable->get_pkey(&x->inner->vtable, usages);
+}
+static const br_x509_class CK_VTABLE = { sizeof(Check), ck_start_chain, ck_start_cert, ck_append, ck_end_cert, ck_end_chain, ck_get_pkey };
+
+// Endereço da rede de casa (ou o próprio aparelho): só nesses a senha pode ir por http:// sem criptografia.
+static bool hostDeCasa(const char* h) {
+    int ip[4] = {0, 0, 0, 0}, parte = 0, dig = 0; bool num = true, ponto = false;
+    for (const char* p = h; *p; p++) {
+        if (*p >= '0' && *p <= '9') { if (parte < 4) ip[parte] = ip[parte] * 10 + (*p - '0'); if (++dig > 3) num = false; }
+        else if (*p == '.') { ponto = true; parte++; dig = 0; }
+        else num = false;
+    }
+    if (num && parte == 3)
+        return ip[0] == 10 || ip[0] == 127 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31)
+            || (ip[0] == 169 && ip[1] == 254) || (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127);
+    return !ponto || endsCI(h, ".local") || endsCI(h, ".lan") || endsCI(h, ".home.arpa");
+}
+// Tira as linhas "Authorization:". Devolve true se tirou alguma.
+static bool semSenha(const char* hdrs, char* out, int n) {
+    bool tirou = false; int j = 0; out[0] = 0;
+    for (const char* p = hdrs; *p;) {
+        const char* e = p; while (*e && *e != '\n') e++; if (*e) e++;
+        int len = (int)(e - p);
+        if (startsCI(p, "authorization:")) tirou = true;
+        else if (j + len < n) { hmemcpy(out + j, p, (size_t)len); j += len; out[j] = 0; }
+        p = e;
+    }
+    return tirou;
+}
 
 // ---------------------------------------------------------------- URL
 struct Url { bool tls; char host[256]; int port; char path[3072]; };
@@ -61,12 +125,13 @@ static bool parseUrl(const char* u, Url& o) {
 // ---------------------------------------------------------------- conexão (TLS ou texto puro)
 struct Conn {
     LumeNet* net; int h; bool tls;
-    br_ssl_client_context* sc; br_x509_minimal_context* xc; NoAnchor na; unsigned char* iobuf; br_sslio_context io;
+    br_ssl_client_context* sc; br_x509_minimal_context* xc; Check ck; unsigned char* iobuf; br_sslio_context io;
 };
 static int lowRead(void* ctx, unsigned char* b, size_t len) { Conn* c = (Conn*)ctx; int r = c->net->read(c->net->user, c->h, b, len); return r <= 0 ? -1 : r; }
 static int lowWrite(void* ctx, const unsigned char* b, size_t len) { Conn* c = (Conn*)ctx; int r = c->net->write(c->net->user, c->h, b, len); return r <= 0 ? -1 : r; }
 
 static void connFree(Conn& c) {
+    if (c.sc) ck_drop(&c.ck);
     if (c.h >= 0) { c.net->close(c.net->user, c.h); c.h = -1; }
     if (c.sc) { lume_free(c.sc); c.sc = 0; }
     if (c.xc) { lume_free(c.xc); c.xc = 0; }
@@ -77,9 +142,13 @@ static void tlsWhy(Conn& c, const char* host, char* why, int whyLen) {
     int e = br_ssl_engine_last_error(&c.sc->eng);
     hcpy(why, whyLen, host); happ(why, whyLen, ": TLS falhou (BearSSL ");
     happInt(why, whyLen, e); happ(why, whyLen, e >= 32 && e < 64 ? ", certificado)" : (e == BR_ERR_IO ? ", conexão caiu)" : ")"));
+    // certificado recusado: diz o motivo (e a impressão, para quem quiser confiar no próprio servidor)
+    if (e == BR_ERR_X509_EXPIRED || e == BR_ERR_X509_TIME_UNKNOWN) happ(why, whyLen, " fora da validade: confira data e hora do aparelho");
+    else if (e == BR_ERR_X509_BAD_SERVER_NAME) happ(why, whyLen, " de outro endereço");
+    else if (e == BR_ERR_X509_NOT_TRUSTED && c.ck.fp[0]) { happ(why, whyLen, " não reconhecido "); happ(why, whyLen, c.ck.fp); }
 }
 
-static bool connOpen(Conn& c, const Url& u, LumeNet* net, char* why, int whyLen) {
+static bool connOpen(Conn& c, const Url& u, LumeNet* net, const char* pin, char* why, int whyLen) {
     c.net = net; c.h = -1; c.tls = u.tls; c.sc = 0; c.xc = 0; c.iobuf = 0;
     c.h = net->connect(net->user, u.host, u.port, why, whyLen);
     if (c.h < 0) return false;
@@ -88,12 +157,12 @@ static bool connOpen(Conn& c, const Url& u, LumeNet* net, char* why, int whyLen)
     c.xc = (br_x509_minimal_context*)lume_alloc(sizeof(br_x509_minimal_context));
     c.iobuf = (unsigned char*)lume_alloc(BR_SSL_BUFSIZE_BIDI);
     if (!c.sc || !c.xc || !c.iobuf) { hcpy(why, whyLen, "Sem memória para o TLS"); connFree(c); return false; }
-    br_ssl_client_init_full(c.sc, c.xc, 0, 0);
+    br_ssl_client_init_full(c.sc, c.xc, LUME_CAS, LUME_CAS_N);
     uint32_t days = 0, secs = 0; net->now(net->user, &days, &secs);
     if (days) br_x509_minimal_set_time(c.xc, days, secs);
-    c.na.vtable = &NA_VTABLE; c.na.inner = &c.xc->vtable;
-    c.na.allowNameMismatch = endsCI(u.host, ".playstation.net") || endsCI(u.host, ".playstation.com");
-    br_ssl_engine_set_x509(&c.sc->eng, &c.na.vtable);
+    c.ck.vtable = &CK_VTABLE; c.ck.inner = c.xc; c.ck.certs = 0; c.ck.buf = 0; c.ck.len = c.ck.cap = 0; c.ck.fp[0] = 0; c.ck.pin = pin;
+    c.ck.anyName = endsCI(u.host, ".playstation.net") || endsCI(u.host, ".playstation.com");
+    br_ssl_engine_set_x509(&c.sc->eng, &c.ck.vtable);
     br_ssl_engine_set_buffer(&c.sc->eng, c.iobuf, BR_SSL_BUFSIZE_BIDI, 1);
     unsigned char seed[48]; net->entropy(net->user, seed, sizeof seed);
     br_ssl_engine_inject_entropy(&c.sc->eng, seed, sizeof seed);
@@ -128,8 +197,8 @@ static int bodyByte(Body& b) { if (b.pos >= b.end && bodyFill(b) <= 0) return -1
 static bool bodyLine(Body& b, char* out, int n) { int k = 0; for (;;) { int ch = bodyByte(b); if (ch < 0) return false; if (ch == '\n') break; if (ch != '\r' && k < n - 1) out[k++] = (char)ch; } out[k] = 0; return true; }
 
 static int requestOnce(const Url& u, LumeNet* net, char* why, int whyLen, char* redirect, int redirLen,
-                       const char* method = "GET", const unsigned char* sendBody = nullptr, size_t sendLen = 0, const char* ctype = nullptr) {
-    Conn c; if (!connOpen(c, u, net, why, whyLen)) return c.tls && c.sc ? LUME_HTTPS_ERR_TLS : LUME_HTTPS_ERR_NET;
+                       const char* method = "GET", const unsigned char* sendBody = nullptr, size_t sendLen = 0, const char* ctype = nullptr, const char* pin = nullptr) {
+    Conn c; if (!connOpen(c, u, net, pin, why, whyLen)) return c.tls && c.sc ? LUME_HTTPS_ERR_TLS : LUME_HTTPS_ERR_NET;
     char req[4096]; req[0] = 0;
     happ(req, sizeof req, method); happ(req, sizeof req, " "); happ(req, sizeof req, u.path); happ(req, sizeof req, " HTTP/1.1\r\nHost: "); happ(req, sizeof req, u.host);
     happ(req, sizeof req, "\r\nUser-Agent: Mozilla/5.0 (PlayStation 4) LumeHomebrew\r\n");
@@ -211,17 +280,30 @@ extern "C" int lume_https_get(const char* url, LumeNet* net, char* why, int whyL
     if (!u || !next || !redir) { hcpy(why, whyLen, "Sem memória"); return LUME_HTTPS_ERR_NET; }
     hcpy(next, 3072, url); why[0] = 0;
     int result = LUME_HTTPS_ERR_REDIRECT;
-    // 2026-12-09: o Cookie da sessão do Archive só vai para archive.org (lume_archive_cookie.h)
-    const char* hdrOrig = net->extraHeaders; char* semCookie = nullptr;
+    // 2026-12-09: o Cookie da sessão do Archive só vai para archive.org (lume_archive_cookie.h), e só com TLS.
+    // 2026-12-23: a senha/token (Authorization) só vai para o endereço pedido (um redirecionamento para outro site não a
+    // leva) e, sem TLS, só dentro da rede de casa. O pin também só vale para o endereço pedido.
+    const char* hdrOrig = net->extraHeaders; char* semCookie = nullptr; char* semAuth = nullptr;
+    char origem[256] = ""; int origemPorta = 0; bool origemTls = false, reteve = false;
     for (int hop = 0; hop < 8; hop++) {
         if (!parseUrl(next, *u)) { hcpy(why, whyLen, "Endereço inválido: "); happ(why, whyLen, next); result = LUME_HTTPS_ERR_PROTO; break; }
+        if (hop == 0) { hcpy(origem, sizeof origem, u->host); origemPorta = u->port; origemTls = u->tls; }
+        // mesma origem: mesmo host e (mesma porta e esquema, ou a passagem de http para https)
+        bool mesma = startsCI(u->host, origem) && hlen(u->host) == hlen(origem)
+                  && ((u->tls == origemTls && u->port == origemPorta) || (u->tls && !origemTls && u->port == 443 && origemPorta == 80));
+        bool podeAuth = mesma && (u->tls || hostDeCasa(u->host));
         net->extraHeaders = hdrOrig;
-        if (hdrOrig && !lume_archive_host(u->host)) {
+        if (hdrOrig && (!u->tls || !lume_archive_host(u->host))) {
             if (!semCookie) semCookie = (char*)lume_alloc(4096);
             if (semCookie) { lume_tira_cookie(hdrOrig, semCookie, 4096); net->extraHeaders = semCookie; }
             else { hcpy(why, whyLen, "Sem memória"); result = LUME_HTTPS_ERR_NET; break; }
         }
-        result = requestOnce(*u, net, why, whyLen, redir, 3072);
+        if (net->extraHeaders && !podeAuth) {
+            if (!semAuth) semAuth = (char*)lume_alloc(4096);
+            if (!semAuth) { hcpy(why, whyLen, "Sem memória"); result = LUME_HTTPS_ERR_NET; break; }
+            if (semSenha(net->extraHeaders, semAuth, 4096)) { net->extraHeaders = semAuth; if (mesma) reteve = true; }
+        }
+        result = requestOnce(*u, net, why, whyLen, redir, 3072, "GET", nullptr, 0, nullptr, mesma ? net->pin : nullptr);
         if (result >= 300 && result < 400 && redir[0]) {
             if (startsCI(redir, "http://") || startsCI(redir, "https://")) hcpy(next, 3072, redir);
             else if (redir[0] == '/' && redir[1] == '/') {
@@ -229,16 +311,17 @@ extern "C" int lume_https_get(const char* url, LumeNet* net, char* why, int whyL
                 // caminho dentro do host atual.
                 next[0] = 0; happ(next, 3072, u->tls ? "https:" : "http:"); happ(next, 3072, redir);
             } else {
-                next[0] = 0; happ(next, 3072, u->tls ? "https://" : "http://"); happ(next, 3072, u->host); if (redir[0] != '/') happ(next, 3072, "/"); happ(next, 3072, redir);
+                next[0] = 0; happ(next, 3072, u->tls ? "https://" : "http://"); happ(next, 3072, u->host); if (u->port != (u->tls ? 443 : 80)) { happ(next, 3072, ":"); happInt(next, 3072, u->port); } if (redir[0] != '/') happ(next, 3072, "/"); happ(next, 3072, redir);
             }
             result = LUME_HTTPS_ERR_REDIRECT;
             continue;
         }
         if (result >= 400) { hcpy(why, whyLen, u->host); happ(why, whyLen, ": HTTP "); happInt(why, whyLen, result); }
+        if (reteve && (result == 401 || result == 403)) happ(why, whyLen, " (senha não enviada: use https://)");
         break;
     }
     if (result == LUME_HTTPS_ERR_REDIRECT && !why[0]) hcpy(why, whyLen, "Redirecionamentos demais");
-    net->extraHeaders = hdrOrig; if (semCookie) lume_free(semCookie);
+    net->extraHeaders = hdrOrig; if (semCookie) lume_free(semCookie); if (semAuth) lume_free(semAuth);
     lume_free(u); lume_free(next); lume_free(redir);
     return result;
 }
@@ -250,8 +333,11 @@ extern "C" int lume_https_request(const char* method, const char* url, LumeNet* 
     if (!u || !redir) { hcpy(why, whyLen, "Sem memória"); return LUME_HTTPS_ERR_NET; }
     why[0] = 0; int result;
     if (!parseUrl(url, *u)) { hcpy(why, whyLen, "Endereço inválido: "); happ(why, whyLen, url); result = LUME_HTTPS_ERR_PROTO; }
-    else {
-        result = requestOnce(*u, net, why, whyLen, redir, 3072, method, (const unsigned char*)body, bodyLen, contentType);
+    else if (!u->tls && !hostDeCasa(u->host) && (bodyLen || net->extraHeaders)) {
+        // corpo ou cabeçalhos com senha/token nunca saem em claro pela internet
+        hcpy(why, whyLen, u->host); happ(why, whyLen, ": não envio dados da conta sem https://"); result = LUME_HTTPS_ERR_TLS;
+    } else {
+        result = requestOnce(*u, net, why, whyLen, redir, 3072, method, (const unsigned char*)body, bodyLen, contentType, net->pin);
         if (result >= 300 && !why[0]) { hcpy(why, whyLen, u->host); happ(why, whyLen, ": HTTP "); happInt(why, whyLen, result); }
     }
     lume_free(u); lume_free(redir);

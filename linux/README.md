@@ -76,7 +76,13 @@ ssh -i <chave-privada> root@<IP da tela>
 lume-diag-report
 ```
 
-- Só entra com chave. A chave pública está em `buildroot/overlay/root/.ssh/authorized_keys`; a privada **nunca** vai para o repositório.
+- Só entra com chave. **A imagem normal (a que é publicada) não traz chave nenhuma.** Para ter acesso no seu Bartop,
+  ponha a sua chave pública em `/data/lume-ssh/authorized_keys` (sobrevive às atualizações). Pelo teclado do Bartop:
+  Alt+F3, usuário `root`. Quem já tem acesso por uma imagem antiga faz, **antes de atualizar**:
+  `mkdir -p /data/lume-ssh && cp /root/.ssh/authorized_keys /data/lume-ssh/`
+- Na atualização, a chave de manutenção que vinha nas imagens antigas é retirada (`etc/init.d/S45lume-ssh`).
+- Só para diagnóstico: Run workflow com **diagnostico_ssh** marcado gera uma imagem com a chave de
+  `buildroot/diag/`; o **Bartop - publicar** recusa essa imagem. A privada **nunca** vai para o repositório.
 - A chave do SSH não tem nada a ver com a `LUME_SIGNING_KEY` (assinatura das atualizações), que não é tocada.
 - O dropbear gera as chaves do servidor a cada boot, então o SSH avisa que a identidade mudou: use `-o UserKnownHostsFile=/dev/null`.
 - Esta imagem é só para a bancada: SSH como root fica na rede local e some quando o Lume entrar.
@@ -89,7 +95,7 @@ Tudo o que importa está neste repositório, no `main`. Para continuar de outra 
 2. Baixe a imagem em GitHub > Actions > **Linux - gerar imagem de diagnóstico** > execução mais recente > **Artifacts** (`lume-diag-imagem`, vale 14 dias; precisa estar logado no GitHub).
 3. **A chave privada tem que estar no computador de onde se conecta.** Ela foi criada no PC original (`%USERPROFILE%\.ssh\lume_diag`) e não está no GitHub.
    Copie esse arquivo por pendrive para `%USERPROFILE%\.ssh\lume_diag` do outro computador (não envie por e-mail nem nuvem).
-   Sem ela, é preciso gerar outro par (`ssh-keygen -t ed25519 -f lume_diag -C lume-diag`), trocar `buildroot/overlay/root/.ssh/authorized_keys` pela nova pública e gerar a imagem de novo (mais de uma hora).
+   Sem ela, é preciso gerar outro par (`ssh-keygen -t ed25519 -f lume_diag -C lume-diag`), trocar `buildroot/diag/root/.ssh/authorized_keys` pela nova pública e gerar a imagem de novo com **diagnostico_ssh** marcado (mais de uma hora).
 4. **O computador que conecta tem que estar na mesma rede do mini PC** (o mesmo roteador, por cabo ou Wi-Fi). O IP da tela é de rede local e não é alcançável de fora.
    Se o roteador isola os aparelhos entre si (rede de convidados), o SSH não chega. Fora da mesma rede só com uma VPN (por exemplo Tailscale), que não está configurada.
 5. Conectar (PowerShell):

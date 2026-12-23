@@ -22,7 +22,11 @@ typedef struct LumeNet {
     int  (*onData)(void* user, const unsigned char* buf, size_t len);
     // Opcional: cabeçalhos extras, cada um terminando em "\r\n" (ex.: "Authorization: Basic ...\r\n").
     const char* extraHeaders;
+    // Opcional (zere a struct): impressões SHA-256 do certificado do servidor da PRÓPRIA pessoa (autoassinado),
+    // aceito no lugar da verificação normal só para o endereço pedido. Ver lume_https.cpp.
+    const char* pin;
 } LumeNet;
+#define LUME_HTTPS_TEM_PIN 1
 
 enum {
     LUME_HTTPS_ERR_NET = -1,      // DNS/conexão/leitura

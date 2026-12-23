@@ -573,12 +573,15 @@ void lume_retro_setup(int padHandle, int userId, void (*present)(void)) { padMai
 //     externo = https://SEU-IP-FIXO:8443/roms
 //     usuario = lume
 //     senha   = ...
+//     certificado = AB12...   (só para https com certificado próprio/autoassinado: a impressão SHA-256 dele)
+// Certificado não reconhecido é recusado; a mensagem de erro mostra a impressão para copiar aqui (confira no servidor).
+// A senha só vai sem https:// para endereço da rede de casa.
 // Na rede de casa (mesma faixa de IP do "local") usa o endereço local; fora dela, o externo.
 // O servidor (ex.: Caddy com file_server browse) lista as pastas nes/, snes/, ps1/... em JSON ou HTML.
 #define NET_CFG   "/data/lume-retro/rede.txt"
 #define NET_CACHE "/data/lume-retro/netcache"
 static LumeNet netBase; static bool netBaseOk = false; static bool (*netInitFn)(void) = nullptr;
-struct NetCfg { char local[300], ext[300], user[100], pass[100]; };
+struct NetCfg { char local[300], ext[300], user[100], pass[100], cert[300]; };
 static NetCfg ncfg; static char netAuthHdr[400]; static char netChosen[300];
 struct NetRom { int sys; char url[900]; char file[256]; long long size; };
 struct NetList { NetRom* v; int n, cap; };
@@ -613,6 +616,7 @@ static bool netLoadCfg() {
             else if (!strcmp(k, "externo") || !strcmp(k, "external")) snprintf(ncfg.ext, sizeof ncfg.ext, "%s", v);
             else if (!strcmp(k, "usuario") || !strcmp(k, "user")) snprintf(ncfg.user, sizeof ncfg.user, "%s", v);
             else if (!strcmp(k, "senha") || !strcmp(k, "password")) snprintf(ncfg.pass, sizeof ncfg.pass, "%s", v);
+            else if (!strcmp(k, "certificado")) snprintf(ncfg.cert, sizeof ncfg.cert, "%s", v);
         }
         line = nl ? nl + 1 : nullptr;
     }
@@ -664,7 +668,7 @@ static int memData(void* u, const unsigned char* b, size_t n) {
 static char* netGetText(const char* url, int* status, char* why, int whyLen) {
     MemCtx m; memset(&m, 0, sizeof m); m.timeoutMs = 6000; m.max = 16u << 20;
     LumeNet n = netBase; n.user = &m; n.onHeaders = memHeaders; n.onData = memData;
-    char hdr[600]; snprintf(hdr, sizeof hdr, "%sAccept: application/json, text/html;q=0.9, */*;q=0.5\r\n", netAuthHdr); n.extraHeaders = hdr;
+    char hdr[600]; snprintf(hdr, sizeof hdr, "%sAccept: application/json, text/html;q=0.9, */*;q=0.5\r\n", netAuthHdr); n.extraHeaders = hdr; n.pin = ncfg.cert[0] ? ncfg.cert : nullptr;
     int r = lume_https_get(url, &n, why, whyLen); *status = r;
     if (r < 200 || r >= 300 || !m.buf) { free(m.buf); return nullptr; }
     return (char*)m.buf;
@@ -1757,7 +1761,7 @@ static int netDownload(const char* url, const char* path, const char* title, con
     d.f = fopen(part, "wb");
     if (!d.f) { snprintf(err, errLen, "Não deu para gravar (sem espaço?)"); return 2; }
     d.t0 = d.lastDraw = SDL_GetTicks(); d.title = title; d.what = what; dlDraw(d);
-    LumeNet n = netBase; n.user = &d; n.onHeaders = dlHeaders; n.onData = dlData; n.extraHeaders = netAuthHdr;
+    LumeNet n = netBase; n.user = &d; n.onHeaders = dlHeaders; n.onData = dlData; n.extraHeaders = netAuthHdr; n.pin = ncfg.cert[0] ? ncfg.cert : nullptr;
     char why[200] = ""; int r = lume_https_get(url, &n, why, sizeof why);
     fclose(d.f);
     // O parcial é o checkpoint: cancelamento e erro nunca o removem.

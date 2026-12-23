@@ -93,7 +93,30 @@ grep -q "root=PARTUUID=$SIG-01" "$LX/grub.cfg" && ok "grub.cfg usa PARTUUID=$SIG
 grep -q 'root=/dev/sd' "$LX/grub.cfg" && falha "grub.cfg nao pode usar /dev/sdX (com o SSD ligado o pendrive deixa de ser sda)" || ok "grub.cfg sem /dev/sdX"
 
 # --- acesso remoto: só chave, nunca senha nem chave privada no repositório ---
-grep -q '^ssh-ed25519 ' "$LX/overlay/root/.ssh/authorized_keys" && ok "authorized_keys com chave publica ed25519" || falha "authorized_keys sem chave ed25519"
+# a imagem distribuída não leva chave; só a de diagnóstico, pedida com LUME_DIAG_SSH=1
+[ -z "$(find "$LX/overlay" -name 'authorized_keys*')" ] && ok "imagem normal sem chave de SSH no overlay" || falha "há chave de SSH dentro do overlay distribuído"
+tem "BR2_ROOTFS_OVERLAY=\"$LX/overlay\"" && ! grep -q "$LX/diag" "$OUT" && ok "defconfig normal não inclui a chave de diagnóstico" || falha "defconfig normal inclui o diag"
+LUME_DIAG_SSH=1 sh "$LX/prepare-defconfig.sh" "$T/br" "$REPO" "$T/defconfig-diag" || falha "prepare-defconfig.sh (diagnóstico) com erro"
+grep -qxF "BR2_ROOTFS_OVERLAY=\"$LX/overlay $LX/diag\"" "$T/defconfig-diag" && ok "diagnóstico só quando pedido (LUME_DIAG_SSH=1)" || falha "LUME_DIAG_SSH=1 não incluiu o diag"
+grep -q '^ssh-ed25519 ' "$LX/diag/root/.ssh/authorized_keys" 2>/dev/null && [ -e "$LX/diag/etc/lume-ssh-diag" ] && ok "diag com chave publica ed25519 e marca" || falha "diag sem chave ed25519 ou sem marca"
+grep -qF 'etc/lume-ssh-diag' "$REPO/.github/workflows/bartop.yml" && ok "Bartop - publicar recusa imagem de diagnóstico" || falha "bartop.yml publicaria imagem com chave"
+# boot (S45lume-ssh) numa raiz de mentira: chave inventada, e a antiga (a que ia nas imagens) some
+S45="$LX/overlay/etc/init.d/S45lume-ssh"
+if [ -f "$S45" ]; then
+    ANTIGA=$(sed -n 's/^ANTIGA=//p' "$S45"); R45="$T/raiz-ssh"; K="$R45/root/.ssh/authorized_keys"
+    boot() { LUME_RAIZ="$R45" sh "$S45" start; }
+    prepara() { rm -rf "$R45"; mkdir -p "$R45/root/.ssh" "$R45/etc" "$R45/data"; printf 'ssh-ed25519 %s lume-diag\nssh-ed25519 AAAAminha-teste eu\n' "$ANTIGA" > "$K"; }
+    prepara; boot
+    ! grep -qF "$ANTIGA" "$K" && grep -q 'AAAAminha-teste' "$K" && ok "ssh: atualização retira a chave antiga e deixa a da pessoa" || falha "ssh: chave antiga ficou (ou a da pessoa sumiu)"
+    prepara; mkdir -p "$R45/data/lume-ssh"; printf 'ssh-ed25519 %s lume-diag\r\n' "$ANTIGA" > "$R45/data/lume-ssh/authorized_keys"; boot; boot
+    [ "$(grep -cF "$ANTIGA" "$K")" = 1 ] && ok "ssh: quem pôs a chave em /data continua com acesso" || falha "ssh: chave de /data não valeu"
+    prepara; : > "$R45/etc/lume-ssh-diag"; boot
+    grep -qF "$ANTIGA" "$K" && ok "ssh: imagem de diagnóstico mantém a chave" || falha "ssh: diagnóstico perdeu a chave"
+    [ "$ANTIGA" = "$(awk '{print $2; exit}' "$LX/diag/root/.ssh/authorized_keys")" ] && ok "ssh: a chave retirada é a das imagens antigas" || falha "ssh: ANTIGA diferente da chave de diagnóstico"
+else
+    falha "falta o S45lume-ssh"
+fi
+grep -q 'S45lume-ssh' "$LX/post-build.sh" && ok "post-build: permissão do S45lume-ssh" || falha "post-build sem S45lume-ssh"
 grep -q 'DROPBEAR_ARGS="[^"]*-s' "$LX/overlay/etc/default/dropbear" && ok "dropbear sem senha (-s)" || falha "dropbear deveria usar -s"
 if grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' --exclude-dir=tests "$REPO/linux" >/dev/null 2>&1; then falha "ha chave privada dentro de linux/"; else ok "nenhuma chave privada em linux/"; fi
 

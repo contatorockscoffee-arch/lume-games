@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       do_zero: { description: 'Montar do zero, sem reaproveitar nada (quase 2 horas)', type: boolean, default: false }
+      diagnostico_ssh: { description: 'Imagem só para diagnóstico: com a chave de SSH de manutenção (NÃO pode ser publicada)', type: boolean, default: false }
 concurrency:
   group: linux-imagem-${{ github.ref }}
   cancel-in-progress: true   # envio novo no PR cancela a imagem antiga (cada uma leva mais de uma hora)
@@ -74,6 +75,7 @@ jobs:
       - name: Configurar
         run: |
           mkdir -p "$RUNNER_TEMP/br-dl"
+          export LUME_DIAG_SSH="${{ inputs.diagnostico_ssh && '1' || '0' }}"
           sh linux/buildroot/prepare-defconfig.sh "$RUNNER_TEMP/buildroot" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/lume_diag_defconfig"
           # a defconfig real (não a inventada do teste) também não pode ter chave repetida
           rep=$(grep -E '^BR2_[A-Za-z0-9_]+=' "$RUNNER_TEMP/lume_diag_defconfig" | cut -d= -f1 | sort | uniq -d)
@@ -144,6 +146,10 @@ jobs:
             grep -qxF "$s" "$cfg" || echo "::warning::kernel sem $s"
           done
           [ "$faltou" -eq 0 ] || exit 1
+          # a imagem normal (a que pode ser publicada) não leva chave de SSH
+          if [ "${{ inputs.diagnostico_ssh }}" != "true" ] && { [ -e "$out/target/root/.ssh/authorized_keys" ] || [ -e "$out/target/etc/lume-ssh-diag" ]; }; then
+            echo "a imagem saiu com chave de SSH sem ter pedido diagnóstico"; exit 1
+          fi
           # O Lume e os emuladores têm que estar dentro do sistema
           for f in capas.pak capas-grandes.pak; do cmp "ps4/assets/misc/$f" "$out/target/app0/assets/misc/$f" || { echo "o pacote de capas não está inteiro no sistema"; exit 1; }; done
           for f in app0/lume app0/assets/fonts app0/sce_module/lume_pcsx_rearmed.prx app0/sce_module/lume_snes9x2010.prx \

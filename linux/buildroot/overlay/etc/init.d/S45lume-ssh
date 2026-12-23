@@ -1,0 +1,30 @@
+#!/bin/sh
+# 2026-12-23: a imagem distribuída não traz chave de SSH. Para o dono manter o acesso no PRÓPRIO Bartop, a chave
+# pública fica em /data/lume-ssh/authorized_keys (/data sobrevive às atualizações). As imagens antigas deixaram a
+# chave de manutenção em /root (que também sobrevive): ela é retirada aqui, a não ser numa imagem de diagnóstico.
+R=${LUME_RAIZ:-}
+ANTIGA=AAAAC3NzaC1lZDI1NTE5AAAAINtmEg1+LCr5IaaCDJobZN4UopUdz/PCE845Vqk63bKY
+K=$R/root/.ssh/authorized_keys
+
+case "${1:-}" in
+    start) ;;
+    stop|restart|reload) exit 0 ;;
+    *) echo "uso: $0 {start|stop}"; exit 1 ;;
+esac
+# retira a chave que veio nas imagens antigas (outras chaves que a pessoa pôs ficam)
+if [ ! -e "$R/etc/lume-ssh-diag" ] && [ -f "$K" ] && grep -qF "$ANTIGA" "$K"; then
+    grep -vF "$ANTIGA" "$K" > "$K.novo"
+    mv "$K.novo" "$K"
+    chmod 0600 "$K"
+fi
+# a chave que a pessoa pôs em /data vale (inclusive se for a mesma de antes: foi escolha dela)
+D=$R/data/lume-ssh/authorized_keys
+if [ -s "$D" ]; then
+    mkdir -p "$R/root/.ssh"; chmod 0700 "$R/root" "$R/root/.ssh"
+    touch "$K"
+    tr -d '\r' < "$D" | while IFS= read -r linha || [ -n "$linha" ]; do
+        [ -z "$linha" ] || grep -qxF "$linha" "$K" || echo "$linha" >> "$K"
+    done
+    chmod 0600 "$K"
+fi
+exit 0

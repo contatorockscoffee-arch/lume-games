@@ -1,6 +1,8 @@
 #!/bin/sh
 # Monta a defconfig do Lume Linux a partir da defconfig oficial do Buildroot para PC com BIOS.
 # Uso: prepare-defconfig.sh <pasta-do-buildroot> <pasta-do-repositorio> <arquivo-de-saida>
+# LUME_DIAG_SSH=1: imagem de DIAGNÓSTICO, com a chave de SSH de manutenção (linux/buildroot/diag). Sem isso (o padrão,
+# e o único que pode ser publicado) a imagem não traz chave nenhuma.
 #
 # Cada chave sai exatamente uma vez: as que a base já tinha são removidas antes de gravar a nossa.
 set -eu
@@ -34,7 +36,9 @@ setcfg BR2_TARGET_GENERIC_GETTY_PORT '"tty3"'
 # (tamanho do disco: ver a parte do Lume, no fim)
 
 # Nossos arquivos
-setcfg BR2_ROOTFS_OVERLAY "\"$LX/overlay\""
+SOBRE="$LX/overlay"
+[ "${LUME_DIAG_SSH:-0}" = 1 ] && SOBRE="$SOBRE $LX/diag"
+setcfg BR2_ROOTFS_OVERLAY "\"$SOBRE\""
 setcfg BR2_ROOTFS_POST_BUILD_SCRIPT "\"$LX/post-build.sh\""
 setcfg BR2_ROOTFS_POST_SCRIPT_ARGS "\"-c $LX/genimage.cfg\""
 setcfg BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES "\"$LX/linux.fragment\""

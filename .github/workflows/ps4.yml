@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Torrent maior que 96 MB baixa inteiro (dados inventados)
         run: sh ps4/tests/test_torrent_partes.sh
+      - name: HTTPS confere o certificado e não vaza senha, token nem cookie (certificados inventados, só local)
+        run: sh ps4/tests/test_tls.sh
       - name: ROMs iguais num card só (dados inventados)
         run: sh ps4/tests/test_roms_grupos.sh
       - name: Jogo dentro de pastas aparece na biblioteca (dados inventados)
