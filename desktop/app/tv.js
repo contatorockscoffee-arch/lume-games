@@ -259,7 +259,12 @@
     if(st.pasta===VISTOS)return 'O que você assistir aparece aqui.';
     return 'Nada nesta pasta.';
   }
-  const imagem=(logo,nome)=>logo?'<img src="'+esc(logo)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement(\'b\'),{textContent:this.dataset.l}))" data-l="'+esc(inicial(nome))+'">':'<b>'+esc(inicial(nome))+'</b>';
+  // Logo que não carrega: sem atributo onerror no HTML (a CSP do index.html não deixa). O erro de <img> só chega na captura.
+  document.addEventListener('error',e=>{
+    const i=e.target,falha=i?.dataset?.falha;
+    if(falha==='tira')i.remove();else if(falha==='letra')i.replaceWith(Object.assign(document.createElement('b'),{textContent:i.dataset.l}));
+  },true);
+  const imagem=(logo,nome)=>logo?'<img src="'+esc(logo)+'" alt="" loading="lazy" referrerpolicy="no-referrer" data-falha="letra" data-l="'+esc(inicial(nome))+'">':'<b>'+esc(inicial(nome))+'</b>';
   const marcaFilme=c=>{const p=posicao(c.url);return p?.fim?'<small>Visto</small>':podeContinuar(p)?'<small>Continuar de '+tempo(p.t)+'</small>':''};
   function desenha(de){
     const html=[],sec=st.sec,favs=st.fav[sec];
@@ -279,7 +284,7 @@
     const c=st.atual;
     if(st.sec!=='aoVivo'||!c){el.info.innerHTML='<p class="tv-dica">Escolha um canal para ver a prévia aqui.</p>';return}
     const fav=st.fav.aoVivo.has(c.chave);
-    el.info.innerHTML='<div class="tv-info-topo"><span class="tv-logo grande" style="--tom:'+tom(c.nome)+'">'+(c.logo?'<img src="'+esc(c.logo)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'<b>'+esc(inicial(c.nome))+'</b>')+'</span>'+
+    el.info.innerHTML='<div class="tv-info-topo"><span class="tv-logo grande" style="--tom:'+tom(c.nome)+'">'+(c.logo?'<img src="'+esc(c.logo)+'" alt="" referrerpolicy="no-referrer" data-falha="tira">':'<b>'+esc(inicial(c.nome))+'</b>')+'</span>'+
       '<div><h3>'+esc(c.nome)+'</h3><p>'+esc(c.grupo)+'</p></div></div>'+
       '<div class="tv-acoes"><button type="button" class="primary-button focusable" data-tv="cheia">Tela cheia</button><button type="button" class="ghost-button focusable" data-tv="fav">'+(fav?'Tirar dos favoritos':'Favoritar')+'</button></div>';
   }
@@ -302,7 +307,7 @@
   function faixa(fixa){
     const c=st.atual;if(!c)return;
     const pos=st.itens.findIndex(x=>x.url===c.url);
-    el.faixa.innerHTML='<span class="tv-logo grande" style="--tom:'+tom(c.nome)+'">'+(c.logo?'<img src="'+esc(c.logo)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'<b>'+esc(inicial(c.nome))+'</b>')+'</span>'+
+    el.faixa.innerHTML='<span class="tv-logo grande" style="--tom:'+tom(c.nome)+'">'+(c.logo?'<img src="'+esc(c.logo)+'" alt="" referrerpolicy="no-referrer" data-falha="tira">':'<b>'+esc(inicial(c.nome))+'</b>')+'</span>'+
       '<div class="tv-faixa-texto"><small>'+(pos>=0?(pos+1)+' · ':'')+esc(c.grupo)+'</small><h3>'+esc(c.nome)+'</h3></div>'+
       '<p class="tv-faixa-dicas"><span>▲▼ Trocar canal</span><span>◀▶ Volume</span><span>Bola / Esc Voltar</span></p>';
     el.faixa.classList.add('on');clearTimeout(faixaTempo);

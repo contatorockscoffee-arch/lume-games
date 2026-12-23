@@ -45,7 +45,7 @@ function entriesFrom(list){
   return list.filter(e=>e.name!=='.'&&e.name!=='..').map(e=>({name:e.name,type:e.isDirectory?'folder':e.isFile?'file':'other',size:e.size||0,modifiedAt:e.modifiedAt?.toISOString?.()||parseUnixDate(e.rawModifiedAt),raw:e.rawModifiedAt||''}));
 }
 
-function registerFtpManager({ipcMain,shell,app,connect,send}){
+function registerFtpManager({ipcMain,shell,app,connect,send,podeReceber=async()=>true}){
   // ---------- PC
   async function drives(){
     const list=[];
@@ -123,13 +123,14 @@ function registerFtpManager({ipcMain,shell,app,connect,send}){
       const base=path.join(localFolder,localName(path.posix.basename(remote).replace(/[<>:"|?*]/g,'_')));
       out.push({kind:'mkdir',local:base});
       for(const e of entriesFrom(await client.list(remote)))if(e.type!=='other')await expandDownload(client,path.posix.join(remote,e.name),base,e.type,e.size,out);
-    }else out.push({kind:'file',remote,local:path.join(localFolder,path.posix.basename(remote).replace(/[<>:"|?*]/g,'_')),size});
+    }else out.push({kind:'file',remote,local:path.join(localFolder,path.posix.basename(remote).replace(/[<>:"|?*\\]/g,'_')),size});   // \ também: o nome vem do aparelho e não pode sair da pasta
   }
   ipcMain.handle('ftpm-enqueue',async(_e,{config,direction,items,localFolder,remoteFolder,overwrite})=>{
     const plan=[];
     if(direction==='up'){const dest=remotePath(remoteFolder);for(const it of items)await expandUpload(localDir(it.path),dest,plan)}
     else{
       const dest=localDir(localFolder);
+      if(!await podeReceber(dest))return {ok:false,added:0};
       await withClient(config,async client=>{for(const it of items)await expandDownload(client,remotePath(it.path),dest,it.type,it.size||0,plan)});
     }
     for(const step of plan){

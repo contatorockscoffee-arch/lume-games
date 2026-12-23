@@ -35,6 +35,7 @@ const {createCatalogValidator}=require('./catalog-validator');
 const {createAcervo}=require('./acervo');
 const {createContaCatalogo}=require('./conta-catalogo');
 const {createCapasFalhas}=require('./capas-falhas');
+const {linkWeb,travaNavegacao,createPastas}=require('./seguranca');
 const {createCapasExtras,createContasCapa,doAmbiente}=require('./capas-extras');
 const {registerTv}=require('./tv');
 let cloudRef=null,ownerRef=null,packRef=null,extrasRef=null;      // preenchidos quando o app abre (o resto do arquivo consulta por aqui)
@@ -94,6 +95,17 @@ function libraryDirectory(kind,consoleId){
 }
 
 let mainWindow;
+// Onde a tela pode mandar gravar: a biblioteca, a pasta padrão dos torrents e o que a pessoa escolheu num diálogo.
+const pastas=createPastas({arquivo:()=>path.join(app.getPath('userData'),'pastas-escolhidas.json'),fixas:()=>[libraryRoot(),path.join(app.getPath('downloads'),'Lume')]});
+// preload.js, antes dos scripts da tela: as pastas já salvas nos Ajustes (vale uma vez só)
+ipcMain.on?.('pastas-migrar',(event,lista)=>{event.returnValue=pastas.migra(lista)});
+// FTP do PS4: a pasta do PC se escolhe navegando dentro do app; para receber numa pasta nova, o sistema pergunta.
+async function podeReceber(pasta){
+  if(pastas.permite(pasta))return true;
+  const r=await dialog.showMessageBox(mainWindow,{type:'question',buttons:['Cancelar','Salvar aqui'],defaultId:0,cancelId:0,noLink:true,title:'Lume',message:'Salvar os arquivos do PS4 nesta pasta?',detail:pasta});
+  if(r.response!==1)return false;
+  pastas.adiciona(pasta);return true;
+}
 const aparencia=createAparencia({app,ipcMain,nativeTheme});aparencia.register(()=>mainWindow);
 const archiveSession=()=>session.fromPartition('persist:lume-archive');
 const send=(channel,data)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,data)};
@@ -110,7 +122,8 @@ function createWindow({show=true}={}){
   // Saiu da tela cheia por fora do app (ex.: atalho do Windows): o Big Picture desliga junto.
   mainWindow.on('leave-full-screen',()=>{mainWindow.webContents.setZoomFactor(1);send('big-picture',{on:false})});
   mainWindow.webContents.on('did-finish-load',()=>mainWindow.webContents.setZoomFactor(1));
-  mainWindow.webContents.setWindowOpenHandler(({url})=>{shell.openExternal(url);return{action:'deny'}});
+  mainWindow.webContents.setWindowOpenHandler(({url})=>{const link=linkWeb(url);if(link)shell.openExternal(link);return{action:'deny'}});
+  travaNavegacao(mainWindow.webContents);
 }
 
 // imagem que o nativeImage não abre (webp, avif, gif): a página desenha e devolve em PNG
@@ -335,10 +348,13 @@ ipcMain.handle('pick-download-folder',async()=>{
   const selected=await dialog.showOpenDialog(mainWindow,{
     title:'Pasta para os downloads da fila',properties:['openDirectory','createDirectory']
   });
-  return selected.canceled?null:selected.filePaths[0];
+  if(selected.canceled)return null;
+  pastas.adiciona(selected.filePaths[0]);
+  return selected.filePaths[0];
 });
 ipcMain.handle('library-info',async()=>({root:libraryRoot(),pkg:libraryDirectory('pkg'),homebrew:libraryDirectory('homebrew'),roms:libraryDirectory('rom')}));
 async function downloadFolder(folder,kind,consoleId){
+  if(folder)pastas.confere(folder);                  // antes de criar qualquer coisa
   const target=folder||libraryDirectory(kind,consoleId);
   await fsp.mkdir(target,{recursive:true});
   if(!path.isAbsolute(target)||(await fsp.stat(target)).isDirectory()===false){
@@ -383,6 +399,7 @@ async function localCopyExists(copy){
     if(copy.files){
       const entries=copy.files;
       if(!Array.isArray(entries)||!entries.length)return false;
+      if(!(await fsp.stat(copy.path)).isDirectory())return false;
       for(const entry of entries){
         if(!entry.relative||path.isAbsolute(entry.relative)||entry.relative.split(/[\\/]/).includes('..'))return false;
         const actual=await fsp.stat(path.join(copy.path,entry.relative));
@@ -398,7 +415,11 @@ async function localCopyExists(copy){
 // Jogos: abre no Explorer a pasta de um homebrew baixado (só se a cópia ainda existir).
 ipcMain.handle('show-local-copy',async(_event,copy)=>{
   if(!await localCopyExists(copy))return false;
-  if(copy.files)shell.openPath(copy.path);else shell.showItemInFolder(copy.path);
+  // Só abre PASTA (com a barra no fim, o Windows não troca por um .exe/.bat de mesmo nome); arquivo só é mostrado.
+  if(copy.files){
+    if(process.platform==='darwin'&&/\.app[\\/]*$/i.test(copy.path))return false;
+    shell.openPath(path.join(copy.path,path.sep));
+  }else shell.showItemInFolder(copy.path);
   return true;
 });
 // 3.1.4: "Apagar do disco" para o que foi baixado. Só dentro da pasta do Lume (apagar-disco.js); saves ficam.
@@ -425,6 +446,7 @@ ipcMain.handle('download-extract',async(_event,{id,names,urls,jobId,directory})=
       title:'Escolher onde salvar e extrair',properties:['openDirectory','createDirectory']
     });
     if(chosen.canceled||!chosen.filePaths.length)return{canceled:true};
+    if(!jobId)pastas.adiciona(chosen.filePaths[0]);
     const filenames=names.map(safeFileName);
     if(filenames.some(name=>!name||name==='.'||name==='..'||/[. ]$/.test(name)) ||
        new Set(filenames.map(name=>name.toLowerCase())).size!==filenames.length){
@@ -495,12 +517,12 @@ async function connectFtp(config){
   }finally{clearTimeout(timer)}
 }
 
-registerFtpManager({ipcMain,shell,app,connect:connectFtp,send});
+registerFtpManager({ipcMain,shell,app,connect:connectFtp,send,podeReceber});
 // 2.2.0: Remote Play dentro do Lume (remote-play.js + vendor/remote-play/lume-rp-host.exe).
 registerRemotePlay({ipcMain,app,shell,getWindow:()=>mainWindow,send});
 registerBartop({ipcMain,app,safeStorage,send});   // 2.9.10: a tela do Bartop dentro do Lume
 // 2.9.7: torrent de compactado pode extrair ao terminar (mesmo 7-Zip do download direto).
-registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder)});
+registerTorrentEngine({ipcMain,app,getWindow:()=>mainWindow,extractTool:sevenZipPath,extractArchive,openPath:folder=>shell.openPath(folder),confereDestino:pastas.confere});
 // 2.9.6: Administração do catálogo oficial (só modo dono): planilha, varredura de links e capas.
 registerAdminCatalogo({ipcMain,dialog,getWindow:()=>mainWindow,allowed:()=>ownerRef?.enabled()===true});
 // 2.7.0: descrição curta em português buscada na Wikipédia (pt; se só houver em inglês, fica para o Claude Code traduzir).
